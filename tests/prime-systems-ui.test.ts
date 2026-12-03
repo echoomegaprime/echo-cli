@@ -40,13 +40,63 @@ describe('Echo systems panel verdicts',()=>{
   expect(v.AGENTS).toMatchObject({state:'off',reason:'Echo ADK is off'});
   expect(v.CREATIVE.state).toBe('off');
  });
- it('never claims a connection for systems Prime has no route to',()=>{
-  const v=load({EchoPrimeStudio:{}})(healthy);
-  expect(v.CERTFORGE.state).toBe('off');expect(v['MUSIC FORGE'].state).toBe('off');
+ it('shows only measured readiness and keeps certification separate from availability',()=>{
+  const v=load()({...healthy,certforge:ok({configured:true,available:true,reason:'Service reachable; certification is separate'}),music:ok({configured:true,available:true})});
+  expect(v.CERTFORGE.state).toBe('connected');
+  expect(v.CERTFORGE.reason).toContain('certification is separate');
+  expect(v['MUSIC FORGE'].state).toBe('connected');
+  const broken=load()({...healthy,certforge:fail('Timeout'),music:ok({configured:false,available:false,reason:'Monitor only'})});
+  expect(broken.CERTFORGE.state).toBe('offline');
+  expect(broken['MUSIC FORGE']).toMatchObject({state:'off',reason:'Monitor only'});
+ });
+ it('does not prescribe a desktop tunnel for a failed hosted model registry',()=>{
+  const v=load()({...healthy,health:ok({model:{ok:false,error:'FORGE connection unavailable. Start the workspace launcher to restore the private tunnel.'}})});
+  expect(v.FORGE.state).toBe('degraded');
+  expect(v.FORGE.reason).toMatch(/model endpoint/i);
+  expect(v.FORGE.reason).not.toMatch(/launcher/);
  });
  it('treats an unreachable Workspace backend as offline for every Workspace-backed row',()=>{
   const v=load()({...healthy,health:fail('Workspace backend is not connected'),plugins:fail('Workspace backend is not connected'),fleet:fail('Workspace backend is not connected')});
   for(const name of ['FORGE','CONTINUITY','CRYSTAL','ESH','PERSONALITY','NEXUS'])expect(v[name].state,name).toBe('offline');
+ });
+});
+
+describe('Echo systems account changes',()=>{
+ it.each([true,false])('clears owner details and ignores late results when the dialog is open=%s',async open=>{
+  const listeners:Record<string,()=>void>={};
+  const description={textContent:'Owner summary'};
+  const dialog={open:true,querySelector:()=>description};
+  const state={title:'Owner diagnostic',textContent:'Connected'};
+  let label='Owner diagnostic',note=true;
+  const row={dataset:{system:'CERTFORGE',state:'connected',live:'1'},
+   setAttribute:(key:string,value:string)=>{if(key==='aria-label')label=value;},
+   querySelector:(key:string)=>key==='.system-state'?state:key==='.system-reason'&&note?{remove:()=>{note=false;}}:null};
+  const document={readyState:'complete',querySelector:(key:string)=>key==='#systems-dialog'?dialog:null,querySelectorAll:()=>[row],addEventListener:()=>{}};
+  let release!:()=>void,started!:()=>void;
+  const hold=new Promise<void>(resolve=>{release=resolve;});
+  const pending=new Promise<void>(resolve=>{started=resolve;});
+  const session={authenticated:true,ownerAccess:true};
+  const window={EchoPrimeWorkspace:{enabled:true,session,bridge:{api:async()=>({})}},
+   addEventListener:(name:string,callback:()=>void)=>{listeners[name]=callback;}};
+  const fetch=async()=>{started();await hold;return {ok:true,json:async()=>({configured:true,available:true,reason:'Late owner diagnostic'})};};
+  runInNewContext(readFileSync(join(__dirname,'..','ui','echo-prime','systems.js'),'utf8'),{
+   window,document,fetch,console,setTimeout:()=>0,clearTimeout,MutationObserver:class{observe(){}},Promise});
+  const systems=(window as typeof window & {EchoPrimeSystems:{refresh:(reason:string)=>Promise<void>}}).EchoPrimeSystems;
+  const ownerCheck=systems.refresh('open');
+  await pending;
+  dialog.open=open;session.ownerAccess=false;
+  listeners['echo-account-changed']();
+  release();
+  await ownerCheck;
+  expect(state.title).toBe('');
+  expect(label).not.toMatch(/diagnostic/i);
+  expect(note).toBe(false);
+  expect(row.dataset).not.toHaveProperty('live');
+  expect(description.textContent).not.toMatch(/systems connected|checking every|owner summary/i);
+  dialog.open=true;
+  await systems.refresh('open');
+  expect(state.textContent).toBe('Owner only');
+  expect(label).toBe('CERTFORGE: Owner only');
  });
 });
 

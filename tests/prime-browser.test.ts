@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,6 +12,7 @@ type Seen = { method: string; url: string; body: string; type?: string };
 const servers: Server[] = [];
 const dirs: string[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   while (servers.length) { const s = servers.pop()!; s.closeAllConnections(); await new Promise<void>(r => s.close(() => r())); }
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
@@ -185,6 +186,44 @@ describe('BrowserClient snapshot', () => {
   });
 });
 describe('BrowserClient error mapping', () => {
+  it('cancels a stalled status read, then retries only GET /status with a fresh deadline', async () => {
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+    const requests: string[] = [];
+    let closed!: () => void;
+    const cancelled = new Promise<void>(resolve => { closed = resolve; });
+    const relay = createServer((req, res) => {
+      requests.push(req.method + ' ' + req.url);
+      if (requests.length === 1) {
+        res.on('close', closed);
+        res.write('{"ok":');
+        setImmediate(() => deadline.abort(new DOMException('deadline', 'TimeoutError')));
+      } else res.end(JSON.stringify({ ok: true, ext_connected: true }));
+    });
+    await new Promise<void>(r => relay.listen(0, '127.0.0.1', r)); servers.push(relay);
+    const client = clientFor(`http://127.0.0.1:${(relay.address() as AddressInfo).port}`);
+    await expect(client.health()).resolves.toMatchObject({ extConnected: true });
+    await cancelled;
+    expect(requests).toEqual(['GET /status', 'GET /status']);
+  });
+  it('stops after two health deadlines and never retries cancellation or a relay refusal', async () => {
+    const client = new BrowserClient();
+    const deadlines = vi.spyOn(AbortSignal, 'timeout');
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      init!.signal!.throwIfAborted();
+      throw new Error('expected an expired deadline');
+    });
+    deadlines.mockImplementation(() => AbortSignal.abort(new DOMException('deadline', 'TimeoutError')));
+    await expect(client.health()).rejects.toMatchObject({ status: 504 });
+    expect(request).toHaveBeenCalledTimes(2);
+    request.mockClear();
+    await expect(client.health(AbortSignal.abort())).rejects.toMatchObject({ status: 499 });
+    expect(request).not.toHaveBeenCalled();
+    deadlines.mockRestore();
+    request.mockResolvedValueOnce(Response.json({ ok: false, ext_connected: true }));
+    await expect(client.health()).rejects.toMatchObject({ status: 502 });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
   it('maps relay ok:false, refused-secret, ext_offline, unknown_rpc and a down relay to explicit statuses', async () => {
     const refusing = await fakeRelay((_t, _b, res) => res.end(JSON.stringify({ ok: false, error: 'refused_secret_field' })));
     await expect(clientFor(refusing.url).fill(5, '#pw', 'x')).rejects.toMatchObject({ status: 400, message: /credential-bearing/ });
