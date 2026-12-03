@@ -5,6 +5,7 @@ import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {debuglog} from 'node:util';
 import {PrimeHub,object,type PrimeRequest} from './hub.js';
 import {certStatus,musicStatus} from './system-status.js';
+import {askFleet,swarmModels} from './swarm-models.js';
 import {hudEnvironment,openSwarmHud,type HudConfig} from './swarm-hud.js';
 import {redact} from '../code/workspace.js';
 import {WorkspaceBridge,WorkspaceHttpError,type WorkspaceConfig} from './workspace.js';
@@ -194,6 +195,16 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
     if(path.startsWith('/api/prime/hud/')){
      if(!workspace)throw new WorkspaceHttpError(401,'Sign in required');
      const member=await workspace.requireApproved(req,abort.signal);
+     if((path==='/api/prime/hud/models'&&req.method==='GET')||(path==='/api/prime/hud/models/chat'&&req.method==='POST')){
+      if(!member.ownerAccess)throw new WorkspaceHttpError(403,'Primary owner required');
+      const sdk=hub.hudGate,enabled=!!sdk&&process.env.ECHO_PRIME_FLEET_CHAT==='1';
+      const roster=await swarmModels(abort.signal,enabled);
+      if(req.method==='GET'){send(200,roster);return;}
+      if(!enabled||!sdk)throw new WorkspaceHttpError(503,'Fleet chat is not enabled');
+      const input=await body(req,32768);
+      abort.signal.throwIfAborted();
+      send(200,await askFleet(input,roster.models,sdk));return;
+     }
      if(!hud)throw new WorkspaceHttpError(503,'Swarm HUD is not configured');
      await hud.handle(req,res,path.slice('/api/prime/hud'.length),workspace,member,abort.signal,send,()=>body(req,65536),hub.hudGate);
      return;

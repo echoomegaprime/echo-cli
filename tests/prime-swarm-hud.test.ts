@@ -53,6 +53,17 @@ async function setup(){
  };
  return {start,busy,invoke,stream,call:await start()};
 }
+it('only shows the model inventory to the pinned owner, without submitting a run',async()=>{
+ const {call,invoke}=await setup();
+ const path='/api/prime/hud/models';
+ expect((await call('m',path)).status).toBe(403);
+ expect((await call('b',path)).status).toBe(403);
+ const response=await call('a',path);
+ expect(response.status).toBe(200);
+ const payload=await response.json();
+ expect(Array.isArray(payload.models)).toBe(true);
+ expect(invoke).not.toHaveBeenCalled();
+});
 it('requires a signed-in approved member, protects direct links, and pins the owner',async()=>{
  const {call,invoke}=await setup();
  expect((await call('','/swarm')).status).toBe(401);
