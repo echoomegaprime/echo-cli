@@ -1,0 +1,3033 @@
+{
+  "run_id": "run_1e8ba7dc0284491594f0ef0c24ab3ef0",
+  "fixture_redacted": true,
+  "status": "completed",
+  "done": true,
+  "phase": "completed",
+  "created_at": 1796279656.0096238,
+  "updated_at": 1796279904.6395786,
+  "selected_seat_ids": [
+    "seat_01",
+    "seat_02",
+    "seat_03",
+    "seat_04",
+    "seat_05",
+    "seat_06",
+    "seat_07",
+    "seat_08",
+    "seat_09",
+    "seat_10",
+    "seat_11",
+    "seat_12",
+    "seat_13",
+    "seat_14",
+    "seat_15",
+    "seat_16",
+    "seat_17",
+    "seat_18",
+    "seat_19",
+    "seat_20",
+    "seat_21",
+    "seat_22",
+    "seat_23",
+    "seat_24",
+    "seat_25",
+    "seat_26",
+    "seat_27",
+    "seat_28",
+    "seat_29",
+    "seat_30",
+    "seat_31",
+    "seat_32",
+    "seat_33",
+    "seat_34",
+    "seat_35",
+    "seat_36",
+    "seat_37",
+    "seat_38",
+    "seat_39",
+    "seat_40"
+  ],
+  "selected_trinity_ids": [
+    "trinity_a",
+    "trinity_b",
+    "trinity_c"
+  ],
+  "assignments": [
+    {
+      "id": "seat_01",
+      "model": "deepseek::deepseek-v4-pro",
+      "provider": "fleet_gate",
+      "provider_family": "deepseek",
+      "role": "planner"
+    },
+    {
+      "id": "seat_02",
+      "model": "google::gemini-2.5-flash-lite",
+      "provider": "fleet_gate",
+      "provider_family": "google",
+      "role": "decomposer"
+    },
+    {
+      "id": "seat_03",
+      "model": "session-default",
+      "provider": "codex_session",
+      "provider_family": "openai",
+      "role": "general_reasoner"
+    },
+    {
+      "id": "seat_04",
+      "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+      "provider": "fleet_gate",
+      "provider_family": "ibm",
+      "role": "researcher"
+    },
+    {
+      "id": "seat_05",
+      "model": "cloudflare::@cf/meta/llama-3.2-3b-instruct",
+      "provider": "fleet_gate",
+      "provider_family": "meta",
+      "role": "coder"
+    },
+    {
+      "id": "seat_06",
+      "model": "fireworks::accounts/fireworks/models/minimax-m3",
+      "provider": "fleet_gate",
+      "provider_family": "minimax",
+      "role": "mathematician"
+    },
+    {
+      "id": "seat_07",
+      "model": "fireworks::accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+      "provider": "fleet_gate",
+      "provider_family": "nvidia",
+      "role": "systems_architect"
+    },
+    {
+      "id": "seat_08",
+      "model": "grok-4.7-build-fast",
+      "provider": "grok_session",
+      "provider_family": "xai",
+      "role": "memory_specialist"
+    },
+    {
+      "id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "provider": "fleet_gate",
+      "provider_family": "qwen",
+      "role": "critic"
+    },
+    {
+      "id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "provider": "fleet_gate",
+      "provider_family": "xai",
+      "role": "adversarial_critic"
+    },
+    {
+      "id": "seat_11",
+      "model": "deepseek::deepseek-v4-pro",
+      "provider": "fleet_gate",
+      "provider_family": "deepseek",
+      "role": "skeptic"
+    },
+    {
+      "id": "seat_12",
+      "model": "google::gemini-2.5-flash",
+      "provider": "fleet_gate",
+      "provider_family": "google",
+      "role": "verifier"
+    },
+    {
+      "id": "seat_13",
+      "model": "session-default",
+      "provider": "codex_session",
+      "provider_family": "openai",
+      "role": "security_reviewer"
+    },
+    {
+      "id": "seat_14",
+      "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+      "provider": "fleet_gate",
+      "provider_family": "ibm",
+      "role": "creative_alternate"
+    },
+    {
+      "id": "seat_15",
+      "model": "cloudflare::@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "provider": "fleet_gate",
+      "provider_family": "meta",
+      "role": "historical_context"
+    },
+    {
+      "id": "seat_16",
+      "model": "fireworks::accounts/fireworks/models/minimax-m3",
+      "provider": "fleet_gate",
+      "provider_family": "minimax",
+      "role": "provenance_auditor"
+    },
+    {
+      "id": "seat_17",
+      "model": "fireworks::accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+      "provider": "fleet_gate",
+      "provider_family": "nvidia",
+      "role": "integration_specialist"
+    },
+    {
+      "id": "seat_18",
+      "model": "grok-4.6",
+      "provider": "grok_session",
+      "provider_family": "xai",
+      "role": "risk_analyst"
+    },
+    {
+      "id": "seat_19",
+      "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+      "provider": "fleet_gate",
+      "provider_family": "qwen",
+      "role": "causal_analyst"
+    },
+    {
+      "id": "seat_20",
+      "model": "xai::grok-4.3",
+      "provider": "fleet_gate",
+      "provider_family": "xai",
+      "role": "synthesis_reviewer"
+    },
+    {
+      "id": "seat_21",
+      "model": "deepseek::deepseek-v4-pro",
+      "provider": "fleet_gate",
+      "provider_family": "deepseek",
+      "role": "planner"
+    },
+    {
+      "id": "seat_22",
+      "model": "cloudflare::@cf/aisingapore/gemma-sea-lion-v4-27b-it",
+      "provider": "fleet_gate",
+      "provider_family": "google",
+      "role": "decomposer"
+    },
+    {
+      "id": "seat_23",
+      "model": "session-default",
+      "provider": "codex_session",
+      "provider_family": "openai",
+      "role": "general_reasoner"
+    },
+    {
+      "id": "seat_24",
+      "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+      "provider": "fleet_gate",
+      "provider_family": "ibm",
+      "role": "researcher"
+    },
+    {
+      "id": "seat_25",
+      "model": "cloudflare::@cf/meta/llama-4-scout-17b-16e-instruct",
+      "provider": "fleet_gate",
+      "provider_family": "meta",
+      "role": "coder"
+    },
+    {
+      "id": "seat_26",
+      "model": "fireworks::accounts/fireworks/models/minimax-m3",
+      "provider": "fleet_gate",
+      "provider_family": "minimax",
+      "role": "mathematician"
+    },
+    {
+      "id": "seat_27",
+      "model": "fireworks::accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+      "provider": "fleet_gate",
+      "provider_family": "nvidia",
+      "role": "systems_architect"
+    },
+    {
+      "id": "seat_28",
+      "model": "grok-4.7-build-fast",
+      "provider": "grok_session",
+      "provider_family": "xai",
+      "role": "memory_specialist"
+    },
+    {
+      "id": "seat_29",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "provider": "fleet_gate",
+      "provider_family": "qwen",
+      "role": "critic"
+    },
+    {
+      "id": "seat_30",
+      "model": "xai::grok-4.20-0309-reasoning",
+      "provider": "fleet_gate",
+      "provider_family": "xai",
+      "role": "adversarial_critic"
+    },
+    {
+      "id": "seat_31",
+      "model": "deepseek::deepseek-v4-pro",
+      "provider": "fleet_gate",
+      "provider_family": "deepseek",
+      "role": "skeptic"
+    },
+    {
+      "id": "seat_32",
+      "model": "google::gemini-2.5-flash-lite",
+      "provider": "fleet_gate",
+      "provider_family": "google",
+      "role": "verifier"
+    },
+    {
+      "id": "seat_33",
+      "model": "session-default",
+      "provider": "codex_session",
+      "provider_family": "openai",
+      "role": "security_reviewer"
+    },
+    {
+      "id": "seat_34",
+      "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+      "provider": "fleet_gate",
+      "provider_family": "ibm",
+      "role": "creative_alternate"
+    },
+    {
+      "id": "seat_35",
+      "model": "cloudflare::@cf/meta/llama-3.2-3b-instruct",
+      "provider": "fleet_gate",
+      "provider_family": "meta",
+      "role": "historical_context"
+    },
+    {
+      "id": "seat_36",
+      "model": "fireworks::accounts/fireworks/models/minimax-m3",
+      "provider": "fleet_gate",
+      "provider_family": "minimax",
+      "role": "provenance_auditor"
+    },
+    {
+      "id": "seat_37",
+      "model": "fireworks::accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+      "provider": "fleet_gate",
+      "provider_family": "nvidia",
+      "role": "integration_specialist"
+    },
+    {
+      "id": "seat_38",
+      "model": "grok-4.6",
+      "provider": "grok_session",
+      "provider_family": "xai",
+      "role": "risk_analyst"
+    },
+    {
+      "id": "seat_39",
+      "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+      "provider": "fleet_gate",
+      "provider_family": "qwen",
+      "role": "causal_analyst"
+    },
+    {
+      "id": "seat_40",
+      "model": "xai::grok-4.7",
+      "provider": "fleet_gate",
+      "provider_family": "xai",
+      "role": "synthesis_reviewer"
+    }
+  ],
+  "execution_ledger": {
+    "calls_started": 67,
+    "calls_completed": 51,
+    "calls_failed": 16,
+    "input_tokens_observed": 452064,
+    "output_tokens_observed": 22836,
+    "input_tokens_reserved": 820806,
+    "output_tokens_reserved": 60416,
+    "estimated_cost_usd_reserved": 1.361153,
+    "started_at": 1796279656.0095997,
+    "calls": [
+      {
+        "call_id": "call_1",
+        "phase": "decompose",
+        "seat_id": "planner",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6036,
+        "output_tokens_observed": 40,
+        "input_tokens_reserved": 7737,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0054045,
+        "started_at": 1796279656.7226734,
+        "completed_at": 1796279667.3810534,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_2",
+        "phase": "independent",
+        "seat_id": "seat_01",
+        "provider": "fleet_gate",
+        "model": "deepseek::deepseek-v4-pro",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 7917,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.01993,
+        "started_at": 1796279667.4023654,
+        "completed_at": 1796279682.1030233,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_3",
+        "phase": "independent",
+        "seat_id": "seat_02",
+        "provider": "fleet_gate",
+        "model": "google::gemini-2.5-flash-lite",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 7174,
+        "output_tokens_observed": 511,
+        "input_tokens_reserved": 7931,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0009979,
+        "started_at": 1796279667.4237742,
+        "completed_at": 1796279670.0545266,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_4",
+        "phase": "independent",
+        "seat_id": "seat_03",
+        "provider": "codex_session",
+        "model": "session-default",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": null,
+        "output_tokens_observed": 511,
+        "input_tokens_reserved": 7920,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0,
+        "started_at": 1796279667.450043,
+        "completed_at": 1796279681.3718734,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_5",
+        "phase": "independent",
+        "seat_id": "seat_04",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6161,
+        "output_tokens_observed": 268,
+        "input_tokens_reserved": 7931,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0055015,
+        "started_at": 1796279667.4653585,
+        "completed_at": 1796279676.4804454,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_6",
+        "phase": "independent",
+        "seat_id": "seat_05",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/meta/llama-3.2-3b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6160,
+        "output_tokens_observed": 246,
+        "input_tokens_reserved": 7916,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.005494,
+        "started_at": 1796279667.4928567,
+        "completed_at": 1796279669.404681,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_7",
+        "phase": "independent",
+        "seat_id": "seat_06",
+        "provider": "fleet_gate",
+        "model": "fireworks::accounts/fireworks/models/minimax-m3",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 7932,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.01996,
+        "started_at": 1796279667.5198267,
+        "completed_at": 1796279672.5364635,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_8",
+        "phase": "independent",
+        "seat_id": "seat_07",
+        "provider": "fleet_gate",
+        "model": "fireworks::accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 7920,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.019936,
+        "started_at": 1796279667.546629,
+        "completed_at": 1796279670.7885237,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_9",
+        "phase": "independent",
+        "seat_id": "seat_08",
+        "provider": "grok_session",
+        "model": "grok-4.7-build-fast",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": null,
+        "output_tokens_observed": 932,
+        "input_tokens_reserved": 7933,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0,
+        "started_at": 1796279667.5743427,
+        "completed_at": 1796279711.162582,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_10",
+        "phase": "independent",
+        "seat_id": "seat_09",
+        "provider": "fleet_gate",
+        "model": "together::arize-ai/qwen-2-1.5b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6893,
+        "output_tokens_observed": 195,
+        "input_tokens_reserved": 7916,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0008428,
+        "started_at": 1796279667.5937362,
+        "completed_at": 1796279668.9702063,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_11",
+        "phase": "independent",
+        "seat_id": "seat_10",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6142,
+        "output_tokens_observed": 318,
+        "input_tokens_reserved": 7934,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.031482,
+        "started_at": 1796279667.616661,
+        "completed_at": 1796279670.9461262,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_12",
+        "phase": "independent",
+        "seat_id": "seat_11",
+        "provider": "fleet_gate",
+        "model": "deepseek::deepseek-v4-pro",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 7917,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.01993,
+        "started_at": 1796279668.977358,
+        "completed_at": 1796279680.5952291,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_13",
+        "phase": "independent",
+        "seat_id": "seat_12",
+        "provider": "fleet_gate",
+        "model": "google::gemini-2.5-flash",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 7174,
+        "output_tokens_observed": 470,
+        "input_tokens_reserved": 7930,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.003659,
+        "started_at": 1796279669.4205146,
+        "completed_at": 1796279671.352907,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_14",
+        "phase": "independent",
+        "seat_id": "seat_13",
+        "provider": "codex_session",
+        "model": "session-default",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": null,
+        "output_tokens_observed": 572,
+        "input_tokens_reserved": 7920,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0,
+        "started_at": 1796279670.0626414,
+        "completed_at": 1796279682.3277407,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_15",
+        "phase": "independent",
+        "seat_id": "seat_14",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6163,
+        "output_tokens_observed": 299,
+        "input_tokens_reserved": 7934,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.005503,
+        "started_at": 1796279670.797102,
+        "completed_at": 1796279680.9286602,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_16",
+        "phase": "independent",
+        "seat_id": "seat_15",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6161,
+        "output_tokens_observed": 281,
+        "input_tokens_reserved": 7920,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.005496,
+        "started_at": 1796279670.9533257,
+        "completed_at": 1796279679.623344,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_17",
+        "phase": "independent",
+        "seat_id": "seat_16",
+        "provider": "fleet_gate",
+        "model": "fireworks::accounts/fireworks/models/minimax-m3",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 7934,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.019964,
+        "started_at": 1796279671.362851,
+        "completed_at": 1796279676.1801236,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_18",
+        "phase": "independent",
+        "seat_id": "seat_17",
+        "provider": "fleet_gate",
+        "model": "fireworks::accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 7423,
+        "output_tokens_observed": 512,
+        "input_tokens_reserved": 7922,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.01994,
+        "started_at": 1796279672.5446656,
+        "completed_at": 1796279675.885859,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_19",
+        "phase": "independent",
+        "seat_id": "seat_18",
+        "provider": "grok_session",
+        "model": "grok-4.6",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": null,
+        "output_tokens_observed": 784,
+        "input_tokens_reserved": 7932,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0,
+        "started_at": 1796279675.893877,
+        "completed_at": 1796279709.7226229,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_20",
+        "phase": "independent",
+        "seat_id": "seat_19",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6906,
+        "output_tokens_observed": 320,
+        "input_tokens_reserved": 7919,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0054955,
+        "started_at": 1796279676.2075315,
+        "completed_at": 1796279684.8179827,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_21",
+        "phase": "independent",
+        "seat_id": "seat_20",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.3",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6150,
+        "output_tokens_observed": 219,
+        "input_tokens_reserved": 7934,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.031482,
+        "started_at": 1796279676.4906921,
+        "completed_at": 1796279694.8138578,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_22",
+        "phase": "independent",
+        "seat_id": "seat_21",
+        "provider": "fleet_gate",
+        "model": "deepseek::deepseek-v4-pro",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 7917,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.01993,
+        "started_at": 1796279679.6304512,
+        "completed_at": 1796279692.4300861,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_23",
+        "phase": "independent",
+        "seat_id": "seat_22",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/aisingapore/gemma-sea-lion-v4-27b-it",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 7182,
+        "output_tokens_observed": 281,
+        "input_tokens_reserved": 7931,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0055015,
+        "started_at": 1796279680.605718,
+        "completed_at": 1796279685.7955961,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_24",
+        "phase": "independent",
+        "seat_id": "seat_23",
+        "provider": "codex_session",
+        "model": "session-default",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": null,
+        "output_tokens_observed": 547,
+        "input_tokens_reserved": 7920,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0,
+        "started_at": 1796279681.3780541,
+        "completed_at": 1796279693.2804086,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_25",
+        "phase": "independent",
+        "seat_id": "seat_24",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6161,
+        "output_tokens_observed": 320,
+        "input_tokens_reserved": 7931,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0055015,
+        "started_at": 1796279681.3886027,
+        "completed_at": 1796279693.7775943,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_26",
+        "phase": "independent",
+        "seat_id": "seat_25",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/meta/llama-4-scout-17b-16e-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6066,
+        "output_tokens_observed": 311,
+        "input_tokens_reserved": 7916,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.005494,
+        "started_at": 1796279682.1103742,
+        "completed_at": 1796279694.9382272,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_27",
+        "phase": "independent",
+        "seat_id": "seat_26",
+        "provider": "fleet_gate",
+        "model": "fireworks::accounts/fireworks/models/minimax-m3",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 7932,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.01996,
+        "started_at": 1796279682.3384578,
+        "completed_at": 1796279687.2243032,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_28",
+        "phase": "independent",
+        "seat_id": "seat_27",
+        "provider": "fleet_gate",
+        "model": "fireworks::accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 7920,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.019936,
+        "started_at": 1796279684.8262444,
+        "completed_at": 1796279687.4688134,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_29",
+        "phase": "independent",
+        "seat_id": "seat_29",
+        "provider": "fleet_gate",
+        "model": "together::arize-ai/qwen-2-1.5b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6893,
+        "output_tokens_observed": 512,
+        "input_tokens_reserved": 7916,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0008428,
+        "started_at": 1796279687.232419,
+        "completed_at": 1796279689.0809221,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_30",
+        "phase": "independent",
+        "seat_id": "seat_33",
+        "provider": "codex_session",
+        "model": "session-default",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": null,
+        "output_tokens_observed": 472,
+        "input_tokens_reserved": 7920,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0,
+        "started_at": 1796279687.479283,
+        "completed_at": 1796279697.9337194,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_31",
+        "phase": "independent",
+        "seat_id": "seat_34",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6163,
+        "output_tokens_observed": 261,
+        "input_tokens_reserved": 7934,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.005503,
+        "started_at": 1796279689.0899322,
+        "completed_at": 1796279699.559748,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_32",
+        "phase": "independent",
+        "seat_id": "seat_35",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/meta/llama-3.2-3b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6161,
+        "output_tokens_observed": 290,
+        "input_tokens_reserved": 7920,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.005496,
+        "started_at": 1796279692.4417984,
+        "completed_at": 1796279693.9181356,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_33",
+        "phase": "independent",
+        "seat_id": "seat_36",
+        "provider": "fleet_gate",
+        "model": "fireworks::accounts/fireworks/models/minimax-m3",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 7934,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.019964,
+        "started_at": 1796279693.2929497,
+        "completed_at": 1796279699.2289617,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_34",
+        "phase": "independent",
+        "seat_id": "seat_37",
+        "provider": "fleet_gate",
+        "model": "fireworks::accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 7922,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.01994,
+        "started_at": 1796279693.7860887,
+        "completed_at": 1796279696.3703585,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_35",
+        "phase": "independent",
+        "seat_id": "seat_39",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6906,
+        "output_tokens_observed": 306,
+        "input_tokens_reserved": 7919,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0054955,
+        "started_at": 1796279694.8241756,
+        "completed_at": 1796279703.2016175,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_36",
+        "phase": "independent",
+        "seat_id": "seat_40",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.7",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 7895,
+        "output_tokens_observed": 512,
+        "input_tokens_reserved": 7934,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.031482,
+        "started_at": 1796279694.9536266,
+        "completed_at": 1796279744.7635908,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_37",
+        "phase": "independent",
+        "seat_id": "seat_28",
+        "provider": "grok_session",
+        "model": "grok-4.7-build-fast",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": null,
+        "output_tokens_observed": 1321,
+        "input_tokens_reserved": 7933,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0,
+        "started_at": 1796279709.7311482,
+        "completed_at": 1796279760.1107368,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_38",
+        "phase": "independent",
+        "seat_id": "seat_38",
+        "provider": "grok_session",
+        "model": "grok-4.6",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": null,
+        "output_tokens_observed": 746,
+        "input_tokens_reserved": 7932,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0,
+        "started_at": 1796279711.170109,
+        "completed_at": 1796279736.4090164,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_39",
+        "phase": "retask",
+        "seat_id": "seat_09",
+        "provider": "fleet_gate",
+        "model": "together::arize-ai/qwen-2-1.5b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 7959,
+        "output_tokens_observed": 512,
+        "input_tokens_reserved": 9496,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0010008,
+        "started_at": 1796279760.1427054,
+        "completed_at": 1796279762.8366861,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_40",
+        "phase": "retask",
+        "seat_id": "seat_10",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 7120,
+        "output_tokens_observed": 237,
+        "input_tokens_reserved": 9346,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.035718,
+        "started_at": 1796279760.17264,
+        "completed_at": 1796279762.9147468,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_41",
+        "phase": "retask",
+        "seat_id": "seat_09",
+        "provider": "fleet_gate",
+        "model": "together::arize-ai/qwen-2-1.5b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 7374,
+        "output_tokens_observed": 332,
+        "input_tokens_reserved": 8556,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0009068,
+        "started_at": 1796279760.200024,
+        "completed_at": 1796279762.261146,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_42",
+        "phase": "retask",
+        "seat_id": "seat_09",
+        "provider": "fleet_gate",
+        "model": "together::arize-ai/qwen-2-1.5b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 7382,
+        "output_tokens_observed": 471,
+        "input_tokens_reserved": 8583,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0009095,
+        "started_at": 1796279760.2220545,
+        "completed_at": 1796279762.733963,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_43",
+        "phase": "retask",
+        "seat_id": "seat_10",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 7140,
+        "output_tokens_observed": 201,
+        "input_tokens_reserved": 9500,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.03618,
+        "started_at": 1796279760.2454116,
+        "completed_at": 1796279762.7197185,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_44",
+        "phase": "retask",
+        "seat_id": "seat_11",
+        "provider": "fleet_gate",
+        "model": "deepseek::deepseek-v4-pro",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 9496,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.023088,
+        "started_at": 1796279760.2678096,
+        "completed_at": 1796279771.6249347,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_45",
+        "phase": "retask",
+        "seat_id": "seat_09",
+        "provider": "fleet_gate",
+        "model": "together::arize-ai/qwen-2-1.5b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 7082,
+        "output_tokens_observed": 149,
+        "input_tokens_reserved": 8208,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.000872,
+        "started_at": 1796279760.3462348,
+        "completed_at": 1796279761.686052,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_46",
+        "phase": "retask",
+        "seat_id": "seat_10",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 6599,
+        "output_tokens_observed": 476,
+        "input_tokens_reserved": 8587,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.033441,
+        "started_at": 1796279760.442404,
+        "completed_at": 1796279764.4396064,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_47",
+        "phase": "critique",
+        "seat_id": "seat_09",
+        "provider": "fleet_gate",
+        "model": "together::arize-ai/qwen-2-1.5b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 12008,
+        "output_tokens_observed": 512,
+        "input_tokens_reserved": 15667,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0016179,
+        "started_at": 1796279771.6622043,
+        "completed_at": 1796279773.909804,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_48",
+        "phase": "critique",
+        "seat_id": "seat_10",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 10998,
+        "output_tokens_observed": 403,
+        "input_tokens_reserved": 15671,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.054693,
+        "started_at": 1796279771.701172,
+        "completed_at": 1796279775.3054373,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_49",
+        "phase": "critique",
+        "seat_id": "seat_11",
+        "provider": "fleet_gate",
+        "model": "deepseek::deepseek-v4-pro",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 15667,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.03543,
+        "started_at": 1796279771.7354097,
+        "completed_at": 1796279784.839476,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_50",
+        "phase": "trinity",
+        "seat_id": "trinity_a",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.6",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 20860,
+        "output_tokens_observed": 947,
+        "input_tokens_reserved": 25478,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0.107154,
+        "started_at": 1796279784.875184,
+        "completed_at": 1796279826.9367545,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_51",
+        "phase": "trinity",
+        "seat_id": "trinity_b",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 18422,
+        "output_tokens_observed": 440,
+        "input_tokens_reserved": 25479,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0.0188835,
+        "started_at": 1796279784.9015906,
+        "completed_at": 1796279799.2815313,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_52",
+        "phase": "trinity",
+        "seat_id": "trinity_c",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 19623,
+        "output_tokens_observed": 225,
+        "input_tokens_reserved": 25476,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0.018882,
+        "started_at": 1796279784.9452226,
+        "completed_at": 1796279794.3566234,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_53",
+        "phase": "verify",
+        "seat_id": "seat_09",
+        "provider": "fleet_gate",
+        "model": "together::arize-ai/qwen-2-1.5b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 12394,
+        "output_tokens_observed": 512,
+        "input_tokens_reserved": 15871,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0016383,
+        "started_at": 1796279826.958685,
+        "completed_at": 1796279829.2713869,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_54",
+        "phase": "verify",
+        "seat_id": "seat_10",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 11318,
+        "output_tokens_observed": 214,
+        "input_tokens_reserved": 15868,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.055284,
+        "started_at": 1796279826.9849882,
+        "completed_at": 1796279829.0000942,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_55",
+        "phase": "verify",
+        "seat_id": "seat_11",
+        "provider": "fleet_gate",
+        "model": "deepseek::deepseek-v4-pro",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 15855,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.035806,
+        "started_at": 1796279827.0112987,
+        "completed_at": 1796279839.0371747,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_56",
+        "phase": "trinity",
+        "seat_id": "trinity_a",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.6",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 23853,
+        "output_tokens_observed": 947,
+        "input_tokens_reserved": 29833,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0.120219,
+        "started_at": 1796279839.067199,
+        "completed_at": 1796279858.3584745,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_57",
+        "phase": "trinity",
+        "seat_id": "trinity_b",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 21323,
+        "output_tokens_observed": 824,
+        "input_tokens_reserved": 29834,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0.021061,
+        "started_at": 1796279839.0934274,
+        "completed_at": 1796279859.54275,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_58",
+        "phase": "trinity",
+        "seat_id": "trinity_c",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 22661,
+        "output_tokens_observed": 254,
+        "input_tokens_reserved": 29830,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0.021059,
+        "started_at": 1796279839.121046,
+        "completed_at": 1796279850.317524,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_59",
+        "phase": "verify",
+        "seat_id": "seat_09",
+        "provider": "fleet_gate",
+        "model": "together::arize-ai/qwen-2-1.5b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 13184,
+        "output_tokens_observed": 512,
+        "input_tokens_reserved": 16828,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.001734,
+        "started_at": 1796279859.5652459,
+        "completed_at": 1796279861.8211386,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_60",
+        "phase": "verify",
+        "seat_id": "seat_10",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 12018,
+        "output_tokens_observed": 287,
+        "input_tokens_reserved": 16825,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.058155,
+        "started_at": 1796279859.5925865,
+        "completed_at": 1796279862.1048484,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_61",
+        "phase": "verify",
+        "seat_id": "seat_11",
+        "provider": "fleet_gate",
+        "model": "deepseek::deepseek-v4-pro",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 16812,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.03772,
+        "started_at": 1796279859.6210983,
+        "completed_at": 1796279870.1040971,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_62",
+        "phase": "trinity",
+        "seat_id": "trinity_a",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.6",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 24816,
+        "output_tokens_observed": 1004,
+        "input_tokens_reserved": 31088,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0.123984,
+        "started_at": 1796279870.1351182,
+        "completed_at": 1796279894.193038,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_63",
+        "phase": "trinity",
+        "seat_id": "trinity_b",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 31089,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0.0216885,
+        "started_at": 1796279870.1648767,
+        "completed_at": 1796279870.4845066,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_64",
+        "phase": "trinity",
+        "seat_id": "trinity_c",
+        "provider": "fleet_gate",
+        "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 23724,
+        "output_tokens_observed": 254,
+        "input_tokens_reserved": 31085,
+        "output_tokens_reserved": 2048,
+        "estimated_cost_usd_reserved": 0.0216865,
+        "started_at": 1796279870.1940708,
+        "completed_at": 1796279881.4943612,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_65",
+        "phase": "verify",
+        "seat_id": "seat_09",
+        "provider": "fleet_gate",
+        "model": "together::arize-ai/qwen-2-1.5b-instruct",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 11651,
+        "output_tokens_observed": 512,
+        "input_tokens_reserved": 14605,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.0015117,
+        "started_at": 1796279894.2122982,
+        "completed_at": 1796279896.5525239,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_66",
+        "phase": "verify",
+        "seat_id": "seat_10",
+        "provider": "fleet_gate",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "status": "completed",
+        "error_type": null,
+        "input_tokens_observed": 10585,
+        "output_tokens_observed": 254,
+        "input_tokens_reserved": 14603,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.051489,
+        "started_at": 1796279894.242726,
+        "completed_at": 1796279896.2953076,
+        "attempt": 1
+      },
+      {
+        "call_id": "call_67",
+        "phase": "verify",
+        "seat_id": "seat_11",
+        "provider": "fleet_gate",
+        "model": "deepseek::deepseek-v4-pro",
+        "status": "failed",
+        "error_type": "ProviderError",
+        "input_tokens_observed": null,
+        "output_tokens_observed": 0,
+        "input_tokens_reserved": 14590,
+        "output_tokens_reserved": 512,
+        "estimated_cost_usd_reserved": 0.033276,
+        "started_at": 1796279894.2709186,
+        "completed_at": 1796279904.5152595,
+        "attempt": 1
+      }
+    ]
+  },
+  "fusion_passes": 3,
+  "first_pass": [
+    {
+      "seat_id": "seat_01",
+      "model": "deepseek::deepseek-v4-pro",
+      "phase": "independent",
+      "latency_ms": 14708,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_01]"
+    },
+    {
+      "seat_id": "seat_02",
+      "model": "google::gemini-2.5-flash-lite",
+      "phase": "independent",
+      "latency_ms": 2638,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_02]"
+    },
+    {
+      "seat_id": "seat_03",
+      "model": "session-default",
+      "phase": "independent",
+      "latency_ms": 13928,
+      "confidence": 0.935,
+      "raw_output": "[Redacted independent output · seat_03]"
+    },
+    {
+      "seat_id": "seat_04",
+      "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+      "phase": "independent",
+      "latency_ms": 9025,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_04]"
+    },
+    {
+      "seat_id": "seat_05",
+      "model": "cloudflare::@cf/meta/llama-3.2-3b-instruct",
+      "phase": "independent",
+      "latency_ms": 1927,
+      "confidence": 0.75,
+      "raw_output": "[Redacted independent output · seat_05]"
+    },
+    {
+      "seat_id": "seat_06",
+      "model": "fireworks::accounts/fireworks/models/minimax-m3",
+      "phase": "independent",
+      "latency_ms": 5025,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_06]"
+    },
+    {
+      "seat_id": "seat_07",
+      "model": "fireworks::accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+      "phase": "independent",
+      "latency_ms": 3250,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_07]"
+    },
+    {
+      "seat_id": "seat_08",
+      "model": "grok-4.7-build-fast",
+      "phase": "independent",
+      "latency_ms": 43596,
+      "confidence": 0.88,
+      "raw_output": "[Redacted independent output · seat_08]"
+    },
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "phase": "independent",
+      "latency_ms": 1384,
+      "confidence": 0.95,
+      "raw_output": "[Redacted independent output · seat_09]"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "phase": "independent",
+      "latency_ms": 3336,
+      "confidence": 0.8,
+      "raw_output": "[Redacted independent output · seat_10]"
+    },
+    {
+      "seat_id": "seat_11",
+      "model": "deepseek::deepseek-v4-pro",
+      "phase": "independent",
+      "latency_ms": 11627,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_11]"
+    },
+    {
+      "seat_id": "seat_12",
+      "model": "google::gemini-2.5-flash",
+      "phase": "independent",
+      "latency_ms": 1942,
+      "confidence": 0.935,
+      "raw_output": "[Redacted independent output · seat_12]"
+    },
+    {
+      "seat_id": "seat_13",
+      "model": "session-default",
+      "phase": "independent",
+      "latency_ms": 12275,
+      "confidence": 0.96,
+      "raw_output": "[Redacted independent output · seat_13]"
+    },
+    {
+      "seat_id": "seat_14",
+      "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+      "phase": "independent",
+      "latency_ms": 10138,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_14]"
+    },
+    {
+      "seat_id": "seat_15",
+      "model": "cloudflare::@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "phase": "independent",
+      "latency_ms": 8677,
+      "confidence": 0.75,
+      "raw_output": "[Redacted independent output · seat_15]"
+    },
+    {
+      "seat_id": "seat_16",
+      "model": "fireworks::accounts/fireworks/models/minimax-m3",
+      "phase": "independent",
+      "latency_ms": 4844,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_16]"
+    },
+    {
+      "seat_id": "seat_17",
+      "model": "fireworks::accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+      "phase": "independent",
+      "latency_ms": 3349,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_17]"
+    },
+    {
+      "seat_id": "seat_18",
+      "model": "grok-4.6",
+      "phase": "independent",
+      "latency_ms": 33837,
+      "confidence": 0.85,
+      "raw_output": "[Redacted independent output · seat_18]"
+    },
+    {
+      "seat_id": "seat_19",
+      "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+      "phase": "independent",
+      "latency_ms": 8619,
+      "confidence": 0.75,
+      "raw_output": "[Redacted independent output · seat_19]"
+    },
+    {
+      "seat_id": "seat_20",
+      "model": "xai::grok-4.3",
+      "phase": "independent",
+      "latency_ms": 18333,
+      "confidence": 0.9,
+      "raw_output": "[Redacted independent output · seat_20]"
+    },
+    {
+      "seat_id": "seat_21",
+      "model": "deepseek::deepseek-v4-pro",
+      "phase": "independent",
+      "latency_ms": 12811,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_21]"
+    },
+    {
+      "seat_id": "seat_22",
+      "model": "cloudflare::@cf/aisingapore/gemma-sea-lion-v4-27b-it",
+      "phase": "independent",
+      "latency_ms": 5198,
+      "confidence": 0.8500000000000001,
+      "raw_output": "[Redacted independent output · seat_22]"
+    },
+    {
+      "seat_id": "seat_23",
+      "model": "session-default",
+      "phase": "independent",
+      "latency_ms": 12356,
+      "confidence": 0.95,
+      "raw_output": "[Redacted independent output · seat_23]"
+    },
+    {
+      "seat_id": "seat_24",
+      "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+      "phase": "independent",
+      "latency_ms": 12397,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_24]"
+    },
+    {
+      "seat_id": "seat_25",
+      "model": "cloudflare::@cf/meta/llama-4-scout-17b-16e-instruct",
+      "phase": "independent",
+      "latency_ms": 12842,
+      "confidence": 0.75,
+      "raw_output": "[Redacted independent output · seat_25]"
+    },
+    {
+      "seat_id": "seat_26",
+      "model": "fireworks::accounts/fireworks/models/minimax-m3",
+      "phase": "independent",
+      "latency_ms": 4894,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_26]"
+    },
+    {
+      "seat_id": "seat_27",
+      "model": "fireworks::accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+      "phase": "independent",
+      "latency_ms": 2651,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_27]"
+    },
+    {
+      "seat_id": "seat_28",
+      "model": "grok-4.7-build-fast",
+      "phase": "independent",
+      "latency_ms": 74315,
+      "confidence": 0.8733333333333333,
+      "raw_output": "[Redacted independent output · seat_28]"
+    },
+    {
+      "seat_id": "seat_29",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "phase": "independent",
+      "latency_ms": 1857,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_29]"
+    },
+    {
+      "seat_id": "seat_30",
+      "model": "xai::grok-4.20-0309-reasoning",
+      "phase": "independent",
+      "latency_ms": 0,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_30]"
+    },
+    {
+      "seat_id": "seat_31",
+      "model": "deepseek::deepseek-v4-pro",
+      "phase": "independent",
+      "latency_ms": 0,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_31]"
+    },
+    {
+      "seat_id": "seat_32",
+      "model": "google::gemini-2.5-flash-lite",
+      "phase": "independent",
+      "latency_ms": 0,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_32]"
+    },
+    {
+      "seat_id": "seat_33",
+      "model": "session-default",
+      "phase": "independent",
+      "latency_ms": 10462,
+      "confidence": 0.965,
+      "raw_output": "[Redacted independent output · seat_33]"
+    },
+    {
+      "seat_id": "seat_34",
+      "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+      "phase": "independent",
+      "latency_ms": 10478,
+      "confidence": 0.9,
+      "raw_output": "[Redacted independent output · seat_34]"
+    },
+    {
+      "seat_id": "seat_35",
+      "model": "cloudflare::@cf/meta/llama-3.2-3b-instruct",
+      "phase": "independent",
+      "latency_ms": 1484,
+      "confidence": 0.8,
+      "raw_output": "[Redacted independent output · seat_35]"
+    },
+    {
+      "seat_id": "seat_36",
+      "model": "fireworks::accounts/fireworks/models/minimax-m3",
+      "phase": "independent",
+      "latency_ms": 5945,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_36]"
+    },
+    {
+      "seat_id": "seat_37",
+      "model": "fireworks::accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+      "phase": "independent",
+      "latency_ms": 2593,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_37]"
+    },
+    {
+      "seat_id": "seat_38",
+      "model": "grok-4.6",
+      "phase": "independent",
+      "latency_ms": 42491,
+      "confidence": 0.89,
+      "raw_output": "[Redacted independent output · seat_38]"
+    },
+    {
+      "seat_id": "seat_39",
+      "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+      "phase": "independent",
+      "latency_ms": 8386,
+      "confidence": 0.8500000000000001,
+      "raw_output": "[Redacted independent output · seat_39]"
+    },
+    {
+      "seat_id": "seat_40",
+      "model": "xai::grok-4.7",
+      "phase": "independent",
+      "latency_ms": 49818,
+      "confidence": 0,
+      "raw_output": "[Redacted independent output · seat_40]"
+    }
+  ],
+  "retask_results": [
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "phase": "retask",
+      "latency_ms": 2707,
+      "confidence": 0,
+      "raw_output": "[Redacted retask output · seat_09]"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "phase": "retask",
+      "latency_ms": 2755,
+      "confidence": 0.85,
+      "raw_output": "[Redacted retask output · seat_10]"
+    },
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "phase": "retask",
+      "latency_ms": 2077,
+      "confidence": 0.86,
+      "raw_output": "[Redacted retask output · seat_09]"
+    },
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "phase": "retask",
+      "latency_ms": 2530,
+      "confidence": 0.87,
+      "raw_output": "[Redacted retask output · seat_09]"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "phase": "retask",
+      "latency_ms": 2488,
+      "confidence": 0.97,
+      "raw_output": "[Redacted retask output · seat_10]"
+    },
+    {
+      "seat_id": "seat_11",
+      "model": "deepseek::deepseek-v4-pro",
+      "phase": "retask",
+      "latency_ms": 11376,
+      "confidence": 0,
+      "raw_output": "[Redacted retask output · seat_11]"
+    },
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "phase": "retask",
+      "latency_ms": 1357,
+      "confidence": 0,
+      "raw_output": "[Redacted retask output · seat_09]"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "phase": "retask",
+      "latency_ms": 4017,
+      "confidence": 0.9,
+      "raw_output": "[Redacted retask output · seat_10]"
+    }
+  ],
+  "critique_results": [
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "phase": "critique",
+      "latency_ms": 2262,
+      "confidence": 0,
+      "raw_output": "[Redacted critique output · seat_09]"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "phase": "critique",
+      "latency_ms": 3623,
+      "confidence": 0.965,
+      "raw_output": "[Redacted critique output · seat_10]"
+    },
+    {
+      "seat_id": "seat_11",
+      "model": "deepseek::deepseek-v4-pro",
+      "phase": "critique",
+      "latency_ms": 13119,
+      "confidence": 0,
+      "raw_output": "[Redacted critique output · seat_11]"
+    }
+  ],
+  "verification_results": [
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "phase": "verify",
+      "latency_ms": 2329,
+      "confidence": 0,
+      "raw_output": "[Redacted verify output · seat_09]"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "phase": "verify",
+      "latency_ms": 2030,
+      "confidence": 0.92,
+      "raw_output": "[Redacted verify output · seat_10]"
+    },
+    {
+      "seat_id": "seat_11",
+      "model": "deepseek::deepseek-v4-pro",
+      "phase": "verify",
+      "latency_ms": 12042,
+      "confidence": 0,
+      "raw_output": "[Redacted verify output · seat_11]"
+    },
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "phase": "verify",
+      "latency_ms": 2275,
+      "confidence": 0,
+      "raw_output": "[Redacted verify output · seat_09]"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "phase": "verify",
+      "latency_ms": 2528,
+      "confidence": 0.92,
+      "raw_output": "[Redacted verify output · seat_10]"
+    },
+    {
+      "seat_id": "seat_11",
+      "model": "deepseek::deepseek-v4-pro",
+      "phase": "verify",
+      "latency_ms": 10499,
+      "confidence": 0,
+      "raw_output": "[Redacted verify output · seat_11]"
+    },
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "phase": "verify",
+      "latency_ms": 2362,
+      "confidence": 0,
+      "raw_output": "[Redacted verify output · seat_09]"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "phase": "verify",
+      "latency_ms": 2119,
+      "confidence": 0.92,
+      "raw_output": "[Redacted verify output · seat_10]"
+    },
+    {
+      "seat_id": "seat_11",
+      "model": "deepseek::deepseek-v4-pro",
+      "phase": "verify",
+      "latency_ms": 10265,
+      "confidence": 0,
+      "raw_output": "[Redacted verify output · seat_11]"
+    }
+  ],
+  "finding_bus": [
+    {
+      "seat_id": "seat_03",
+      "model": "session-default",
+      "importance": 0.98,
+      "confidence": 0.96,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 1"
+    },
+    {
+      "seat_id": "seat_03",
+      "model": "session-default",
+      "importance": 0.94,
+      "confidence": 0.91,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 2"
+    },
+    {
+      "seat_id": "seat_05",
+      "model": "cloudflare::@cf/meta/llama-3.2-3b-instruct",
+      "importance": 0.9,
+      "confidence": 0.8,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 3"
+    },
+    {
+      "seat_id": "seat_05",
+      "model": "cloudflare::@cf/meta/llama-3.2-3b-instruct",
+      "importance": 0.8,
+      "confidence": 0.7,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 4"
+    },
+    {
+      "seat_id": "seat_08",
+      "model": "grok-4.7-build-fast",
+      "importance": 0.93,
+      "confidence": 0.86,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 5"
+    },
+    {
+      "seat_id": "seat_08",
+      "model": "grok-4.7-build-fast",
+      "importance": 0.95,
+      "confidence": 0.9,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 6"
+    },
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "importance": 1,
+      "confidence": 0.95,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 7"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "importance": 0.9,
+      "confidence": 0.85,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 8"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "importance": 0.8,
+      "confidence": 0.75,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 9"
+    },
+    {
+      "seat_id": "seat_12",
+      "model": "google::gemini-2.5-flash",
+      "importance": 0.95,
+      "confidence": 0.95,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 10"
+    },
+    {
+      "seat_id": "seat_12",
+      "model": "google::gemini-2.5-flash",
+      "importance": 0.9,
+      "confidence": 0.92,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 11"
+    },
+    {
+      "seat_id": "seat_13",
+      "model": "session-default",
+      "importance": 0.98,
+      "confidence": 0.97,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 12"
+    },
+    {
+      "seat_id": "seat_13",
+      "model": "session-default",
+      "importance": 0.99,
+      "confidence": 0.95,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 13"
+    },
+    {
+      "seat_id": "seat_15",
+      "model": "cloudflare::@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "importance": 0.9,
+      "confidence": 0.8,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 14"
+    },
+    {
+      "seat_id": "seat_15",
+      "model": "cloudflare::@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "importance": 0.8,
+      "confidence": 0.7,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 15"
+    },
+    {
+      "seat_id": "seat_18",
+      "model": "grok-4.6",
+      "importance": 0.95,
+      "confidence": 0.86,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 16"
+    },
+    {
+      "seat_id": "seat_18",
+      "model": "grok-4.6",
+      "importance": 0.92,
+      "confidence": 0.84,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 17"
+    },
+    {
+      "seat_id": "seat_19",
+      "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+      "importance": 0.9,
+      "confidence": 0.8,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 18"
+    },
+    {
+      "seat_id": "seat_19",
+      "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+      "importance": 0.8,
+      "confidence": 0.7,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 19"
+    },
+    {
+      "seat_id": "seat_20",
+      "model": "xai::grok-4.3",
+      "importance": 0.95,
+      "confidence": 0.9,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 20"
+    },
+    {
+      "seat_id": "seat_22",
+      "model": "cloudflare::@cf/aisingapore/gemma-sea-lion-v4-27b-it",
+      "importance": 0.9,
+      "confidence": 0.9,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 21"
+    },
+    {
+      "seat_id": "seat_22",
+      "model": "cloudflare::@cf/aisingapore/gemma-sea-lion-v4-27b-it",
+      "importance": 0.8,
+      "confidence": 0.8,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 22"
+    },
+    {
+      "seat_id": "seat_23",
+      "model": "session-default",
+      "importance": 0.95,
+      "confidence": 0.96,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 23"
+    },
+    {
+      "seat_id": "seat_23",
+      "model": "session-default",
+      "importance": 0.97,
+      "confidence": 0.94,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 24"
+    },
+    {
+      "seat_id": "seat_25",
+      "model": "cloudflare::@cf/meta/llama-4-scout-17b-16e-instruct",
+      "importance": 0.9,
+      "confidence": 0.8,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 25"
+    },
+    {
+      "seat_id": "seat_25",
+      "model": "cloudflare::@cf/meta/llama-4-scout-17b-16e-instruct",
+      "importance": 0.8,
+      "confidence": 0.7,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 26"
+    },
+    {
+      "seat_id": "seat_28",
+      "model": "grok-4.7-build-fast",
+      "importance": 0.95,
+      "confidence": 0.86,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 27"
+    },
+    {
+      "seat_id": "seat_28",
+      "model": "grok-4.7-build-fast",
+      "importance": 0.93,
+      "confidence": 0.84,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 28"
+    },
+    {
+      "seat_id": "seat_28",
+      "model": "grok-4.7-build-fast",
+      "importance": 0.74,
+      "confidence": 0.92,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 29"
+    },
+    {
+      "seat_id": "seat_33",
+      "model": "session-default",
+      "importance": 0.98,
+      "confidence": 0.97,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 30"
+    },
+    {
+      "seat_id": "seat_33",
+      "model": "session-default",
+      "importance": 0.99,
+      "confidence": 0.96,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 31"
+    },
+    {
+      "seat_id": "seat_34",
+      "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+      "importance": 0.5,
+      "confidence": 0.9,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 32"
+    },
+    {
+      "seat_id": "seat_34",
+      "model": "cloudflare::@cf/ibm-granite/granite-4.0-h-micro",
+      "importance": 0.5,
+      "confidence": 0.9,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 33"
+    },
+    {
+      "seat_id": "seat_35",
+      "model": "cloudflare::@cf/meta/llama-3.2-3b-instruct",
+      "importance": 0.8,
+      "confidence": 0.8,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 34"
+    },
+    {
+      "seat_id": "seat_38",
+      "model": "grok-4.6",
+      "importance": 0.95,
+      "confidence": 0.9,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 35"
+    },
+    {
+      "seat_id": "seat_38",
+      "model": "grok-4.6",
+      "importance": 0.92,
+      "confidence": 0.88,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 36"
+    },
+    {
+      "seat_id": "seat_39",
+      "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+      "importance": 0.9,
+      "confidence": 0.9,
+      "contradicted": true,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 37"
+    },
+    {
+      "seat_id": "seat_39",
+      "model": "cloudflare::@cf/qwen/qwen2.5-coder-32b-instruct",
+      "importance": 0.8,
+      "confidence": 0.8,
+      "contradicted": false,
+      "verified": false,
+      "phase": "independent",
+      "claim": "Redacted finding 38"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "importance": 0.9,
+      "confidence": 0.85,
+      "contradicted": true,
+      "verified": false,
+      "phase": "retask",
+      "claim": "Redacted finding 39"
+    },
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "importance": 0.5,
+      "confidence": 0.86,
+      "contradicted": false,
+      "verified": false,
+      "phase": "retask",
+      "claim": "Redacted finding 40"
+    },
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "importance": 0.5,
+      "confidence": 0.86,
+      "contradicted": false,
+      "verified": false,
+      "phase": "retask",
+      "claim": "Redacted finding 41"
+    },
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "importance": 0.95,
+      "confidence": 0.9,
+      "contradicted": false,
+      "verified": false,
+      "phase": "retask",
+      "claim": "Redacted finding 42"
+    },
+    {
+      "seat_id": "seat_09",
+      "model": "together::arize-ai/qwen-2-1.5b-instruct",
+      "importance": 0.93,
+      "confidence": 0.84,
+      "contradicted": false,
+      "verified": false,
+      "phase": "retask",
+      "claim": "Redacted finding 43"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "importance": 0.98,
+      "confidence": 0.97,
+      "contradicted": true,
+      "verified": false,
+      "phase": "retask",
+      "claim": "Redacted finding 44"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "importance": 0.95,
+      "confidence": 0.92,
+      "contradicted": true,
+      "verified": false,
+      "phase": "retask",
+      "claim": "Redacted finding 45"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "importance": 0.9,
+      "confidence": 0.88,
+      "contradicted": false,
+      "verified": false,
+      "phase": "retask",
+      "claim": "Redacted finding 46"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "importance": 0.98,
+      "confidence": 0.97,
+      "contradicted": true,
+      "verified": false,
+      "phase": "critique",
+      "claim": "Redacted finding 47"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "importance": 0.99,
+      "confidence": 0.96,
+      "contradicted": false,
+      "verified": false,
+      "phase": "critique",
+      "claim": "Redacted finding 48"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "importance": 0.94,
+      "confidence": 0.92,
+      "contradicted": true,
+      "verified": false,
+      "phase": "verify",
+      "claim": "Redacted finding 49"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "importance": 0.95,
+      "confidence": 0.92,
+      "contradicted": true,
+      "verified": false,
+      "phase": "verify",
+      "claim": "Redacted finding 50"
+    },
+    {
+      "seat_id": "seat_10",
+      "model": "xai::grok-4.20-0309-non-reasoning",
+      "importance": 0.88,
+      "confidence": 0.92,
+      "contradicted": true,
+      "verified": false,
+      "phase": "verify",
+      "claim": "Redacted finding 51"
+    }
+  ],
+  "claim_clusters": [
+    {
+      "cluster_id": "cluster_1",
+      "canonical_claim": "Redacted finding 44",
+      "support_score": 0.54,
+      "refutation_score": 0.9,
+      "status": "contested",
+      "topic": "Redacted topic 1"
+    },
+    {
+      "cluster_id": "cluster_2",
+      "canonical_claim": "Redacted finding 9",
+      "support_score": 0.18,
+      "refutation_score": 0,
+      "status": "unresolved",
+      "topic": "Redacted topic 2"
+    },
+    {
+      "cluster_id": "cluster_3",
+      "canonical_claim": "Redacted finding 7",
+      "support_score": 0.78,
+      "refutation_score": 0.78,
+      "status": "contested",
+      "topic": "Redacted topic 3"
+    },
+    {
+      "cluster_id": "cluster_4",
+      "canonical_claim": "Redacted finding 13",
+      "support_score": 0.12,
+      "refutation_score": 0.3,
+      "status": "refuted",
+      "topic": "Redacted topic 4"
+    },
+    {
+      "cluster_id": "cluster_5",
+      "canonical_claim": "Redacted finding 15",
+      "support_score": 0.18,
+      "refutation_score": 0,
+      "status": "unresolved",
+      "topic": "Redacted topic 5"
+    },
+    {
+      "cluster_id": "cluster_6",
+      "canonical_claim": "Redacted finding 29",
+      "support_score": 0.24,
+      "refutation_score": 0.24,
+      "status": "unresolved",
+      "topic": "Redacted topic 6"
+    },
+    {
+      "cluster_id": "cluster_7",
+      "canonical_claim": "Redacted finding 21",
+      "support_score": 0.12,
+      "refutation_score": 0.3,
+      "status": "refuted",
+      "topic": "Redacted topic 7"
+    },
+    {
+      "cluster_id": "cluster_8",
+      "canonical_claim": "Redacted finding 10",
+      "support_score": 0.66,
+      "refutation_score": 0.12,
+      "status": "supported",
+      "topic": "Redacted topic 8"
+    },
+    {
+      "cluster_id": "cluster_9",
+      "canonical_claim": "Redacted finding 11",
+      "support_score": 0.3,
+      "refutation_score": 0.12,
+      "status": "supported",
+      "topic": "Redacted topic 9"
+    },
+    {
+      "cluster_id": "cluster_10",
+      "canonical_claim": "Redacted finding 19",
+      "support_score": 0.12,
+      "refutation_score": 0.3,
+      "status": "refuted",
+      "topic": "Redacted topic 10"
+    },
+    {
+      "cluster_id": "cluster_11",
+      "canonical_claim": "Redacted finding 49",
+      "support_score": 0.54,
+      "refutation_score": 0.54,
+      "status": "contested",
+      "topic": "Redacted topic 11"
+    },
+    {
+      "cluster_id": "cluster_12",
+      "canonical_claim": "Redacted finding 16",
+      "support_score": 0.3,
+      "refutation_score": 0.12,
+      "status": "supported",
+      "topic": "Redacted topic 12"
+    },
+    {
+      "cluster_id": "cluster_13",
+      "canonical_claim": "Redacted finding 35",
+      "support_score": 0.12,
+      "refutation_score": 0.3,
+      "status": "refuted",
+      "topic": "Redacted topic 13"
+    },
+    {
+      "cluster_id": "cluster_14",
+      "canonical_claim": "Redacted finding 45",
+      "support_score": 0.42,
+      "refutation_score": 0.42,
+      "status": "contested",
+      "topic": "Redacted topic 14"
+    },
+    {
+      "cluster_id": "cluster_15",
+      "canonical_claim": "Redacted finding 36",
+      "support_score": 0.12,
+      "refutation_score": 0.3,
+      "status": "refuted",
+      "topic": "Redacted topic 15"
+    },
+    {
+      "cluster_id": "cluster_16",
+      "canonical_claim": "Redacted finding 17",
+      "support_score": 0.3,
+      "refutation_score": 0.12,
+      "status": "supported",
+      "topic": "Redacted topic 16"
+    },
+    {
+      "cluster_id": "cluster_17",
+      "canonical_claim": "Redacted finding 38",
+      "support_score": 0.12,
+      "refutation_score": 0.3,
+      "status": "refuted",
+      "topic": "Redacted topic 17"
+    },
+    {
+      "cluster_id": "cluster_18",
+      "canonical_claim": "Redacted finding 46",
+      "support_score": 0.12,
+      "refutation_score": 0.3,
+      "status": "refuted",
+      "topic": "Redacted topic 18"
+    },
+    {
+      "cluster_id": "cluster_19",
+      "canonical_claim": "Redacted finding 31",
+      "support_score": 0.12,
+      "refutation_score": 0.48,
+      "status": "refuted",
+      "topic": "Redacted topic 19"
+    },
+    {
+      "cluster_id": "cluster_20",
+      "canonical_claim": "Redacted finding 24",
+      "support_score": 0.12,
+      "refutation_score": 0.3,
+      "status": "refuted",
+      "topic": "Redacted topic 20"
+    },
+    {
+      "cluster_id": "cluster_21",
+      "canonical_claim": "Redacted finding 2",
+      "support_score": 0.24,
+      "refutation_score": 0.42,
+      "status": "refuted",
+      "topic": "Redacted topic 21"
+    },
+    {
+      "cluster_id": "cluster_22",
+      "canonical_claim": "Redacted finding 26",
+      "support_score": 0.18,
+      "refutation_score": 0,
+      "status": "unresolved",
+      "topic": "Redacted topic 22"
+    }
+  ],
+  "contradictions": [
+    {
+      "supporting_seats": [
+        "seat_15"
+      ],
+      "opposing_seats": [
+        "seat_03",
+        "seat_10",
+        "seat_13",
+        "seat_22",
+        "seat_23",
+        "seat_33"
+      ],
+      "resolved": false,
+      "topic": "Redacted contradiction 1",
+      "supporting_claims": [
+        "[Supporting claim withheld]"
+      ],
+      "opposing_claims": [
+        "[Opposing claim withheld]"
+      ]
+    },
+    {
+      "supporting_seats": [
+        "seat_05",
+        "seat_09",
+        "seat_25",
+        "seat_34",
+        "seat_35"
+      ],
+      "opposing_seats": [
+        "seat_05",
+        "seat_10",
+        "seat_19",
+        "seat_39"
+      ],
+      "resolved": false,
+      "topic": "Redacted contradiction 2",
+      "supporting_claims": [
+        "[Supporting claim withheld]"
+      ],
+      "opposing_claims": [
+        "[Opposing claim withheld]"
+      ]
+    },
+    {
+      "supporting_seats": [
+        "seat_08"
+      ],
+      "opposing_seats": [
+        "seat_10",
+        "seat_28"
+      ],
+      "resolved": false,
+      "topic": "Redacted contradiction 3",
+      "supporting_claims": [
+        "[Supporting claim withheld]"
+      ],
+      "opposing_claims": [
+        "[Opposing claim withheld]"
+      ]
+    },
+    {
+      "supporting_seats": [
+        "seat_08"
+      ],
+      "opposing_seats": [
+        "seat_10",
+        "seat_28"
+      ],
+      "resolved": false,
+      "topic": "Redacted contradiction 4",
+      "supporting_claims": [
+        "[Supporting claim withheld]"
+      ],
+      "opposing_claims": [
+        "[Opposing claim withheld]"
+      ]
+    }
+  ],
+  "dissent": [
+    {
+      "dissenting_seats": [
+        "seat_15"
+      ],
+      "confidence": 0.8,
+      "vindicated": null,
+      "claim": "Redacted dissent 1",
+      "majority_position": "[Majority position withheld]",
+      "reason_rejected": "[Reason withheld]"
+    },
+    {
+      "dissenting_seats": [
+        "seat_05",
+        "seat_10",
+        "seat_19",
+        "seat_39"
+      ],
+      "confidence": 0.9,
+      "vindicated": null,
+      "claim": "Redacted dissent 2",
+      "majority_position": "[Majority position withheld]",
+      "reason_rejected": "[Reason withheld]"
+    },
+    {
+      "dissenting_seats": [
+        "seat_08"
+      ],
+      "confidence": 0.86,
+      "vindicated": null,
+      "claim": "Redacted dissent 3",
+      "majority_position": "[Majority position withheld]",
+      "reason_rejected": "[Reason withheld]"
+    },
+    {
+      "dissenting_seats": [
+        "seat_08"
+      ],
+      "confidence": 0.9,
+      "vindicated": null,
+      "claim": "Redacted dissent 4",
+      "majority_position": "[Majority position withheld]",
+      "reason_rejected": "[Reason withheld]"
+    }
+  ],
+  "candidate": {
+    "trinity_views": [
+      {
+        "seat_id": "trinity_a",
+        "confidence": 0.81,
+        "answer": "[Redacted verdict · trinity_a]",
+        "supported_claims": [],
+        "weak_claims": [],
+        "unresolved": []
+      },
+      {
+        "seat_id": "trinity_c",
+        "confidence": 0.85,
+        "answer": "[Redacted verdict · trinity_c]",
+        "supported_claims": [],
+        "weak_claims": [],
+        "unresolved": []
+      }
+    ]
+  },
+  "result": {
+    "answer": "This replay preserves the measured call history. The private final answer is withheld.",
+    "confidence": 0.79,
+    "major_findings": [
+      {
+        "seat_id": "seat_10",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "importance": 0.98,
+        "confidence": 0.97,
+        "contradicted": true,
+        "verified": false,
+        "phase": "retask",
+        "claim": "Redacted major finding 1"
+      },
+      {
+        "seat_id": "seat_33",
+        "model": "session-default",
+        "importance": 0.98,
+        "confidence": 0.97,
+        "contradicted": true,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 2"
+      },
+      {
+        "seat_id": "seat_23",
+        "model": "session-default",
+        "importance": 0.95,
+        "confidence": 0.96,
+        "contradicted": true,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 3"
+      },
+      {
+        "seat_id": "seat_23",
+        "model": "session-default",
+        "importance": 0.97,
+        "confidence": 0.94,
+        "contradicted": false,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 4"
+      },
+      {
+        "seat_id": "seat_09",
+        "model": "together::arize-ai/qwen-2-1.5b-instruct",
+        "importance": 0.95,
+        "confidence": 0.9,
+        "contradicted": false,
+        "verified": false,
+        "phase": "retask",
+        "claim": "Redacted major finding 5"
+      },
+      {
+        "seat_id": "seat_09",
+        "model": "together::arize-ai/qwen-2-1.5b-instruct",
+        "importance": 0.93,
+        "confidence": 0.84,
+        "contradicted": false,
+        "verified": false,
+        "phase": "retask",
+        "claim": "Redacted major finding 6"
+      },
+      {
+        "seat_id": "seat_03",
+        "model": "session-default",
+        "importance": 0.94,
+        "confidence": 0.91,
+        "contradicted": false,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 7"
+      },
+      {
+        "seat_id": "seat_28",
+        "model": "grok-4.7-build-fast",
+        "importance": 0.95,
+        "confidence": 0.86,
+        "contradicted": true,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 8"
+      },
+      {
+        "seat_id": "seat_28",
+        "model": "grok-4.7-build-fast",
+        "importance": 0.93,
+        "confidence": 0.84,
+        "contradicted": true,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 9"
+      },
+      {
+        "seat_id": "seat_10",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "importance": 0.98,
+        "confidence": 0.97,
+        "contradicted": true,
+        "verified": false,
+        "phase": "critique",
+        "claim": "Redacted major finding 10"
+      },
+      {
+        "seat_id": "seat_10",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "importance": 0.99,
+        "confidence": 0.96,
+        "contradicted": false,
+        "verified": false,
+        "phase": "critique",
+        "claim": "Redacted major finding 11"
+      },
+      {
+        "seat_id": "seat_33",
+        "model": "session-default",
+        "importance": 0.99,
+        "confidence": 0.96,
+        "contradicted": false,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 12"
+      },
+      {
+        "seat_id": "seat_03",
+        "model": "session-default",
+        "importance": 0.98,
+        "confidence": 0.96,
+        "contradicted": true,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 13"
+      },
+      {
+        "seat_id": "seat_08",
+        "model": "grok-4.7-build-fast",
+        "importance": 0.95,
+        "confidence": 0.9,
+        "contradicted": true,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 14"
+      },
+      {
+        "seat_id": "seat_28",
+        "model": "grok-4.7-build-fast",
+        "importance": 0.74,
+        "confidence": 0.92,
+        "contradicted": false,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 15"
+      },
+      {
+        "seat_id": "seat_10",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "importance": 0.94,
+        "confidence": 0.92,
+        "contradicted": true,
+        "verified": false,
+        "phase": "verify",
+        "claim": "Redacted major finding 16"
+      },
+      {
+        "seat_id": "seat_38",
+        "model": "grok-4.6",
+        "importance": 0.92,
+        "confidence": 0.88,
+        "contradicted": false,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 17"
+      },
+      {
+        "seat_id": "seat_08",
+        "model": "grok-4.7-build-fast",
+        "importance": 0.93,
+        "confidence": 0.86,
+        "contradicted": true,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 18"
+      },
+      {
+        "seat_id": "seat_12",
+        "model": "google::gemini-2.5-flash",
+        "importance": 0.95,
+        "confidence": 0.95,
+        "contradicted": false,
+        "verified": false,
+        "phase": "independent",
+        "claim": "Redacted major finding 19"
+      },
+      {
+        "seat_id": "seat_10",
+        "model": "xai::grok-4.20-0309-non-reasoning",
+        "importance": 0.95,
+        "confidence": 0.92,
+        "contradicted": true,
+        "verified": false,
+        "phase": "verify",
+        "claim": "Redacted major finding 20"
+      }
+    ],
+    "coverage": {
+      "provider_families": [
+        "deepseek",
+        "google",
+        "openai",
+        "ibm",
+        "meta",
+        "minimax",
+        "nvidia",
+        "xai",
+        "qwen"
+      ]
+    }
+  }
+}
