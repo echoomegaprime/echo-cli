@@ -1,0 +1,25 @@
+{
+  "name": "prime-swarm-hud",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test replay.test.mjs",
+    "e2e": "node browser.mjs"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "three": "^0.181.0",
+    "@react-three/fiber": "^9.4.0",
+    "@react-three/postprocessing": "^3.0.4",
+    "postprocessing": "^6.38.0",
+    "framer-motion": "^12.23.0",
+    "d3-force": "^3.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.0",
+    "playwright": "^1.56.0",
+    "lighthouse": "^13.0.0"
+  }
+}
