@@ -51,7 +51,12 @@
  function verdicts(r){
   const out={};
   if(skipped(r.health)){/* interrupted: the FORGE row keeps its last result */}
-  else if(r.health.ok){const m=r.health.value?.model||{};out.FORGE=m.ok===true?{state:'connected',text:'Connected',reason:(m.model||'model')+' loaded'+(m.context_length?' · '+Math.round(m.context_length/1024)+'K context':'')}:{state:'degraded',text:'Model not ready',reason:text(m.error)||'The configured model is not loaded'};}
+  else if(r.health.ok){
+   const m=r.health.value?.model||{};
+   const problem=text(m.error);
+   const reason=problem.includes('Start the workspace launcher')?'Workspace answered, but its FORGE model endpoint did not return a valid model list. Check the model service on the Workspace host.':problem||'The configured model is not loaded';
+   out.FORGE=m.ok===true?{state:'connected',text:'Connected',reason:(m.model||'model')+' loaded'+(m.context_length?' · '+Math.round(m.context_length/1024)+'K context':'')}:{state:'degraded',text:'Model not ready',reason};
+  }
   else out.FORGE={state:'offline',text:'Unreachable',reason:r.health.error};
   if(!skipped(r.plugins)){
    out.CONTINUITY=fromPlugin(r.plugins,'ecf',s=>s.eventCount?s.eventCount+' events':'');
@@ -72,8 +77,12 @@
    out.NEXUS=nodes.length?{state:expected>0&&up===expected?'connected':up?'degraded':'offline',text:up+' of '+nodes.length+' nodes connected'+(dormant?' · '+dormant+' dormant (policy)':''),reason:nodes.filter(n=>state(n)!=='connected').map(n=>(n.name||n.id)+': '+(n.reason||state(n))).join(' · ')}:{state:'degraded',text:'No nodes reported',reason:'The fleet probe returned no nodes'};}
   else out.NEXUS={state:'offline',text:'Unreachable',reason:r.fleet.error};
   out.CREATIVE=window.EchoPrimeStudio?{state:'connected',text:'Available',reason:'Creative studio is loaded; each provider is checked when you generate'}:{state:'off',text:'Not loaded',reason:'Creative studio module is not present'};
-  out.CERTFORGE={state:'off',text:'Not wired into Prime',reason:'CertForge runs on the SDK gate; Prime has no CertForge route yet'};
-  out['MUSIC FORGE']={state:'off',text:'Not connected',reason:'No Music Forge service is configured for this workspace'};
+  for(const [name,probe] of [['CERTFORGE',r.certforge],['MUSIC FORGE',r.music]]){
+   if(skipped(probe))continue;
+   const value=fromHealth(probe||{ok:false,error:'Readiness was not checked'},'Not configured');
+   if(value.state==='connected')value.reason=text(probe.value.reason);
+   out[name]=value;
+  }
   return out;
  }
  function apply(verdict){
@@ -90,7 +99,13 @@
   return {up,total};
  }
  function lock(message){
-  for(const row of document.querySelectorAll('#systems-list .system-row')){const state=row.querySelector('.system-state');if(state){state.textContent=message;row.dataset.state='locked';delete row.dataset.live;}row.querySelector('.system-reason')?.remove();}
+  for(const row of document.querySelectorAll('#systems-list .system-row')){
+   const state=row.querySelector('.system-state');
+   if(state){state.textContent=message;state.title='';}
+   row.dataset.state='locked';delete row.dataset.live;
+   row.setAttribute('aria-label',row.dataset.system+': '+message);
+   row.querySelector('.system-reason')?.remove();
+  }
  }
  async function refresh(reason){
   const d=dialog();if(!d)return;
@@ -105,13 +120,14 @@
   running=mine;
   if(description)description.textContent='Checking every Echo system…';
   try{
-   const r=await settle({health:()=>ws('/health'),plugins:()=>ws('/plugins'),fleet:()=>ws('/fleet'),swarm:()=>prime('/api/prime/swarm/health'),adk:()=>prime('/api/prime/adk/health'),bots:()=>prime('/api/prime/bots/health'),browser:()=>prime('/api/prime/browser/status')});
+   const r=await settle({health:()=>ws('/health'),plugins:()=>ws('/plugins'),fleet:()=>ws('/fleet'),swarm:()=>prime('/api/prime/swarm/health'),adk:()=>prime('/api/prime/adk/health'),bots:()=>prime('/api/prime/bots/health'),browser:()=>prime('/api/prime/browser/status'),
+    certforge:()=>prime('/api/prime/certforge/health'),music:()=>prime('/api/prime/music-forge/health')});
    if(mine!==generation)return;
    const {up,total}=apply(verdicts(r));
    const at=new Date(),cut=Object.values(r).filter(skipped).length;
    if(description)description.textContent=up+' of '+total+' systems connected · checked '+at.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+(cut?' · '+cut+(cut===1?' check was':' checks were')+' interrupted; those rows keep their last result':'');
    debug('systems_checked',{reason,up,total});
-  }catch(error){if(description)description.textContent='Status check failed: '+String(error?.message||error).slice(0,200);debug('systems_failed',{reason});}
+  }catch(error){if(mine!==generation)return;if(description)description.textContent='Status check failed: '+String(error?.message||error).slice(0,200);debug('systems_failed',{reason});}
   finally{if(running===mine)running=0;}
  }
  function schedule(){clearTimeout(timer);const d=dialog();if(d?.open&&!document.hidden)timer=setTimeout(()=>{void refresh('poll').finally(schedule);},POLL_MS);}
@@ -121,7 +137,14 @@
   $('#refresh-connections')?.addEventListener('click',()=>{void refresh('button');});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&d.open){void refresh('visible');schedule();}});
   // workspace.js announces an account change on window (window.dispatchEvent), not on document.
-  window.addEventListener('echo-account-changed',()=>{if(d.open)void refresh('account');});
+  window.addEventListener('echo-account-changed',()=>{
+   // A closed dialog retains its DOM. Clear it before waiting for the new session, and discard prior probes.
+   generation++;running=0;
+   lock('Checking access');
+   const description=d.querySelector('.dialog-description');
+   if(description)description.textContent='Checking access to system status…';
+   if(d.open)void refresh('account');
+  });
  }
  window.EchoPrimeSystems=Object.freeze({refresh,verdicts,interrupted});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',watch,{once:true});else watch();

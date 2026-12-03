@@ -425,6 +425,19 @@ describe('canonical Workspace boundary in the existing Prime host',()=>{
   expect(steward.status).toBe(401);
   expect(upstream.calls.filter(c=>c.path==='/api/state')).toHaveLength(0);
  });
+ it('reserves external system readiness for the current owner',async()=>{
+  vi.stubEnv('MFORGE_GATEWAY_URL','');
+  cleanup.push(async()=>{vi.unstubAllEnvs();});
+  const upstream=await ownerFixture(),p=await prime(upstream.baseUrl);
+  const member=await login(p,'member'),owner=await login(p,'owner');
+  for(const path of ['/api/prime/certforge/health','/api/prime/music-forge/health']){
+   expect((await fetch(p.url+path,{headers:headers(p)})).status).toBe(401);
+   expect((await fetch(p.url+path,{headers:headers(member)})).status).toBe(403);
+  }
+  const res=await fetch(p.url+'/api/prime/music-forge/health',{headers:headers(owner)});
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({configured:false,available:false});
+ });
  it('keeps member, secondary admin and primary owner access separate using current upstream identity',async()=>{
   const upstream=await ownerFixture(),p=await prime(upstream.baseUrl);
   const member=await login(p,'member'),owner=await login(p,'owner'),admin=await login(p,'admin');

@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {debuglog} from 'node:util';
 import {PrimeHub,object,type PrimeRequest} from './hub.js';
+import {certStatus,musicStatus} from './system-status.js';
 import {redact} from '../code/workspace.js';
 import {WorkspaceBridge,WorkspaceHttpError,type WorkspaceConfig} from './workspace.js';
 import {ARTIFACT_ID_RE,UPLOAD_ID_RE,UploadStore,parseUploadsConfig,type UploadsConfig} from './uploads.js';
@@ -184,6 +185,11 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
      send(404,{error:'Unknown uploads or artifacts route'});return;
     }
     if(workspace)await workspace.requireOwner(req,abort.signal);
+    if(req.method==='GET'&&(path==='/api/prime/certforge/health'||path==='/api/prime/music-forge/health')){
+     if(!workspace)throw new WorkspaceHttpError(403,'Owner Workspace required');
+     send(200,path==='/api/prime/certforge/health'?await certStatus(abort.signal):await musicStatus(process.env.MFORGE_GATEWAY_URL,abort.signal));
+     return;
+    }
     if(path==='/api/prime/voice/status'&&req.method==='GET'){send(200,await hub.voiceStatus(abort.signal));return;}
     // Personality catalog loader bound to this owner request's Workspace cookie; the forge caches it 60 s. Absent without a Workspace (built-in catalog).
     const personalities=workspace?()=>workspace.personalities(req,abort.signal):undefined;
