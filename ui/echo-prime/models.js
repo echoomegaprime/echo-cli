@@ -143,7 +143,7 @@
  function labelOf(id){const row=entries().find(e=>e.id===id);return row?row.label:fallbackLabels[id]||String(id||'');}
  function render(){
   const list=entries(),selected=current(),chat=conversation();
-  const opts=e=>option(e.id,e.label+(e.available?'':' (unavailable)'),!e.available);
+  const opts=e=>option(e.id,e.label+(e.available?'':' (unavailable)'),!e.available&&e.id!=='swarm');
   select.replaceChildren(...list.map(opts));
   quick.replaceChildren(...list.filter(e=>!chat||e.id!=='swarm').map(opts));
   quick.value=selected;
@@ -214,7 +214,7 @@
   render();
  }
  function change(value){
-  if(!entries().some(e=>e.id===value&&e.available)){render();return;}
+  if(!entries().some(e=>e.id===value&&(e.available||value==='swarm'))){render();return;}
   chosen=value;routeChange++;fallback='';
   try{localStorage.setItem(storageKey,chosen);}catch{}
   render();

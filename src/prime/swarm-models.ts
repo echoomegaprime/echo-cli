@@ -21,7 +21,7 @@ export function inventory(roster:unknown,health:unknown,now=Date.now(),enabled=f
   for(const lane of r.lanes.slice(0,128)){
    const row=object(lane);
    if(row.ref===String(row.provider)+'::'+String(row.model)&&row.quarantined!==true)
-    add(row.provider,row.model,false,row.trinity_only!==true&&row.provider!=='anthropic'&&!String(row.provider).endsWith('_session'));
+    add(row.provider,row.model,false,row.enabled!==false&&row.available!==false&&row.disabled!==true&&row.trinity_only!==true&&row.provider!=='anthropic'&&!String(row.provider).endsWith('_session'));
   }
  }
  const sessions=object(object(h.session_seats).models);

@@ -55,11 +55,21 @@ export function Seat({run,f,id,close}){
 }
 function Dissent({run}){return <section><h3>Preserved dissent · {run.dissent?.length||0}</h3>{run.dissent?.map((d,i)=><article key={i}><b>{names(d.dissenting_seats)}</b><p>{d.claim}</p>{d.reason_rejected}</article>)}</section>}
 export function Claims({run}){
- const nodes=(run.claim_clusters||[]).map((c,i)=>{const a=run.finding_bus?.find(b=>b.claim===c.canonical_claim);return {...c,i,a,r:6+10*(a?.importance||0)}});
+ const nodes=(run.claim_clusters||[]).map((c,i)=>{const a=run.finding_bus?.find(b=>c.matching_finding_ids?.includes(b.finding_id)||b.claim===c.canonical_claim);return {...c,i,a,r:6+10*(a?.importance||0)}});
+ // A conflicting statement need not be the canonical wording of any cluster.
+ const endpoint=(claims,seats)=>{
+  if(!claims?.length)return null;
+  const claim=claims[0],existing=nodes.find(n=>n.canonical_claim===claim);
+  if(existing)return existing;
+  const a=run.finding_bus?.find(b=>b.claim===claim&&seats?.includes(b.seat_id));
+  const n={i:nodes.length,canonical_claim:claim,a,r:8,seats};
+  nodes.push(n);return n;
+ };
+ const edges=(run.contradictions||[]).map(c=>[endpoint(c.supporting_claims,c.supporting_seats),endpoint(c.opposing_claims,c.opposing_seats)]);
  forceSimulation(nodes).force('charge',forceManyBody().strength(-75)).force('collision',forceCollide(d=>d.r+4)).force('center',forceCenter(300,155)).stop().tick(100);
  const [chosen,select]=useState(0),node=nodes[chosen];
  return <div className="scroll"><svg viewBox="0 0 600 310" aria-label="Claims by importance and confidence">
- {run.contradictions?.map((c,i)=>{const a=nodes.find(n=>c.supporting_claims?.includes(n.canonical_claim)),b=nodes.find(n=>c.opposing_claims?.includes(n.canonical_claim));return a&&b?<line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#ff5675" strokeWidth="2"/>:null})}
+ {edges.map(([a,b],i)=>a&&b?<line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#ff5675" strokeWidth="2"/>:null)}
  {nodes.map(n=><g key={n.i} onClick={()=>select(n.i)}><circle cx={n.x} cy={n.y} r={n.r} stroke={chosen===n.i?'white':'none'} fill={(n.a?.confidence??0)>.7?'#59e3cc':'#ffc67d'}/><text x={n.x} y={n.y+3} textAnchor="middle" fontSize="9">{n.i+1}</text></g>)}</svg>
  {node&&<><select aria-label="Claim" value={chosen} onChange={e=>select(+e.target.value)}>{nodes.map(n=><option key={n.i} value={n.i}>Claim {n.i+1}</option>)}</select><p>{node.canonical_claim}</p>{node.a?node.a.seat_id+' · '+node.a.model+' · '+pct(node.a.confidence):'No direct attribution recorded'}</>}
  <h3>Contradictions</h3>{run.contradictions?.map((c,i)=><article key={i}>{c.topic}<p>{names(c.supporting_claims)} ↔ {names(c.opposing_claims)}</p>{c.resolution}</article>)}<Dissent run={run}/></div>

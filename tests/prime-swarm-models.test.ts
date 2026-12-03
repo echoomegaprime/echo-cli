@@ -8,7 +8,7 @@ it('makes only eligible, fresh gate lanes selectable, never session or judge-onl
  expect(inventory(r,h,now,true).models.map(m=>m.available)).toEqual([true,false]);
  expect(inventory(r,h,now,false).models.every(m=>!m.available)).toBe(true);
  expect(inventory(r,h,now+37*3600000,true).models.some(m=>m.available)).toBe(false);
- for(const flag of [{quarantined:true},{trinity_only:true}])
+ for(const flag of [{quarantined:true},{trinity_only:true},{enabled:false},{available:false},{disabled:true}])
   expect(inventory({...r,lanes:[{...lane,...flag}]},h,now,true).models.some(m=>m.available)).toBe(false);
 });
 it('accepts exactly one selected provider and rejects missing or substituted answers without retry',async()=>{

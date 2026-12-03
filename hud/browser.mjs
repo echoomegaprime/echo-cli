@@ -55,7 +55,10 @@ try{
     if(name==='Timeline')assert.equal(await page.locator('.bar').count(),t.execution_ledger.calls.length);
     if(name==='Trinity'){assert.equal(await page.locator('.judges article').count(),3);assert.equal(await page.getByText('No verdict recorded',{exact:false}).count(),3-t.candidate.trinity_views.length)}
     if(name==='Answer')await page.getByText('Final answer',{exact:true}).waitFor();
-    if(name==='Claims & dissent')await page.getByText(/Preserved dissent/).waitFor();
+    if(name==='Claims & dissent'){
+     await page.getByText(/Preserved dissent/).waitFor();
+     assert.equal(await page.locator('.panel svg line').count(),t.contradictions.length);
+    }
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflow');
     await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
     await page.screenshot({path:prefix+name.split(' ')[0]+'.png',fullPage:true});
@@ -64,6 +67,18 @@ try{
    await page.getByText(/Untimed findings/).waitFor();
    assert.equal(await page.getByText('Final answer',{exact:true}).count(),0);
    await page.screenshot({path:prefix+'rewind.png',fullPage:true});
+  }
+  for(const signedOut of [false,true]){
+   await page.goto(origin+'/swarm/run/'+traces[0].run_id);
+   await page.getByText('Calls started').waitFor();
+   await page.route('**/api/session',route=>route.fulfill({json:{authenticated:!signedOut,csrf:'changed'}}));
+   await page.route('**/hud/runs',route=>route.fulfill({json:{runs:[],canStart:false}}));
+   await page.route('**/hud/runs/*',route=>route.fulfill({status:404,json:{}}));
+   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   await page.locator('[role=alert]').waitFor({timeout:3000});
+   assert.equal(await page.locator('.layout').count(),0);
+   assert.equal(await page.locator('select[aria-label="Run history"] option[value^="run_"]').count(),0);
+   await page.unrouteAll();
   }
   await page.close();
  }

@@ -9,7 +9,7 @@ const time=new URLSearchParams(location.search).get('t');
 const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
 function App(){
  const [index,list]=useState(null),[run,show]=useState(null),[cert,badge]=useState(null),[error,warn]=useState(''),[sending,send]=useState(false),[question,ask]=useState(''),[retry,reload]=useState(0);
- const headers=useRef({'X-Prime-Request':'1'});
+ const headers=useRef({'X-Prime-Request':'1'}),generation=useRef(0);
  async function request(path,init={}){
   const r=await fetch(path,{...init,credentials:'same-origin',cache:'no-store',headers:headers.current});
   if(!r.ok){
@@ -20,18 +20,25 @@ function App(){
  }
  useEffect(()=>{
   const control=new AbortController(),signal=control.signal;
+  function reset(){
+   control.abort();generation.current++;
+   show(null);list(null);badge(null);ask('');warn('');send(false);
+   headers.current={'X-Prime-Request':'1'};
+   if(!document.hidden)reload(x=>x+1);
+  }
   async function connect(){
    warn('');
    const session=await (await request('/api/session',{signal})).json();
+   signal.throwIfAborted();
    if(!session.authenticated)throw Error('Sign in to Prime first.');
    headers.current={'X-Prime-Request':'1','X-Echo-CSRF':session.csrf,'Content-Type':'application/json'};
    const read=async p=>(await request(api+p,{signal})).json();
-   list(await read('runs'));
-   read('certificate').then(badge).catch(()=>badge(null));
+   const records=await read('runs');signal.throwIfAborted();list(records);
+   read('certificate').then(v=>{if(!signal.aborted)badge(v)}).catch(()=>{});
    if(!id)return;
    const path='runs/'+id;
    let done=false;
-   function update(v){if(v.run_id!==id)throw Error('Unexpected trace');done=v.done;show(v)}
+   function update(v){signal.throwIfAborted();if(v.run_id!==id)throw Error('Unexpected trace');done=v.done;show(v)}
    update(await read(path));if(done)return;
    const stream=await request(api+path+'/events',{signal});
    const parse=events(update),reader=stream.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -39,17 +46,19 @@ function App(){
    if(!done)throw Error('Stream interrupted. Reconnect to resume.');
   }
   connect().catch(e=>{if(!signal.aborted)warn(e.message)});
-  const reset=e=>{if(e.persisted)location.reload()};
-  window.addEventListener('pageshow',reset);
-  return ()=>{control.abort();window.removeEventListener('pageshow',reset)};
+  const restore=e=>{if(e.persisted)reset()};
+  window.addEventListener('pageshow',restore);
+  window.addEventListener('focus',reset);
+  document.addEventListener('visibilitychange',reset);
+  return ()=>{control.abort();window.removeEventListener('pageshow',restore);window.removeEventListener('focus',reset);document.removeEventListener('visibilitychange',reset)};
  },[retry]);
  async function start(e){
   e.preventDefault();if(!question.trim()||sending||!index?.canStart||index.busy)return;
-  send(true);
+  const turn=generation.current;send(true);
   try{const r=await (await request(api+'runs',{method:'POST',body:JSON.stringify({objective:question.trim()})})).json();
    if(!/^run_[a-f0-9]{32}$/.test(r.run_id))throw Error('Check run history for confirmation.');
-   location.assign('/swarm/run/'+r.run_id);
-  }catch(e){warn(e.message);send(false)}
+   if(turn===generation.current)location.assign('/swarm/run/'+r.run_id);
+  }catch(e){if(turn===generation.current){warn(e.message);send(false)}}
  }
  return <main><header><a href="/">◈　ECHO PRIME</a><span> /　 SWARM</span><span className="badge" title={cert?.releaseSha}>◇ {cert?.verificationUrl?<a href={cert.verificationUrl} rel="noopener noreferrer" target="_blank">{cert.status}</a>:cert?.status||'Certificate unverified'}</span></header>
  <div className="top"><div><small>MAXIMALIST　 /　 FUSION</small><h1>Swarm <i>observatory</i></h1></div>
