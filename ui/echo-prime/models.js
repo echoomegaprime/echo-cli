@@ -25,12 +25,94 @@
  variantLabel.append(variantSelect);wrap.append(label,variantLabel,note);
  const mount=document.querySelector('#rail-model-slot')||document.querySelector('.composer-toolbar')||document.querySelector('#composer');
  if(mount)mount.append(wrap);
+ // Keep the rail controls and make the current route visible at the point of sending.
+ const strip=document.createElement('div'),quick=document.createElement('select'),backup=document.createElement('select');
+ const hint=document.createElement('small'),browse=document.createElement('button'),roster=document.createElement('div');
+ strip.className='chat-model-strip';quick.id='chat-model-select';quick.setAttribute('aria-label','Chat model');
+ backup.id='local-fallback-select';backup.setAttribute('aria-label','If the local model is offline, for the next message only');
+ browse.type='button';browse.id='swarm-roster-button';browse.textContent='Swarm models';browse.setAttribute('aria-expanded','false');
+ hint.setAttribute('role','status');roster.setAttribute('role','status');roster.hidden=true;
+ strip.append(quick,backup,browse,hint,roster);
+ const composer=document.querySelector('#composer');
+ if(typeof composer?.before==='function')composer.before(strip);else mount?.append(strip);
+ let fallback='',identity=0,routeChange=0;
+ function direct(){
+  return report?.routing===true?report.providers.filter(p=>typeof p?.id==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(p.id)&&!['auto','swarm','constructor','prototype'].includes(p.id)):[];
+ }
+ function alternatives(){return direct().filter(p=>p.kind==='cli'&&p.available===true&&p.id!=='qwen');}
+ function option(id,caption,disabled=false){
+  const o=document.createElement('option');o.value=id;o.textContent=caption;o.disabled=disabled;return o;
+ }
+ let rosterVersion=0,fleetRequest=false;
+ function clearRoster(){rosterVersion++;roster.hidden=true;roster.replaceChildren();roster.textContent='';browse.setAttribute('aria-expanded','false');}
+ function fleetComposer(rows,active){
+  const admitted=rows.filter(row=>row?.available===true&&typeof row.id==='string'&&row.id===row.provider+'::'+row.model);
+  if(!admitted.length)return;
+  const panel=document.createElement('div'),pick=document.createElement('select'),prompt=document.createElement('textarea');
+  const warning=document.createElement('small'),send=document.createElement('button'),reply=document.createElement('p');
+  panel.className='fleet-chat';pick.id='fleet-chat-select';pick.setAttribute('aria-label','Direct fleet model');
+  pick.append(option('','Choose a fleet model'),...admitted.map(row=>option(row.id,row.provider+' · '+row.model)));
+  prompt.id='fleet-chat-prompt';prompt.maxLength=4000;prompt.rows=2;prompt.placeholder='Ask one model…';
+  prompt.setAttribute('aria-label','One message to the selected fleet model');
+  warning.textContent='One message only. No history or files. This provider may charge for metered use.';
+  send.id='fleet-chat-send';send.type='button';send.textContent='Send once';send.disabled=true;
+  reply.id='fleet-chat-reply';reply.setAttribute('role','status');
+  const selected=()=>admitted.find(row=>row.id===pick.value);
+  const sync=()=>{send.disabled=fleetRequest||!selected()||!prompt.value.trim();};
+  pick.addEventListener('change',sync);prompt.addEventListener('input',sync);
+  send.addEventListener('click',async()=>{
+   const target=selected(),text=prompt.value.trim();
+   if(fleetRequest||!active()||!target||!text||text.length>prompt.maxLength)return;
+   const id=target.id,who=target.provider+' · '+target.model;
+   fleetRequest=true;send.disabled=pick.disabled=prompt.disabled=true;
+   reply.textContent='Asking '+who+'…';
+   let submitted=false;
+   try{
+    const proof=await workspace().ownerHeaders();
+    if(!active())return;
+    submitted=true;
+    const response=await fetch('/api/prime/hud/models/chat',{method:'POST',credentials:'same-origin',redirect:'error',
+     headers:{'x-prime-request':'1',...proof,'content-type':'application/json'},body:JSON.stringify({id,prompt:text})});
+    const result=await response.json();
+    if(!active())return;
+    if(!response.ok||result?.id!==id||typeof result.text!=='string'||!result.text.trim())throw new Error('Unconfirmed response');
+    reply.textContent=who+'\n'+result.text;prompt.value='';pick.value='';
+   }catch{
+    if(active())reply.textContent=submitted?'No confirmed reply from '+who+'. The request may have run. Nothing was retried.':'Owner access could not be confirmed. Nothing was sent.';
+   }finally{
+    fleetRequest=false;
+    if(active()){pick.disabled=prompt.disabled=false;sync();}
+   }
+  });
+  panel.append(pick,prompt,warning,send,reply);roster.append(panel);
+ }
+ browse.addEventListener('click',async()=>{
+  if(admission()!=='owner'||!roster.hidden){clearRoster();return;}
+  const account=identity,version=++rosterVersion;
+  const active=()=>account===identity&&version===rosterVersion&&admission()==='owner'&&!roster.hidden;
+  roster.hidden=false;roster.textContent='Reading the Swarm roster…';browse.setAttribute('aria-expanded','true');
+  try{
+   const proof=await workspace().ownerHeaders();
+   if(!active())return;
+   const response=await fetch('/api/prime/hud/models',{credentials:'same-origin',headers:{'x-prime-request':'1',...proof}});
+   const data=await response.json();
+   if(!active())return;
+   if(!response.ok||!Array.isArray(data.models))throw new Error('No roster');
+   roster.textContent=data.models.length?'Swarm models':'No Swarm models reported.';
+   fleetComposer(data.models,active);
+   for(const row of data.models){
+    const item=document.createElement('div');
+    item.textContent=[row.label,row.model,row.provider,row.available===true?'Direct message available':row.reason||'Swarm only'].filter(v=>typeof v==='string'&&v).join(' · ');
+    roster.append(item);
+   }
+  }catch{if(active())roster.textContent='Swarm roster unavailable. No model was called.';}
+ });
  function entries(){
-  return ids.filter(id=>id!=='auto'||autoEnabled()).map(id=>{
+  return [...new Set([...ids,...direct().map(p=>p.id)])].filter(id=>id!=='auto'||autoEnabled()).map(id=>{
    if(id==='auto')return {id,label:fallbackLabels.auto,available:true,reason:''};
    if(id==='swarm')return {id,label:fallbackLabels.swarm,available:!!swarmState&&swarmState.available===true,reason:swarmState&&typeof swarmState.reason==='string'?swarmState.reason:swarmState?'':'swarm status not loaded'};
    const row=report&&Array.isArray(report.providers)?report.providers.find(p=>p&&p.id===id):null;
-   return {id,label:row&&typeof row.label==='string'?row.label:fallbackLabels[id],available:row?row.available!==false:true,reason:row&&typeof row.reason==='string'?row.reason:''};
+   return {id,label:row&&typeof row.label==='string'?row.label:fallbackLabels[id]||id,available:row?.available===true||(!row&&id==='qwen'),reason:row&&typeof row.reason==='string'?row.reason:''};
   });
  }
  function current(){
@@ -61,7 +143,19 @@
  function labelOf(id){const row=entries().find(e=>e.id===id);return row?row.label:fallbackLabels[id]||String(id||'');}
  function render(){
   const list=entries(),selected=current(),chat=conversation();
-  select.replaceChildren(...list.map(e=>{const option=document.createElement('option');option.value=e.id;option.textContent=e.label+(e.available?'':' (unavailable)');return option;}));
+  const opts=e=>option(e.id,e.label+(e.available?'':' (unavailable)'),!e.available);
+  select.replaceChildren(...list.map(opts));
+  quick.replaceChildren(...list.filter(e=>!chat||e.id!=='swarm').map(opts));
+  quick.value=selected;
+  strip.hidden=admission()!=='owner';
+  quick.hidden=!report?.routing||failed;
+  backup.hidden=strip.hidden||quick.hidden||!chat||!['auto','qwen'].includes(selected);
+  const choices=alternatives();
+  if(backup.hidden||!choices.some(p=>p.id===fallback))fallback='';
+  backup.replaceChildren(option('','If local is offline: stop'),...choices.map(p=>option(p.id,'Once: '+shortName(p.label||p.id))));
+  backup.value=fallback;
+  hint.hidden=!fallback;
+  hint.textContent=fallback?'If local is offline, send only the next message to '+labelOf(fallback)+'. No history or files. Provider quota may apply.':'';
   select.value=selected;
   const gemini=selected==='argon'?variants():[],shown=currentVariant();
   variantSelect.replaceChildren(...gemini.map(v=>{const option=document.createElement('option');option.value=v.id;option.textContent=typeof v.label==='string'&&v.label?v.label:v.id;return option;}));
@@ -119,10 +213,17 @@
   }catch{if(current!==generation)return;failedAt=Date.now();report=null;failed=true;gate='';debug('failed');}
   render();
  }
- select.addEventListener('change',()=>{
-  if(!ids.includes(select.value))return;
-  chosen=select.value;
+ function change(value){
+  if(!entries().some(e=>e.id===value&&e.available)){render();return;}
+  chosen=value;routeChange++;fallback='';
   try{localStorage.setItem(storageKey,chosen);}catch{}
+  render();
+ }
+ select.addEventListener('change',()=>change(select.value));
+ quick.addEventListener('change',()=>change(quick.value));
+ backup.addEventListener('change',()=>{
+  routeChange++;
+  fallback=alternatives().some(p=>p.id===backup.value)?backup.value:'';
   render();
  });
  variantSelect.addEventListener('change',()=>{
@@ -131,13 +232,28 @@
   try{localStorage.setItem(variantKey,chosenVariant);}catch{}
   render();
  });
- window.addEventListener('echo-account-changed',()=>{refresh();});
+ window.addEventListener('echo-account-changed',()=>{identity++;fallback='';report=null;clearRoster();render();refresh();});
  window.addEventListener('echo-model-outcome',()=>{refresh();});// chat.js: a failed turn may have signed a provider out
  window.addEventListener('echo-chat-kind',()=>render());// workspace.js: Echo conversation <-> ECHO Code changes what the note must say
  render();
  const ready=refresh();
  window.EchoPrimeModels={
   ready,refresh,
+  async beforeLocalTurn(){
+   if(!fallback||admission()!=='owner'||!conversation())return {};
+   const id=fallback,account=identity,selection=routeChange;
+   fallback='';render();
+   const blocked={blocked:'The local model or backup could not be confirmed. Nothing was sent.'};
+   try{
+    const health=await workspace().bridge.api('/health');
+    if(account!==identity||selection!==routeChange||admission()!=='owner'||!conversation())return blocked;
+    if(health?.model?.ok===true)return {};
+    if(health?.model?.ok!==false)return blocked;
+    await refresh();
+    if(account!==identity||selection!==routeChange||admission()!=='owner'||!conversation()||!alternatives().some(p=>p.id===id))return blocked;
+    return {vendor:{id,label:labelOf(id),fallback:true}};
+   }catch{return blocked;}
+  },
   /** swarm.js reports the worker state here ({available,reason}); the picker never assumes the swarm is up. */
   setSwarm(state){swarmState=state&&typeof state==='object'?{available:state.available===true,reason:typeof state.reason==='string'?state.reason:''}:null;render();},
   /** True when the next message must go through the swarm instead of the chat route. */
@@ -155,13 +271,14 @@
    if(failed)return id==='qwen'||id==='auto'?{}:{blocked:'Model status is unavailable, so '+label+' could not be confirmed. Nothing was sent: pick Qwen to answer through your Workspace, or send again in a few seconds (each send reads the model status again).',retry:true};
    if(!report||report.routing!==true||id==='qwen'||id==='auto')return {};
    if(id==='swarm')return {blocked:label+' runs in ECHO Code conversations. Switch Conversation to ECHO Code to use it; nothing was sent.'};
+   if(!direct().some(p=>p.id===id&&p.available===true))return {blocked:label+' is unavailable. No message was sent. Choose a ready model.'};
    const variant=currentVariant();
    return {vendor:{id,label,...(variant?{model:variant}:{})}};
   },
   /** Picks a model for the next message (the Swarm brain sidebar item uses this); false for an id the picker does not offer. */
   choose(id){
-   if(!ids.includes(id)||(id==='auto'&&!autoEnabled()))return false;
-   chosen=id;try{localStorage.setItem(storageKey,chosen);}catch{}render();return true;
+   if(!entries().some(e=>e.id===id&&(e.available||id==='swarm')))return false;
+   fallback='';routeChange++;chosen=id;try{localStorage.setItem(storageKey,chosen);}catch{}render();return true;
   },
   /** The picker's label for a provider id (the current pick when omitted). */
   label(id){return labelOf(id===undefined?current():id);},

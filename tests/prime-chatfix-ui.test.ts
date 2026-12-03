@@ -442,6 +442,18 @@ describe('the model report is re-read when it matters (models.js)',()=>{
 });
 
 describe('a blocked pick re-reads the model status once before refusing (workspace.js)',()=>{
+ it('sends only this message to the one-time backup with no history, sessions or provider retry',async()=>{
+  const beforeLocalTurn=vi.fn(async()=>({vendor:{id:'gpt',label:'GPT',fallback:true}}));
+  const h=workspace({EchoPrimeModels:{ready:Promise.resolve(),conversationRoute:()=>({}),beforeLocalTurn}});
+  const send=vi.fn(async()=>({sent:false,detail:'unavailable'}));h.window.EchoPrimeChat.send=send;
+  await h.ws.ready;await h.ws.bridge.openChat('c1');
+  expect(await h.ws.send('just this')).toMatchObject({sent:false});
+  expect(send).toHaveBeenCalledExactlyOnceWith('just this',{workspace:expect.objectContaining({prompt:'just this',sessionId:undefined,provider:'gpt',attachments:[]})});
+  expect(h.chatTurn).not.toHaveBeenCalled();
+  h.ws.bridge.state.attachments.add('file1');
+  expect(await h.ws.send('with file')).toMatchObject({sent:false,detail:expect.stringContaining('does not send files')});
+  expect(send).toHaveBeenCalledTimes(1);expect(h.chatTurn).not.toHaveBeenCalled();
+ });
  it('reads the status again and answers with the pick when it now confirms',async()=>{
   let h!:ReturnType<typeof workspace>;
   const send=vendorChat(()=>h.get('#chat-log'));
@@ -478,6 +490,11 @@ describe('chat.js sends only the attachments it was handed and reports a failed 
   await h.api.send('q2',{workspace:{chatId:'c1',prompt:'q2'}});
   expect(h.bodies[1]).not.toHaveProperty('attachments');
   expect(h.outcomes).not.toHaveBeenCalled();
+ });
+ it('pins the explicitly authorized backup even if a different picker is displayed',async()=>{
+  const h=chat({...done,status:'failed'});
+  await h.api.send('only once',{workspace:{chatId:'c1',prompt:'only once',provider:'gpt',attachments:[]}});
+  expect(h.bodies).toEqual([expect.objectContaining({provider:'gpt',prompt:'only once'})]);
  });
  it('announces a failed turn so the model report is read again',async()=>{
   const h=chat({...done,status:'failed',answer:'Claude (claude CLI) is unavailable: OAuth session expired'});

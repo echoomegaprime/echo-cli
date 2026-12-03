@@ -61,7 +61,8 @@
     // files itself); the Workspace's attachment set is never forwarded as upload ids.
     const attached=ws?(Array.isArray(ws.attachments)?ws.attachments.filter(id=>typeof id==='string'):[]):[...(window.EchoPrimeWorkspace?.bridge?.state?.attachments||window.EchoPrimeLibrary?.standaloneAttachments?.()||[])];
     const prompt=ws&&typeof ws.prompt==='string'&&ws.prompt.trim()?ws.prompt:text,pick=pickOf();
-    const result=await api('chat',{requestId:crypto.randomUUID(),prompt,...(turnSession?{sessionId:turnSession}:{}),...(attached.length?{attachments:attached}:{}),...(window.EchoPrimeModels?.provider()?{provider:window.EchoPrimeModels.provider()}:{}),...(window.EchoPrimeModels?.model?.()?{model:window.EchoPrimeModels.model()}:{}),...(rolePin!==undefined?{rolePin}:{})},controller.signal);
+    const provider=ws?.provider||window.EchoPrimeModels?.provider?.(),model=ws?.provider?ws.model:window.EchoPrimeModels?.model?.();
+    const result=await api('chat',{requestId:crypto.randomUUID(),prompt,...(turnSession?{sessionId:turnSession}:{}),...(attached.length?{attachments:attached}:{}),...(provider?{provider}:{}),...(model?{model}:{}),...(rolePin!==undefined?{rolePin}:{})},controller.signal);
     if(current!==generation)return {cancelled:true};
     clearTimeout(deepTimer);orb('replying');orbEvent('echo-orb-pulse',{strength:1});
     if(!ws){if(!turnSession)sessionPick=pick;sessionId=result.sessionId;}
