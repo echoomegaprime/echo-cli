@@ -78,6 +78,19 @@ class TraceTest(unittest.TestCase):
         self.assertEqual(result['execution_ledger']['circuits'], {'fleet_gate': {'opened_at': 42}})
         self.assertEqual(result['candidate']['trinity_views'][0]['weak_claims'], ['claim'])
 
+    def test_prompt_filter_preserves_identity_and_scrubs_attributed_evidence(self):
+        self.row['objective'] = 'a'
+        self.row['assignments'] = [{'id': 'seat_01', 'model': 'alpha', 'provider': 'fleet_gate'}]
+        self.row['finding_bus'] = [{'finding_id': 'fact_a', 'claim': 'a',
+                                    'evidence': ['a', 'https://private.internal', {'raw': 'hidden'}]}]
+        self.save()
+        result = json.load(self.fetch())
+        self.assertEqual(result['assignments'], self.row['assignments'])
+        finding = result['finding_bus'][0]
+        self.assertEqual(finding['finding_id'], 'fact_a')
+        self.assertEqual(finding['claim'], '[prompt withheld]')
+        self.assertEqual(finding['evidence'], ['[prompt withheld]', '[redacted]'])
+
     def test_link_and_permissions(self):
         self.source.chmod(0o644)
         self.assertEqual(self.fetch().status, 404)
@@ -120,3 +133,11 @@ class TraceTest(unittest.TestCase):
             self.assertEqual(len(doc['selected_trinity_ids']), 3)
             self.assertTrue(doc['done'])
             self.assertTrue(doc['fixture_redacted'])
+            findings = {r['finding_id']: r['claim'] for r in doc['finding_bus']}
+            for cluster in doc['claim_clusters']:
+                matches = cluster['matching_finding_ids']
+                self.assertTrue(matches)
+                self.assertTrue(all(findings[i] == cluster['canonical_claim'] for i in matches))
+            for pair in doc['contradictions']:
+                for claim in pair['supporting_claims'] + pair['opposing_claims']:
+                    self.assertIn(claim, findings.values())

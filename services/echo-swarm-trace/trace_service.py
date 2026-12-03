@@ -38,20 +38,26 @@ def project(data, run_id):
     objective = data.get("objective")
     prompts = [s for s in [objective, data.get("prompt")] if isinstance(s, str) and s.strip()]
 
-    def clean(value):
+    prose = {"answer", "claim", "canonical_claim", "raw_output", "topic", "resolution",
+             "reason_rejected", "majority_position", "supporting_claims", "opposing_claims",
+             "supported_claims", "weak_claims", "unresolved", "evidence"}
+
+    def clean(value, key):
         if isinstance(value, str):
-            for prompt in prompts:
-                value = value.replace(prompt, "[prompt withheld]")
-            return SENSITIVE.sub("[redacted]", value)[:65536]
+            value = SENSITIVE.sub("[redacted]", value)
+            if key in prose and value != "[redacted]":
+                for prompt in prompts:
+                    value = value.replace(prompt, "[prompt withheld]")
+            return value[:65536]
         if isinstance(value, (bool, int)) or isinstance(value, float) and math.isfinite(value):
             return value
         return None
 
     def pick(row, scalar, arrays=""):
-        selected = {k: clean(row[k]) for k in scalar.split() if k in row}
+        selected = {k: clean(row[k], k) for k in scalar.split() if k in row}
         for k in arrays.split():
             if isinstance(row.get(k), list):
-                selected[k] = [clean(x) for x in row[k][:512] if isinstance(x, str)]
+                selected[k] = [clean(x, k) for x in row[k][:512] if isinstance(x, str)]
         return selected
 
     def rows(name, scalar, arrays="", parent=data):
@@ -63,7 +69,7 @@ def project(data, run_id):
     out = pick(data, "status created_at updated_at fusion_passes",
                "selected_seat_ids selected_trinity_ids")
     out.update(run_id=run_id, done=status in TERMINAL,
-               phase=clean(data.get("phase") or data.get("last_completed_phase") or status))
+               phase=clean(data.get("phase") or data.get("last_completed_phase") or status, "phase"))
     out["assignments"] = rows("assignments", "id model provider provider_family role")
     ledger = obj(data.get("execution_ledger"))
     out["execution_ledger"] = pick(ledger,
@@ -82,11 +88,11 @@ def project(data, run_id):
     }
     for name in ("first_pass", "retask_results", "critique_results", "verification_results"):
         out[name] = rows(name, "seat_id phase model role raw_output confidence latency_ms")
-    finding = "claim confidence importance seat_id model role topic stance verified contradicted phase novelty"
-    out["finding_bus"] = rows("finding_bus", finding)
+    finding = "finding_id claim confidence importance seat_id model role topic stance verified contradicted phase novelty"
+    out["finding_bus"] = rows("finding_bus", finding, "evidence")
     out["claim_clusters"] = rows("claim_clusters",
         "cluster_id canonical_claim support_score refutation_score topic status",
-        "supporting_finding_ids opposing_finding_ids neutral_finding_ids")
+        "supporting_finding_ids opposing_finding_ids neutral_finding_ids matching_finding_ids")
     out["contradictions"] = rows("contradictions", "topic resolution resolved",
         "supporting_claims opposing_claims supporting_seats opposing_seats")
     out["dissent"] = rows("dissent", "claim confidence majority_position reason_rejected topic vindicated",
@@ -95,7 +101,7 @@ def project(data, run_id):
         "supported_claims weak_claims unresolved", obj(data.get("candidate")))}
     result = obj(data.get("result"))
     out["result"] = pick(result, "answer confidence")
-    out["result"]["major_findings"] = rows("major_findings", finding, parent=result)
+    out["result"]["major_findings"] = rows("major_findings", finding, "evidence", parent=result)
     out["result"]["coverage"] = pick(obj(result.get("coverage")), "", "provider_families")
     return out
 

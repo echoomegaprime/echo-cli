@@ -1985,7 +1985,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 1"
+      "claim": "Redacted finding 1",
+      "finding_id": "finding_1"
     },
     {
       "seat_id": "seat_03",
@@ -1995,7 +1996,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 2"
+      "claim": "Redacted finding 2",
+      "finding_id": "finding_2"
     },
     {
       "seat_id": "seat_05",
@@ -2005,7 +2007,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 3"
+      "claim": "Redacted finding 3",
+      "finding_id": "finding_3"
     },
     {
       "seat_id": "seat_05",
@@ -2015,7 +2018,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 4"
+      "claim": "Redacted finding 4",
+      "finding_id": "finding_4"
     },
     {
       "seat_id": "seat_08",
@@ -2025,7 +2029,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 5"
+      "claim": "Redacted finding 5",
+      "finding_id": "finding_5"
     },
     {
       "seat_id": "seat_08",
@@ -2035,7 +2040,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 6"
+      "claim": "Redacted finding 6",
+      "finding_id": "finding_6"
     },
     {
       "seat_id": "seat_09",
@@ -2045,7 +2051,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 7"
+      "claim": "Redacted finding 7",
+      "finding_id": "finding_7"
     },
     {
       "seat_id": "seat_10",
@@ -2055,7 +2062,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 8"
+      "claim": "Redacted finding 8",
+      "finding_id": "finding_8"
     },
     {
       "seat_id": "seat_10",
@@ -2065,7 +2073,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 9"
+      "claim": "Redacted finding 9",
+      "finding_id": "finding_9"
     },
     {
       "seat_id": "seat_12",
@@ -2075,7 +2084,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 10"
+      "claim": "Redacted finding 10",
+      "finding_id": "finding_10"
     },
     {
       "seat_id": "seat_12",
@@ -2085,7 +2095,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 11"
+      "claim": "Redacted finding 11",
+      "finding_id": "finding_11"
     },
     {
       "seat_id": "seat_13",
@@ -2095,7 +2106,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 12"
+      "claim": "Redacted finding 12",
+      "finding_id": "finding_12"
     },
     {
       "seat_id": "seat_13",
@@ -2105,7 +2117,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 13"
+      "claim": "Redacted finding 13",
+      "finding_id": "finding_13"
     },
     {
       "seat_id": "seat_15",
@@ -2115,7 +2128,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 14"
+      "claim": "Redacted finding 14",
+      "finding_id": "finding_14"
     },
     {
       "seat_id": "seat_15",
@@ -2125,7 +2139,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 15"
+      "claim": "Redacted finding 15",
+      "finding_id": "finding_15"
     },
     {
       "seat_id": "seat_18",
@@ -2135,7 +2150,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 16"
+      "claim": "Redacted finding 16",
+      "finding_id": "finding_16"
     },
     {
       "seat_id": "seat_18",
@@ -2145,7 +2161,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 17"
+      "claim": "Redacted finding 17",
+      "finding_id": "finding_17"
     },
     {
       "seat_id": "seat_19",
@@ -2155,7 +2172,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 18"
+      "claim": "Redacted finding 18",
+      "finding_id": "finding_18"
     },
     {
       "seat_id": "seat_19",
@@ -2165,7 +2183,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 19"
+      "claim": "Redacted finding 19",
+      "finding_id": "finding_19"
     },
     {
       "seat_id": "seat_20",
@@ -2175,7 +2194,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 20"
+      "claim": "Redacted finding 20",
+      "finding_id": "finding_20"
     },
     {
       "seat_id": "seat_22",
@@ -2185,7 +2205,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 21"
+      "claim": "Redacted finding 21",
+      "finding_id": "finding_21"
     },
     {
       "seat_id": "seat_22",
@@ -2195,7 +2216,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 22"
+      "claim": "Redacted finding 22",
+      "finding_id": "finding_22"
     },
     {
       "seat_id": "seat_23",
@@ -2205,7 +2227,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 23"
+      "claim": "Redacted finding 23",
+      "finding_id": "finding_23"
     },
     {
       "seat_id": "seat_23",
@@ -2215,7 +2238,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 24"
+      "claim": "Redacted finding 24",
+      "finding_id": "finding_24"
     },
     {
       "seat_id": "seat_25",
@@ -2225,7 +2249,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 25"
+      "claim": "Redacted finding 25",
+      "finding_id": "finding_25"
     },
     {
       "seat_id": "seat_25",
@@ -2235,7 +2260,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 26"
+      "claim": "Redacted finding 26",
+      "finding_id": "finding_26"
     },
     {
       "seat_id": "seat_28",
@@ -2245,7 +2271,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 27"
+      "claim": "Redacted finding 27",
+      "finding_id": "finding_27"
     },
     {
       "seat_id": "seat_28",
@@ -2255,7 +2282,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 28"
+      "claim": "Redacted finding 28",
+      "finding_id": "finding_28"
     },
     {
       "seat_id": "seat_28",
@@ -2265,7 +2293,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 29"
+      "claim": "Redacted finding 29",
+      "finding_id": "finding_29"
     },
     {
       "seat_id": "seat_33",
@@ -2275,7 +2304,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 30"
+      "claim": "Redacted finding 30",
+      "finding_id": "finding_30"
     },
     {
       "seat_id": "seat_33",
@@ -2285,7 +2315,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 31"
+      "claim": "Redacted finding 31",
+      "finding_id": "finding_31"
     },
     {
       "seat_id": "seat_34",
@@ -2295,7 +2326,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 32"
+      "claim": "Redacted finding 32",
+      "finding_id": "finding_32"
     },
     {
       "seat_id": "seat_34",
@@ -2305,7 +2337,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 33"
+      "claim": "Redacted finding 33",
+      "finding_id": "finding_33"
     },
     {
       "seat_id": "seat_35",
@@ -2315,7 +2348,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 34"
+      "claim": "Redacted finding 34",
+      "finding_id": "finding_34"
     },
     {
       "seat_id": "seat_38",
@@ -2325,7 +2359,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 35"
+      "claim": "Redacted finding 35",
+      "finding_id": "finding_35"
     },
     {
       "seat_id": "seat_38",
@@ -2335,7 +2370,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 36"
+      "claim": "Redacted finding 36",
+      "finding_id": "finding_36"
     },
     {
       "seat_id": "seat_39",
@@ -2345,7 +2381,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 37"
+      "claim": "Redacted finding 37",
+      "finding_id": "finding_37"
     },
     {
       "seat_id": "seat_39",
@@ -2355,7 +2392,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "independent",
-      "claim": "Redacted finding 38"
+      "claim": "Redacted finding 38",
+      "finding_id": "finding_38"
     },
     {
       "seat_id": "seat_10",
@@ -2365,7 +2403,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "retask",
-      "claim": "Redacted finding 39"
+      "claim": "Redacted finding 39",
+      "finding_id": "finding_39"
     },
     {
       "seat_id": "seat_09",
@@ -2375,7 +2414,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "retask",
-      "claim": "Redacted finding 40"
+      "claim": "Redacted finding 27",
+      "finding_id": "finding_40"
     },
     {
       "seat_id": "seat_09",
@@ -2385,7 +2425,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "retask",
-      "claim": "Redacted finding 41"
+      "claim": "Redacted finding 5",
+      "finding_id": "finding_41"
     },
     {
       "seat_id": "seat_09",
@@ -2395,7 +2436,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "retask",
-      "claim": "Redacted finding 42"
+      "claim": "Redacted finding 6",
+      "finding_id": "finding_42"
     },
     {
       "seat_id": "seat_09",
@@ -2405,7 +2447,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "retask",
-      "claim": "Redacted finding 43"
+      "claim": "Redacted finding 28",
+      "finding_id": "finding_43"
     },
     {
       "seat_id": "seat_10",
@@ -2415,7 +2458,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "retask",
-      "claim": "Redacted finding 44"
+      "claim": "Redacted finding 44",
+      "finding_id": "finding_44"
     },
     {
       "seat_id": "seat_10",
@@ -2425,7 +2469,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "retask",
-      "claim": "Redacted finding 45"
+      "claim": "Redacted finding 45",
+      "finding_id": "finding_45"
     },
     {
       "seat_id": "seat_10",
@@ -2435,7 +2480,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "retask",
-      "claim": "Redacted finding 46"
+      "claim": "Redacted finding 46",
+      "finding_id": "finding_46"
     },
     {
       "seat_id": "seat_10",
@@ -2445,7 +2491,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "critique",
-      "claim": "Redacted finding 47"
+      "claim": "Redacted finding 47",
+      "finding_id": "finding_47"
     },
     {
       "seat_id": "seat_10",
@@ -2455,7 +2502,8 @@
       "contradicted": false,
       "verified": false,
       "phase": "critique",
-      "claim": "Redacted finding 48"
+      "claim": "Redacted finding 48",
+      "finding_id": "finding_48"
     },
     {
       "seat_id": "seat_10",
@@ -2465,7 +2513,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "verify",
-      "claim": "Redacted finding 49"
+      "claim": "Redacted finding 49",
+      "finding_id": "finding_49"
     },
     {
       "seat_id": "seat_10",
@@ -2475,7 +2524,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "verify",
-      "claim": "Redacted finding 50"
+      "claim": "Redacted finding 49",
+      "finding_id": "finding_50"
     },
     {
       "seat_id": "seat_10",
@@ -2485,7 +2535,8 @@
       "contradicted": true,
       "verified": false,
       "phase": "verify",
-      "claim": "Redacted finding 51"
+      "claim": "Redacted finding 49",
+      "finding_id": "finding_51"
     }
   ],
   "claim_clusters": [
@@ -2495,7 +2546,10 @@
       "support_score": 0.54,
       "refutation_score": 0.9,
       "status": "contested",
-      "topic": "Redacted topic 1"
+      "topic": "Redacted topic 1",
+      "matching_finding_ids": [
+        "finding_44"
+      ]
     },
     {
       "cluster_id": "cluster_2",
@@ -2503,7 +2557,10 @@
       "support_score": 0.18,
       "refutation_score": 0,
       "status": "unresolved",
-      "topic": "Redacted topic 2"
+      "topic": "Redacted topic 2",
+      "matching_finding_ids": [
+        "finding_9"
+      ]
     },
     {
       "cluster_id": "cluster_3",
@@ -2511,7 +2568,10 @@
       "support_score": 0.78,
       "refutation_score": 0.78,
       "status": "contested",
-      "topic": "Redacted topic 3"
+      "topic": "Redacted topic 3",
+      "matching_finding_ids": [
+        "finding_7"
+      ]
     },
     {
       "cluster_id": "cluster_4",
@@ -2519,7 +2579,10 @@
       "support_score": 0.12,
       "refutation_score": 0.3,
       "status": "refuted",
-      "topic": "Redacted topic 4"
+      "topic": "Redacted topic 4",
+      "matching_finding_ids": [
+        "finding_13"
+      ]
     },
     {
       "cluster_id": "cluster_5",
@@ -2527,7 +2590,10 @@
       "support_score": 0.18,
       "refutation_score": 0,
       "status": "unresolved",
-      "topic": "Redacted topic 5"
+      "topic": "Redacted topic 5",
+      "matching_finding_ids": [
+        "finding_15"
+      ]
     },
     {
       "cluster_id": "cluster_6",
@@ -2535,7 +2601,10 @@
       "support_score": 0.24,
       "refutation_score": 0.24,
       "status": "unresolved",
-      "topic": "Redacted topic 6"
+      "topic": "Redacted topic 6",
+      "matching_finding_ids": [
+        "finding_29"
+      ]
     },
     {
       "cluster_id": "cluster_7",
@@ -2543,7 +2612,10 @@
       "support_score": 0.12,
       "refutation_score": 0.3,
       "status": "refuted",
-      "topic": "Redacted topic 7"
+      "topic": "Redacted topic 7",
+      "matching_finding_ids": [
+        "finding_21"
+      ]
     },
     {
       "cluster_id": "cluster_8",
@@ -2551,7 +2623,10 @@
       "support_score": 0.66,
       "refutation_score": 0.12,
       "status": "supported",
-      "topic": "Redacted topic 8"
+      "topic": "Redacted topic 8",
+      "matching_finding_ids": [
+        "finding_10"
+      ]
     },
     {
       "cluster_id": "cluster_9",
@@ -2559,7 +2634,10 @@
       "support_score": 0.3,
       "refutation_score": 0.12,
       "status": "supported",
-      "topic": "Redacted topic 9"
+      "topic": "Redacted topic 9",
+      "matching_finding_ids": [
+        "finding_11"
+      ]
     },
     {
       "cluster_id": "cluster_10",
@@ -2567,7 +2645,10 @@
       "support_score": 0.12,
       "refutation_score": 0.3,
       "status": "refuted",
-      "topic": "Redacted topic 10"
+      "topic": "Redacted topic 10",
+      "matching_finding_ids": [
+        "finding_19"
+      ]
     },
     {
       "cluster_id": "cluster_11",
@@ -2575,7 +2656,12 @@
       "support_score": 0.54,
       "refutation_score": 0.54,
       "status": "contested",
-      "topic": "Redacted topic 11"
+      "topic": "Redacted topic 11",
+      "matching_finding_ids": [
+        "finding_49",
+        "finding_50",
+        "finding_51"
+      ]
     },
     {
       "cluster_id": "cluster_12",
@@ -2583,7 +2669,10 @@
       "support_score": 0.3,
       "refutation_score": 0.12,
       "status": "supported",
-      "topic": "Redacted topic 12"
+      "topic": "Redacted topic 12",
+      "matching_finding_ids": [
+        "finding_16"
+      ]
     },
     {
       "cluster_id": "cluster_13",
@@ -2591,7 +2680,10 @@
       "support_score": 0.12,
       "refutation_score": 0.3,
       "status": "refuted",
-      "topic": "Redacted topic 13"
+      "topic": "Redacted topic 13",
+      "matching_finding_ids": [
+        "finding_35"
+      ]
     },
     {
       "cluster_id": "cluster_14",
@@ -2599,7 +2691,10 @@
       "support_score": 0.42,
       "refutation_score": 0.42,
       "status": "contested",
-      "topic": "Redacted topic 14"
+      "topic": "Redacted topic 14",
+      "matching_finding_ids": [
+        "finding_45"
+      ]
     },
     {
       "cluster_id": "cluster_15",
@@ -2607,7 +2702,10 @@
       "support_score": 0.12,
       "refutation_score": 0.3,
       "status": "refuted",
-      "topic": "Redacted topic 15"
+      "topic": "Redacted topic 15",
+      "matching_finding_ids": [
+        "finding_36"
+      ]
     },
     {
       "cluster_id": "cluster_16",
@@ -2615,7 +2713,10 @@
       "support_score": 0.3,
       "refutation_score": 0.12,
       "status": "supported",
-      "topic": "Redacted topic 16"
+      "topic": "Redacted topic 16",
+      "matching_finding_ids": [
+        "finding_17"
+      ]
     },
     {
       "cluster_id": "cluster_17",
@@ -2623,7 +2724,10 @@
       "support_score": 0.12,
       "refutation_score": 0.3,
       "status": "refuted",
-      "topic": "Redacted topic 17"
+      "topic": "Redacted topic 17",
+      "matching_finding_ids": [
+        "finding_38"
+      ]
     },
     {
       "cluster_id": "cluster_18",
@@ -2631,7 +2735,10 @@
       "support_score": 0.12,
       "refutation_score": 0.3,
       "status": "refuted",
-      "topic": "Redacted topic 18"
+      "topic": "Redacted topic 18",
+      "matching_finding_ids": [
+        "finding_46"
+      ]
     },
     {
       "cluster_id": "cluster_19",
@@ -2639,7 +2746,10 @@
       "support_score": 0.12,
       "refutation_score": 0.48,
       "status": "refuted",
-      "topic": "Redacted topic 19"
+      "topic": "Redacted topic 19",
+      "matching_finding_ids": [
+        "finding_31"
+      ]
     },
     {
       "cluster_id": "cluster_20",
@@ -2647,7 +2757,10 @@
       "support_score": 0.12,
       "refutation_score": 0.3,
       "status": "refuted",
-      "topic": "Redacted topic 20"
+      "topic": "Redacted topic 20",
+      "matching_finding_ids": [
+        "finding_24"
+      ]
     },
     {
       "cluster_id": "cluster_21",
@@ -2655,7 +2768,10 @@
       "support_score": 0.24,
       "refutation_score": 0.42,
       "status": "refuted",
-      "topic": "Redacted topic 21"
+      "topic": "Redacted topic 21",
+      "matching_finding_ids": [
+        "finding_2"
+      ]
     },
     {
       "cluster_id": "cluster_22",
@@ -2663,7 +2779,10 @@
       "support_score": 0.18,
       "refutation_score": 0,
       "status": "unresolved",
-      "topic": "Redacted topic 22"
+      "topic": "Redacted topic 22",
+      "matching_finding_ids": [
+        "finding_26"
+      ]
     }
   ],
   "contradictions": [
@@ -2682,10 +2801,16 @@
       "resolved": false,
       "topic": "Redacted contradiction 1",
       "supporting_claims": [
-        "[Supporting claim withheld]"
+        "Redacted finding 14"
       ],
       "opposing_claims": [
-        "[Opposing claim withheld]"
+        "Redacted finding 1",
+        "Redacted finding 12",
+        "Redacted finding 22",
+        "Redacted finding 23",
+        "Redacted finding 30",
+        "Redacted finding 44",
+        "Redacted finding 47"
       ]
     },
     {
@@ -2705,10 +2830,17 @@
       "resolved": false,
       "topic": "Redacted contradiction 2",
       "supporting_claims": [
-        "[Supporting claim withheld]"
+        "Redacted finding 4",
+        "Redacted finding 7",
+        "Redacted finding 25",
+        "Redacted finding 33",
+        "Redacted finding 34"
       ],
       "opposing_claims": [
-        "[Opposing claim withheld]"
+        "Redacted finding 3",
+        "Redacted finding 18",
+        "Redacted finding 37",
+        "Redacted finding 39"
       ]
     },
     {
@@ -2722,10 +2854,13 @@
       "resolved": false,
       "topic": "Redacted contradiction 3",
       "supporting_claims": [
-        "[Supporting claim withheld]"
+        "Redacted finding 5"
       ],
       "opposing_claims": [
-        "[Opposing claim withheld]"
+        "Redacted finding 27",
+        "Redacted finding 49",
+        "Redacted finding 49",
+        "Redacted finding 49"
       ]
     },
     {
@@ -2739,10 +2874,11 @@
       "resolved": false,
       "topic": "Redacted contradiction 4",
       "supporting_claims": [
-        "[Supporting claim withheld]"
+        "Redacted finding 6"
       ],
       "opposing_claims": [
-        "[Opposing claim withheld]"
+        "Redacted finding 28",
+        "Redacted finding 45"
       ]
     }
   ],
@@ -2753,7 +2889,7 @@
       ],
       "confidence": 0.8,
       "vindicated": null,
-      "claim": "Redacted dissent 1",
+      "claim": "Redacted finding 14",
       "majority_position": "[Majority position withheld]",
       "reason_rejected": "[Reason withheld]"
     },
@@ -2776,7 +2912,7 @@
       ],
       "confidence": 0.86,
       "vindicated": null,
-      "claim": "Redacted dissent 3",
+      "claim": "Redacted finding 5",
       "majority_position": "[Majority position withheld]",
       "reason_rejected": "[Reason withheld]"
     },
@@ -2786,7 +2922,7 @@
       ],
       "confidence": 0.9,
       "vindicated": null,
-      "claim": "Redacted dissent 4",
+      "claim": "Redacted finding 6",
       "majority_position": "[Majority position withheld]",
       "reason_rejected": "[Reason withheld]"
     }
@@ -2823,7 +2959,8 @@
         "contradicted": true,
         "verified": false,
         "phase": "retask",
-        "claim": "Redacted major finding 1"
+        "claim": "Redacted finding 44",
+        "finding_id": "finding_44"
       },
       {
         "seat_id": "seat_33",
@@ -2833,7 +2970,8 @@
         "contradicted": true,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 2"
+        "claim": "Redacted finding 30",
+        "finding_id": "finding_30"
       },
       {
         "seat_id": "seat_23",
@@ -2843,7 +2981,8 @@
         "contradicted": true,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 3"
+        "claim": "Redacted finding 23",
+        "finding_id": "finding_23"
       },
       {
         "seat_id": "seat_23",
@@ -2853,7 +2992,8 @@
         "contradicted": false,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 4"
+        "claim": "Redacted finding 24",
+        "finding_id": "finding_24"
       },
       {
         "seat_id": "seat_09",
@@ -2863,7 +3003,8 @@
         "contradicted": false,
         "verified": false,
         "phase": "retask",
-        "claim": "Redacted major finding 5"
+        "claim": "Redacted finding 6",
+        "finding_id": "finding_42"
       },
       {
         "seat_id": "seat_09",
@@ -2873,7 +3014,8 @@
         "contradicted": false,
         "verified": false,
         "phase": "retask",
-        "claim": "Redacted major finding 6"
+        "claim": "Redacted finding 28",
+        "finding_id": "finding_43"
       },
       {
         "seat_id": "seat_03",
@@ -2883,7 +3025,8 @@
         "contradicted": false,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 7"
+        "claim": "Redacted finding 2",
+        "finding_id": "finding_2"
       },
       {
         "seat_id": "seat_28",
@@ -2893,7 +3036,8 @@
         "contradicted": true,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 8"
+        "claim": "Redacted finding 27",
+        "finding_id": "finding_27"
       },
       {
         "seat_id": "seat_28",
@@ -2903,7 +3047,8 @@
         "contradicted": true,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 9"
+        "claim": "Redacted finding 28",
+        "finding_id": "finding_28"
       },
       {
         "seat_id": "seat_10",
@@ -2913,7 +3058,8 @@
         "contradicted": true,
         "verified": false,
         "phase": "critique",
-        "claim": "Redacted major finding 10"
+        "claim": "Redacted finding 47",
+        "finding_id": "finding_47"
       },
       {
         "seat_id": "seat_10",
@@ -2923,7 +3069,8 @@
         "contradicted": false,
         "verified": false,
         "phase": "critique",
-        "claim": "Redacted major finding 11"
+        "claim": "Redacted finding 48",
+        "finding_id": "finding_48"
       },
       {
         "seat_id": "seat_33",
@@ -2933,7 +3080,8 @@
         "contradicted": false,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 12"
+        "claim": "Redacted finding 31",
+        "finding_id": "finding_31"
       },
       {
         "seat_id": "seat_03",
@@ -2943,7 +3091,8 @@
         "contradicted": true,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 13"
+        "claim": "Redacted finding 1",
+        "finding_id": "finding_1"
       },
       {
         "seat_id": "seat_08",
@@ -2953,7 +3102,8 @@
         "contradicted": true,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 14"
+        "claim": "Redacted finding 6",
+        "finding_id": "finding_6"
       },
       {
         "seat_id": "seat_28",
@@ -2963,7 +3113,8 @@
         "contradicted": false,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 15"
+        "claim": "Redacted finding 29",
+        "finding_id": "finding_29"
       },
       {
         "seat_id": "seat_10",
@@ -2973,7 +3124,8 @@
         "contradicted": true,
         "verified": false,
         "phase": "verify",
-        "claim": "Redacted major finding 16"
+        "claim": "Redacted finding 49",
+        "finding_id": "finding_49"
       },
       {
         "seat_id": "seat_38",
@@ -2983,7 +3135,8 @@
         "contradicted": false,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 17"
+        "claim": "Redacted finding 36",
+        "finding_id": "finding_36"
       },
       {
         "seat_id": "seat_08",
@@ -2993,7 +3146,8 @@
         "contradicted": true,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 18"
+        "claim": "Redacted finding 5",
+        "finding_id": "finding_5"
       },
       {
         "seat_id": "seat_12",
@@ -3003,7 +3157,8 @@
         "contradicted": false,
         "verified": false,
         "phase": "independent",
-        "claim": "Redacted major finding 19"
+        "claim": "Redacted finding 10",
+        "finding_id": "finding_10"
       },
       {
         "seat_id": "seat_10",
@@ -3013,7 +3168,8 @@
         "contradicted": true,
         "verified": false,
         "phase": "verify",
-        "claim": "Redacted major finding 20"
+        "claim": "Redacted finding 49",
+        "finding_id": "finding_49"
       }
     ],
     "coverage": {
