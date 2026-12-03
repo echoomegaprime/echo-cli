@@ -58,6 +58,14 @@ try{
     if(name==='Claims & dissent'){
      await page.getByText(/Preserved dissent/).waitFor();
      assert.equal(await page.locator('.panel svg line').count(),t.contradictions.length);
+     assert.ok(await page.locator('.panel svg').evaluate(svg=>{
+      const v=svg.viewBox.baseVal;
+      const links=[...svg.querySelectorAll('line')].map(l=>[l.x1,l.y1,l.x2,l.y2].map(a=>a.baseVal.value.toFixed(2)).join(':'));
+      return new Set(links).size===links.length&&[...svg.querySelectorAll('circle')].every(c=>{
+       const b=c.getBBox();
+       return b.x>=v.x&&b.y>=v.y&&b.x+b.width<=v.x+v.width&&b.y+b.height<=v.y+v.height;
+      });
+     }),'all claim nodes and distinct conflicts fit the graph');
     }
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflow');
     await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));

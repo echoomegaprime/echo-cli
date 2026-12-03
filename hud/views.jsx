@@ -1,5 +1,5 @@
 import React,{useEffect,useState,useRef,lazy,Suspense} from 'react';
-import {forceSimulation,forceManyBody,forceCollide,forceCenter} from 'd3-force';
+import {forceSimulation,forceManyBody,forceCollide,forceCenter,forceX,forceY} from 'd3-force';
 import {motion,useReducedMotion} from 'framer-motion';
 const Space=lazy(()=>import('./space.jsx'));
 const palette=['#57ddd2','#a597ff','#ffbc68','#75afff','#f596d1','#e7d97b','#9ce584','#ff957e','#75e2ff'];
@@ -59,16 +59,18 @@ export function Claims({run}){
  // A conflicting statement need not be the canonical wording of any cluster.
  const endpoint=(claims,seats)=>{
   if(!claims?.length)return null;
-  const claim=claims[0],existing=nodes.find(n=>n.canonical_claim===claim);
+  const claim=claims[0],existing=nodes.find(n=>n.cluster_id&&n.canonical_claim===claim);
   if(existing)return existing;
   const a=run.finding_bus?.find(b=>b.claim===claim&&seats?.includes(b.seat_id));
   const n={i:nodes.length,canonical_claim:claim,a,r:8,seats};
   nodes.push(n);return n;
  };
  const edges=(run.contradictions||[]).map(c=>[endpoint(c.supporting_claims,c.supporting_seats),endpoint(c.opposing_claims,c.opposing_seats)]);
- forceSimulation(nodes).force('charge',forceManyBody().strength(-75)).force('collision',forceCollide(d=>d.r+4)).force('center',forceCenter(300,155)).stop().tick(100);
+ forceSimulation(nodes).force('charge',forceManyBody().strength(-65)).force('collision',forceCollide(d=>d.r+5)).force('center',forceCenter(300,155)).force('x',forceX(300).strength(.065)).force('y',forceY(155).strength(.14)).stop().tick(100);
+ const left=Math.min(0,...nodes.map(n=>n.x-n.r-6)),top=Math.min(0,...nodes.map(n=>n.y-n.r-6));
+ const width=Math.max(600,...nodes.map(n=>n.x+n.r+6))-left,height=Math.max(310,...nodes.map(n=>n.y+n.r+6))-top;
  const [chosen,select]=useState(0),node=nodes[chosen];
- return <div className="scroll"><svg viewBox="0 0 600 310" aria-label="Claims by importance and confidence">
+ return <div className="scroll"><svg viewBox={[left,top,width,height].join(' ')} aria-label="Claims by importance and confidence">
  {edges.map(([a,b],i)=>a&&b?<line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#ff5675" strokeWidth="2"/>:null)}
  {nodes.map(n=><g key={n.i} onClick={()=>select(n.i)}><circle cx={n.x} cy={n.y} r={n.r} stroke={chosen===n.i?'white':'none'} fill={(n.a?.confidence??0)>.7?'#59e3cc':'#ffc67d'}/><text x={n.x} y={n.y+3} textAnchor="middle" fontSize="9">{n.i+1}</text></g>)}</svg>
  {node&&<><select aria-label="Claim" value={chosen} onChange={e=>select(+e.target.value)}>{nodes.map(n=><option key={n.i} value={n.i}>Claim {n.i+1}</option>)}</select><p>{node.canonical_claim}</p>{node.a?node.a.seat_id+' · '+node.a.model+' · '+pct(node.a.confidence):'No direct attribution recorded'}</>}
