@@ -60,7 +60,8 @@ async function certificate(signal:AbortSignal){
  const status=typeof data.status==='string'&&/^[\w -]{1,64}$/.test(data.status)?data.status:'unknown';
  const releaseSha=typeof data.releaseSha==='string'&&/^[0-9a-f]{7,64}$/.test(data.releaseSha)?data.releaseSha:null;
  const verificationUrl=typeof data.verificationUrl==='string'&&/^https:\/\/(?:cert|tracker-cp)\.echo-op\.com\/(?:\?certification=|v1\/certifications\/)cert_[a-f0-9]+(?:\/verdict\/verify)?$/.test(data.verificationUrl)?data.verificationUrl:null;
- return {status,releaseSha,verificationUrl};
+ const publicLink=typeof data.verificationUrl==='string'&&/^https:\/\/cert\.echo-op\.com\/v1\/public\/verifications\/verify_[A-Za-z0-9_-]{1,200}$/.test(data.verificationUrl)?data.verificationUrl:null;
+ return {status,releaseSha,verificationUrl:verificationUrl??publicLink};
 }
 type Attempt={request:string;member:string;at:number;run:string|null;outcome:'reserved'|'imported'|'accepted'|'unknown'};
 class SwarmHud{

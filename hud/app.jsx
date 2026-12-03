@@ -51,13 +51,13 @@ function App(){
    location.assign('/swarm/run/'+r.run_id);
   }catch(e){warn(e.message);send(false)}
  }
- return <main><header><a href="/">◈　ECHO PRIME</a><span> /　 SWARM</span><span className="badge" title={cert?.releaseSha}>◇ {cert?.status||'Certificate unverified'}</span></header>
+ return <main><header><a href="/">◈　ECHO PRIME</a><span> /　 SWARM</span><span className="badge" title={cert?.releaseSha}>◇ {cert?.verificationUrl?<a href={cert.verificationUrl} rel="noopener noreferrer" target="_blank">{cert.status}</a>:cert?.status||'Certificate unverified'}</span></header>
  <div className="top"><div><small>MAXIMALIST　 /　 FUSION</small><h1>Swarm <i>observatory</i></h1></div>
  <select aria-label="Run history" value={id||''} onChange={e=>location.assign(e.target.value?'/swarm/run/'+e.target.value:'/swarm')}><option value="">New question</option>
  {index?.runs?.map(r=><option key={r.run_id} value={r.run_id}>{r.run_id.slice(4,12)} · {r.done?'Replay':'Open'}</option>)}</select></div>
  {error&&<p role="alert">{error} <button onClick={()=>reload(n=>n+1)}>Reconnect</button></p>}
  {index&&<form onSubmit={start}><input placeholder="Ask the Swarm a question…" aria-label="Question" value={question} maxLength={4000} onChange={e=>ask(e.target.value)} disabled={!index.canStart||index.busy||sending}/><button disabled={!index.canStart||index.busy||sending||!question.trim()}>{sending?'Submitting…':'Ask the Swarm ↗'}</button></form>}
- {index&&<p className="note">{index.busy?'Swarm busy: certification in progress':!index.canStart?'Starting a run requires Commander approval.':'One run · up to $3 · usually 4–7 minutes'}</p>}
+ {index&&<p className="note">{index.busy?'Swarm busy: certification in progress':index.reason||(!index.canStart?'Starting a run requires Commander approval.':'One run · up to $3 · usually 4–7 minutes')}</p>}
  {run?<Dashboard run={run}/>:!error&&<section className="empty"><h2>{!index||id?'Loading session…':index.runs.length?'Choose a run to replay':'No runs yet'}</h2>Only your permitted runs appear here.</section>}</main>
 }
 function Dashboard({run}){

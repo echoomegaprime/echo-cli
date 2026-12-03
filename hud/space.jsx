@@ -1,4 +1,4 @@
-import React,{useLayoutEffect,useRef,useMemo} from 'react';
+import React,{useLayoutEffect,useRef,useMemo,useState} from 'react';
 import {Canvas,useFrame} from '@react-three/fiber';
 import {Bloom,DepthOfField,EffectComposer} from '@react-three/postprocessing';
 import {Color,Object3D} from 'three';
@@ -39,8 +39,13 @@ function Pulses({points,calls,time,animate}){
 }
 export default function Space(props){
  const active=props.calls.some(c=>!c.completed_at||props.time-c.completed_at<1.6);
- return <Canvas frameloop={active?'always':'demand'} orthographic camera={{position:[0,0,10],zoom:50}} dpr={[1,1.5]} gl={{alpha:true,antialias:true}} onCreated={({gl})=>gl.domElement.addEventListener('webglcontextlost',props.fallback,{once:true})}>
-  <Scene {...props}/>
+ const [low,light]=useState(false);
+ return <Canvas frameloop={active?'always':'demand'} orthographic camera={{position:[0,0,10],zoom:50}} dpr={low?.8:[1,1.5]} gl={{alpha:true,antialias:false}} onCreated={({gl})=>{
+  gl.domElement.addEventListener('webglcontextlost',props.fallback,{once:true});
+  const ctx=gl.getContext(),info=ctx.getExtension('WEBGL_debug_renderer_info');
+  if(info&&/swiftshader|llvmpipe|software/i.test(ctx.getParameter(info.UNMASKED_RENDERER_WEBGL)))light(true);
+ }}>
+  <Scene {...props} low={low}/>
  </Canvas>;
 }
 function Scene(props){
@@ -50,5 +55,5 @@ function Scene(props){
   {[.72,1.85,2.7,3.56].map(r=><mesh key={r}><ringGeometry args={[r-.007,r+.007,160]}/><meshBasicMaterial color="#335271"/></mesh>)}
   {['seat','cli','judge'].map(shape=><Nodes key={shape} {...props} points={props.points.filter(p=>p.shape===shape)} shape={shape}/>)}
   <Pulses {...props}/>
- </group><EffectComposer multisampling={0}><DepthOfField focusDistance={.01} focalLength={.04} bokehScale={.3} height={300}/><Bloom intensity={1.3} luminanceThreshold={.45} mipmapBlur/></EffectComposer></>;
+ </group>{!props.low&&<EffectComposer multisampling={0}><DepthOfField focusDistance={.01} focalLength={.04} bokehScale={.3} height={300}/><Bloom intensity={1.3} luminanceThreshold={.45} mipmapBlur/></EffectComposer>}</>;
 }
