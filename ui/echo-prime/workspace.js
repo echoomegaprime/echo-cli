@@ -241,7 +241,9 @@
   if(!state.chat)await newChat();if(!state.chat)return {handled:true,sent:false,detail:'Conversation was not created.'};
   // The model picker decides who answers an Echo conversation. Qwen (and Auto) keep the Workspace path with its memory and
   // tools; a vendor pick answers through Prime's vendor path; a pick that cannot be honoured is refused, never swapped.
+  const routingEpoch=state.accountEpoch,routingChat=state.chat.id;
   const route=await conversationRoute();
+  if(routingEpoch!==state.accountEpoch||routingChat!==state.chat?.id||state.turn)return {handled:true,cancelled:true};
   if(route.blocked)return {handled:true,sent:false,detail:String(route.blocked)};
   if(route.vendor)return vendorTurn(text,route.vendor);
   // Personality Forge (brain.js): the owner's auto-selection picks this chat's profile through the Workspace's own personality_select before the turn. Never blocks the turn.
@@ -390,6 +392,7 @@
    let route=read();
    // Blocked only because the model status read failed: read it once more (models.js keeps its cool-down), then decide.
    if(route.blocked&&route.retry===true&&typeof models.refresh==='function'){await Promise.resolve(models.refresh()).catch(()=>{});route=read();}
+   if(!route.vendor&&!route.blocked&&typeof models.beforeLocalTurn==='function')return await models.beforeLocalTurn();
    return route;
   }catch{return {blocked:'The model picker could not be read, so nothing was sent. Reload the page and pick the model again.'};}
  }
@@ -432,6 +435,7 @@
  // label, claim markers). Each chat keeps one Prime session per picked model; a new pick starts a new session.
  async function vendorTurn(text,vendor){
   const chat=state.chat,chatId=chat.id,accountEpoch=state.accountEpoch,label=String(vendor.label||vendor.id);
+  if(vendor.fallback&&state.attachments.size)return {handled:true,sent:false,detail:'One-time backup does not send files. Remove attachments or choose a model directly. Nothing was sent.'};
   // Attachments: Workspace library files are inlined below; Prime uploads go to /api/chat, which appends their text.
   const attached=[...state.attachments].filter(id=>typeof id==='string'),uploads=attached.filter(id=>PRIME_UPLOAD.test(id));
   const files=await workspaceFiles(attached.filter(id=>!PRIME_UPLOAD.test(id)),label);
@@ -440,9 +444,10 @@
   const room=uploadRoom(uploads),fixed=text.length+files.block.length+room.known+64;
   if(files.block&&fixed>VENDOR_PROMPT_MAX)return {handled:true,sent:false,detail:'The attached Workspace files ('+count(files.block.length)+' characters) and your message do not fit the '+count(VENDOR_PROMPT_MAX)+'-character limit of a '+label+' turn, so nothing was sent. Remove a file, or pick Qwen: the Workspace reads attached files itself.'};
   const key=vendor.id+'|'+(vendor.model||''),saved=vendorSessions.get(chatId),session=saved&&saved.key===key?saved:{key,sessionId:undefined,seen:null};
-  const messages=(Array.isArray(chat.messages)?chat.messages:[]).filter(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string'&&m.content.trim());
+  const messages=(!vendor.fallback&&Array.isArray(chat.messages)?chat.messages:[]).filter(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string'&&m.content.trim());
   const from=session.seen?messages.findIndex(m=>m.id===session.seen)+1:0,{prompt,included,omitted}=vendorPrompt(text,messages.slice(from),files.block,room.unknown?Infinity:room.known);
   const notes=[];
+  if(vendor.fallback)notes.push('Local model offline · one-time backup: '+label+' · no history sent');
   if(included)notes.push('Context: '+included+' earlier Workspace message'+(included===1?'':'s')+(omitted?' ('+omitted+' older left out)':''));
   else if(omitted)notes.push('Context: '+omitted+' earlier Workspace message'+(omitted===1?'':'s')+' left out'+(uploads.length?' to leave room for the attached uploads':' to fit'));
   if(files.names.length)notes.push('Workspace files sent: '+files.names.join(', '));
@@ -450,10 +455,10 @@
   const note=notes.join(' · ');
   const last=messages.length?messages[messages.length-1].id||null:null;
   let outcome;
-  try{outcome=await window.EchoPrimeChat.send(text,{workspace:{chatId,prompt,sessionId:session.sessionId,note,attachments:uploads}});}
+  try{outcome=await window.EchoPrimeChat.send(text,{workspace:{chatId,prompt,sessionId:vendor.fallback?undefined:session.sessionId,note,attachments:uploads,provider:vendor.id,model:vendor.model}});}
   catch(error){return {handled:true,sent:false,detail:once((error instanceof Error?error.message:'')||String(vendor.label||vendor.id)+' did not answer.')};}
   if(accountEpoch!==state.accountEpoch||outcome?.cancelled)return {handled:true,cancelled:true};
-  if(typeof outcome?.sessionId==='string')vendorSessions.set(chatId,{key,sessionId:outcome.sessionId,seen:last??session.seen});
+  if(!vendor.fallback&&typeof outcome?.sessionId==='string')vendorSessions.set(chatId,{key,sessionId:outcome.sessionId,seen:last??session.seen});
   if(Array.isArray(outcome?.nodes)&&outcome.nodes.length){const list=local.get(chatId)||[];list.push({anchor:last,nodes:outcome.nodes});local.set(chatId,list);}
   log('chat',outcome?.sent?'vendor_answered':'vendor_failed');
   return {handled:true,sent:outcome?.sent===true,detail:typeof outcome?.detail==='string'?outcome.detail:''};

@@ -255,7 +255,7 @@ describe('model picker (models.js)', () => {
     expect((await pickerFixture({ stored: 'gemini' })).api.provider()).toBe('qwen');
     const blocked = await pickerFixture({ throwStorage: true });
     const select = flat(blocked.toolbar).find(e => e.tag === 'select')!;
-    select.value = 'gpt'; select.fire('change'); expect(blocked.api.provider()).toBe('gpt');
+    select.value = 'claude'; select.fire('change'); expect(blocked.api.provider()).toBe('claude');
   });
   it('states explicitly that a provider is unavailable and that no other model will be used', async () => {
     const { toolbar } = await pickerFixture({ stored: 'gpt' });
@@ -282,7 +282,87 @@ describe('model picker (models.js)', () => {
 });
 
 describe('model picker: owner-only status before sign-in (models.js, the 2026-11-04 401 request storm)', () => {
+  it('offers only admitted alternatives and consumes one explicit fallback before a local submission',async()=>{
+    const health=vi.fn(async()=>({model:{ok:false}}));
+    const ws=Object.assign(workspaceStub(ownerSession()),{generalMode:true,bridge:{api:health}});
+    const f=await pickerFixture({workspace:ws});
+    const picker=f.api as typeof f.api & {beforeLocalTurn():Promise<unknown>};
+    const backup=flat(f.toolbar).find(e=>e.id==='local-fallback-select')!;
+    expect(backup.value).toBe('');
+    expect(backup.children.map(e=>e.value)).toEqual(['','claude','grok']);
+    expect(await picker.beforeLocalTurn()).toEqual({});
+    expect(health).not.toHaveBeenCalled();
+    backup.value='claude';backup.fire('change');
+    expect(await picker.beforeLocalTurn()).toMatchObject({vendor:{id:'claude',fallback:true}});
+    expect(health).toHaveBeenCalledWith('/health');
+    expect(await picker.beforeLocalTurn()).toEqual({});
+    expect(f.api.provider()).toBe('qwen');
+    expect(f.store).toEqual({});
+  });
+  it('does not reroute healthy local requests or unknown health and revokes consent on an account change',async()=>{
+    const health=vi.fn().mockResolvedValueOnce({model:{ok:true}}).mockRejectedValueOnce(new Error('offline'));
+    const ws=Object.assign(workspaceStub(ownerSession()),{generalMode:true,bridge:{api:health}});
+    const f=await pickerFixture({workspace:ws});
+    const picker=f.api as typeof f.api & {beforeLocalTurn():Promise<unknown>};
+    const backup=flat(f.toolbar).find(e=>e.id==='local-fallback-select')!;
+    backup.value='grok';backup.fire('change');expect(await picker.beforeLocalTurn()).toEqual({});
+    backup.value='grok';backup.fire('change');expect(await picker.beforeLocalTurn()).toHaveProperty('blocked');
+    backup.value='grok';backup.fire('change');ws.session=memberSession();f.fire('echo-account-changed');await flush();
+    expect(backup.value).toBe('');expect(await picker.beforeLocalTurn()).toEqual({});
+    expect(health).toHaveBeenCalledTimes(2);
+  });
+  it('includes additional direct routes, never enables roster-only or unavailable choices',async()=>{
+    const fixture=report();fixture.providers.push({id:'newcli',kind:'cli',available:true,label:'New CLI',requested:null,last:null});
+    const f=await pickerFixture({workspace:workspaceStub(ownerSession()),body:fixture});
+    const main=flat(f.toolbar).find(e=>e.id==='model-select')!;
+    expect(main.children.find(e=>e.value==='gpt')?.disabled).toBe(true);
+    main.value='newcli';main.fire('change');expect(f.api.provider()).toBe('newcli');
+    const browse=flat(f.toolbar).find(e=>e.id==='swarm-roster-button')!;
+    f.fetch.mockResolvedValueOnce({ok:true,status:200,json:async()=>({models:[{id:'member-only',model:'Orbit',provider:'family',available:true}]})});
+    browse.fire('click');await flush();
+    expect(flat(f.toolbar).some(e=>e.textContent.includes('Orbit'))).toBe(true);
+    expect(main.children.some(e=>e.value==='member-only')).toBe(false);
+  });
   const note = (toolbar: El) => flat(toolbar).map(e => e.textContent).join(' ');
+  async function fleetPicker(){
+    const ws=workspaceStub(ownerSession()), f=await pickerFixture({workspace:ws});
+    const get=(id:string)=>flat(f.toolbar).find(e=>e.id===id)!;
+    f.fetch.mockResolvedValueOnce({ok:true,status:200,json:async()=>({models:[
+      {id:'alpha::Orbit',model:'Orbit',provider:'alpha',available:true},
+      {id:'beta::Closed',model:'Closed',provider:'beta',available:false,reason:'Swarm only'}
+    ]})});
+    get('swarm-roster-button').fire('click');await flush();
+    return {...f,ws,get,pick:get('fleet-chat-select'),prompt:get('fleet-chat-prompt'),send:get('fleet-chat-send')};
+  }
+  it('sends one deliberately selected fleet prompt, with no chat context or automatic retries',async()=>{
+    const f=await fleetPicker();
+    expect(f.pick.children.map(e=>e.value)).toEqual(['','alpha::Orbit']);
+    expect(note(f.toolbar)).toMatch(/metered/i);
+    f.prompt.value='a question';f.send.fire('click');await flush();expect(f.fetch).toHaveBeenCalledTimes(2);
+    f.fetch.mockResolvedValueOnce({ok:true,status:200,json:async()=>({id:'alpha::Orbit',text:'one answer'})});
+    f.pick.value='alpha::Orbit';f.pick.fire('change');f.send.fire('click');f.send.fire('click');await flush();
+    expect(f.fetch).toHaveBeenCalledTimes(3);
+    expect(f.fetch).toHaveBeenLastCalledWith('/api/prime/hud/models/chat',expect.objectContaining({
+      method:'POST',headers:expect.objectContaining({'x-echo-csrf':'csrf-owner','content-type':'application/json'}),
+      body:JSON.stringify({id:'alpha::Orbit',prompt:'a question'})}));
+    expect(f.get('fleet-chat-reply').textContent).toMatch(/alpha.*Orbit[\s\S]*one answer/);
+    expect(f.api.provider()).toBe('qwen');expect(f.prompt.value).toBe('');
+  });
+  it('suppresses mismatched or expired fleet replies and never resubmits',async()=>{
+    const f=await fleetPicker();
+    f.pick.value='alpha::Orbit';f.prompt.value='check';f.pick.fire('change');
+    f.fetch.mockResolvedValueOnce({ok:true,status:200,json:async()=>({id:'other',text:'private answer'})});
+    f.send.fire('click');await flush();
+    expect(f.get('fleet-chat-reply').textContent).not.toContain('private answer');
+    expect(f.fetch).toHaveBeenCalledTimes(3);
+    let done!:(data:any)=>void;
+    f.fetch.mockImplementationOnce(()=>new Promise(resolve=>{done=resolve;}));
+    f.pick.value='alpha::Orbit';f.prompt.value='second';f.pick.fire('change');f.send.fire('click');await flush();
+    f.ws.session=memberSession();f.fire('echo-account-changed');
+    done({ok:true,status:200,json:async()=>({id:'alpha::Orbit',text:'private answer'})});await flush();
+    expect(f.get('fleet-chat-prompt')).toBeUndefined();expect(note(f.toolbar)).not.toContain('private answer');
+    expect(f.fetch).toHaveBeenCalledTimes(4);
+  });
   it('anonymous visitor: no fetch, no session re-read, no invalidate, a sign-in note, and account events change nothing', async () => {
     const ws = workspaceStub(anonymousSession());
     const f = await pickerFixture({ workspace: ws, status: 401, body: { error: 'Sign in required' } });
