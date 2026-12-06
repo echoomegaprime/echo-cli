@@ -21,3 +21,12 @@ test('parses split streaming events including CRLF and ignores heartbeats',()=>{
  push(': ping\n\nevent: trace\r\ndata: {"done":');push('true}\r\n\r\n');
  assert.deepEqual(seen,[{done:true}]);
 });
+test('run history only navigates to a listed, well-formed run id',()=>{
+ assert.equal(typeof replay.runPath,'function');
+ const id='run_'+'a'.repeat(32),runs=[{run_id:id},{run_id:'run_NOT-HEX'}];
+ assert.equal(replay.runPath(id,runs),'/swarm/run/'+id);
+ assert.equal(replay.runPath('',runs),'/swarm');
+ for(const hostile of ['javascript:alert(1)','//evil.example','../../admin','run_NOT-HEX',id+'?x=1'])
+  assert.equal(replay.runPath(hostile,runs),'/swarm',hostile);
+ assert.equal(replay.runPath(id,null),'/swarm');
+});

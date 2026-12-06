@@ -22,3 +22,10 @@ export function events(onTrace) {
   }
  };
 }
+// Run history navigates only to a run the server listed, by its server-issued
+// id: never to raw <select> text (CodeQL js/xss-through-dom on PR #25).
+const RUN_ID=/^run_[a-f0-9]{32}$/;
+export function runPath(selected,runs) {
+ const run=(Array.isArray(runs)?runs:[]).find(r=>r&&r.run_id===selected&&RUN_ID.test(r.run_id));
+ return run?'/swarm/run/'+run.run_id:'/swarm';
+}

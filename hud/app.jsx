@@ -1,6 +1,6 @@
 import React,{useState,useEffect,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
-import {frame,events} from './replay.mjs';
+import {frame,events,runPath} from './replay.mjs';
 import {Atlas,Seat,Timeline,Claims,Verdict} from './views.jsx';
 import './hud.css';
 const api='/api/prime/hud/',tabs=['Constellation','Timeline','Claims & dissent','Trinity','Answer'];
@@ -62,7 +62,7 @@ function App(){
  }
  return <main><header><a href="/">◈　ECHO PRIME</a><span> /　 SWARM</span><span className="badge" title={cert?.releaseSha}>◇ {cert?.verificationUrl?<a href={cert.verificationUrl} rel="noopener noreferrer" target="_blank">{cert.status}</a>:cert?.status||'Certificate unverified'}</span></header>
  <div className="top"><div><small>MAXIMALIST　 /　 FUSION</small><h1>Swarm <i>observatory</i></h1></div>
- <select aria-label="Run history" value={id||''} onChange={e=>location.assign(e.target.value?'/swarm/run/'+e.target.value:'/swarm')}><option value="">New question</option>
+ <select aria-label="Run history" value={id||''} onChange={e=>location.assign(runPath(e.target.value,index?.runs))}><option value="">New question</option>
  {index?.runs?.map(r=><option key={r.run_id} value={r.run_id}>{r.run_id.slice(4,12)} · {r.done?'Replay':'Open'}</option>)}</select></div>
  {error&&<p role="alert">{error} <button onClick={()=>reload(n=>n+1)}>Reconnect</button></p>}
  {index&&<form onSubmit={start}><input placeholder="Ask the Swarm a question…" aria-label="Question" value={question} maxLength={4000} onChange={e=>ask(e.target.value)} disabled={!index.canStart||index.busy||sending}/><button disabled={!index.canStart||index.busy||sending||!question.trim()}>{sending?'Submitting…':'Ask the Swarm ↗'}</button></form>}
