@@ -4,6 +4,9 @@ import {join} from 'node:path';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {debuglog} from 'node:util';
 import {PrimeHub,object,type PrimeRequest} from './hub.js';
+import {certStatus,musicStatus} from './system-status.js';
+import {askFleet,swarmModels} from './swarm-models.js';
+import {hudEnvironment,openSwarmHud,type HudConfig} from './swarm-hud.js';
 import {redact} from '../code/workspace.js';
 import {WorkspaceBridge,WorkspaceHttpError,type WorkspaceConfig} from './workspace.js';
 import {ARTIFACT_ID_RE,UPLOAD_ID_RE,UploadStore,parseUploadsConfig,type UploadsConfig} from './uploads.js';
@@ -40,7 +43,7 @@ async function body(req:IncomingMessage,maxBytes=131072){
  return object(JSON.parse(Buffer.concat(chunks).toString('utf8')));
 }
 /** `admission.waitMs`: how long a request that finds no free slot waits for one before 429 (default 3000; tests shorten it). */
-export interface PrimeServerOptions {workspace?:WorkspaceConfig;publicOrigin?:string;uploads?:UploadsConfig|UploadStore|unknown;admission?:{waitMs?:number}}
+export interface PrimeServerOptions {workspace?:WorkspaceConfig;publicOrigin?:string;uploads?:UploadsConfig|UploadStore|unknown;admission?:{waitMs?:number};swarmHud?:HudConfig}
 // Admission (live test 2026-11-06): the process-wide cap stays 8 concurrent non-media requests, but one client may hold at
 // most 6 of them and the last slot is kept for the /api/session admission read, so one page's long turns or boot burst can
 // never lock another visitor out of booting. A request that finds no slot waits briefly for one (first come, first served,
@@ -59,7 +62,9 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
  const uploadStore=options.uploads instanceof UploadStore?options.uploads:options.uploads!==undefined?new UploadStore(parseUploadsConfig(options.uploads)):hub.uploads;
  const workspace=options.workspace?new WorkspaceBridge(options.workspace,!!externalOrigin,uploadStore):undefined;
  if(workspace)await workspace.validateBackend();
- const token=randomBytes(32).toString('hex');let url='',active=0,mediaActive=0;
+ const hudConfig=options.swarmHud??hudEnvironment();
+ const hud=workspace&&hudConfig?await openSwarmHud(hudConfig):undefined;
+ const token=randomBytes(32).toString('hex');let url='',active=0,mediaActive=0,hudStreams=0;
  const waitMs=Math.max(0,Math.min(10000,Number(options.admission?.waitMs??3000)||0));
  const perClient=new Map<string,number>(),waiting:{key:string;session:boolean;resolve:(ok:boolean)=>void;timer:NodeJS.Timeout}[]=[];
  const fits=(key:string,session:boolean)=>active<(session?MAX_ACTIVE:MAX_ACTIVE-SESSION_RESERVE)&&(perClient.get(key)??0)<PER_CLIENT;
@@ -98,7 +103,7 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
    const mediaFileGet=req.method==='GET'&&(/^\/api\/prime\/uploads\/upl_[0-9a-f]{32}\/file$/.test(path)||/^\/api\/prime\/artifacts\/art_[0-9a-f]{32}\/file$/.test(path));
    const fetchSite=req.headers['sec-fetch-site'];
    if(!previewRead&&(!allowed||(!mediaFileGet&&req.headers['x-prime-request']!=='1')||fetchSite==='cross-site'||(mediaFileGet&&fetchSite==='same-site')||(req.headers.origin!==undefined&&req.headers.origin!==expectedOrigin)||(req.method==='POST'&&req.headers.origin!==expectedOrigin))){send(403,{error:'Same-origin Prime session required'});return;}
-   let admitted:string|null=null;
+   let admitted:string|null=null,streamSlot=false;
    if(mediaFileGet){if(mediaActive>=24){send(429,{error:'Too many requests'});return;}mediaActive++;}
    else{
     const workspaceSession=/(?:^|;\s*)echo_workspace_session=([A-Za-z0-9_-]{32,128})(?:;|$)/.exec(req.headers.cookie??'')?.[1],edge=req.headers['cf-connecting-ip'];
@@ -109,6 +114,10 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
    }
    const abort=new AbortController();const disconnected=()=>{if(!res.writableEnded)abort.abort();};res.once('close',disconnected);
    try{
+    if(req.method==='GET'&&/^\/api\/prime\/hud\/runs\/run_[a-f0-9]{32}\/events$/.test(path)){
+     if(hudStreams>=3){send(429,{error:'Live stream capacity reached; retry shortly'});return;}
+     hudStreams++;streamSlot=true;
+    }
     if(previewRoute){
      if(!previewRead||!previewTicket){send(403,{error:'Preview session expired; reopen the build'});return;}
      if(workspace)await workspace.requireOwner({headers:previewTicket.headers,rawHeaders:['Cookie',previewTicket.headers.cookie??'']} as IncomingMessage,abort.signal);
@@ -183,7 +192,32 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
      }
      send(404,{error:'Unknown uploads or artifacts route'});return;
     }
+    if(path.startsWith('/api/prime/hud/')){
+     if(!workspace)throw new WorkspaceHttpError(401,'Sign in required');
+     const member=await workspace.requireApproved(req,abort.signal);
+     if((path==='/api/prime/hud/models'&&req.method==='GET')||(path==='/api/prime/hud/models/chat'&&req.method==='POST')){
+      if(!member.ownerAccess)throw new WorkspaceHttpError(403,'Primary owner required');
+      const sdk=hub.hudGate,enabled=!!sdk&&process.env.ECHO_PRIME_FLEET_CHAT==='1';
+      const roster=await swarmModels(abort.signal,enabled);
+      if(req.method==='GET'){send(200,roster);return;}
+      if(!enabled||!sdk)throw new WorkspaceHttpError(503,'Fleet chat is not enabled');
+      const input=await body(req,32768);
+      abort.signal.throwIfAborted();
+      send(200,await askFleet(input,roster.models,sdk));return;
+     }
+     if(!hud)throw new WorkspaceHttpError(503,'Swarm HUD is not configured');
+     await hud.handle(req,res,path.slice('/api/prime/hud'.length),workspace,member,abort.signal,send,()=>body(req,65536),hub.hudGate);
+     return;
+    }
     if(workspace)await workspace.requireOwner(req,abort.signal);
+    if((externalOrigin||hud)&&(path==='/api/prime/swarm/run'||path.startsWith('/api/prime/swarm/runs/'))){
+     send(409,{error:'Open /swarm for governed runs and member history'});return;
+    }
+    if(req.method==='GET'&&(path==='/api/prime/certforge/health'||path==='/api/prime/music-forge/health')){
+     if(!workspace)throw new WorkspaceHttpError(403,'Owner Workspace required');
+     send(200,path==='/api/prime/certforge/health'?await certStatus(abort.signal):await musicStatus(process.env.MFORGE_GATEWAY_URL,abort.signal));
+     return;
+    }
     if(path==='/api/prime/voice/status'&&req.method==='GET'){send(200,await hub.voiceStatus(abort.signal));return;}
     // Personality catalog loader bound to this owner request's Workspace cookie; the forge caches it 60 s. Absent without a Workspace (built-in catalog).
     const personalities=workspace?()=>workspace.personalities(req,abort.signal):undefined;
@@ -300,13 +334,24 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
     }
     else send(404,{error:'Unknown route'});
    }catch(e){if(res.headersSent)res.destroy();else send(e instanceof WorkspaceHttpError?e.status:400,{error:redact(e instanceof Error?e.message:'Request failed').slice(0,600)});}
-   finally{res.removeListener('close',disconnected);if(mediaFileGet)mediaActive--;else if(admitted!==null)release(admitted);}
+   finally{res.removeListener('close',disconnected);if(streamSlot)hudStreams--;if(mediaFileGet)mediaActive--;else if(admitted!==null)release(admitted);}
    return;
   }
   // HEAD mirrors GET for a static asset (status, type, length and the session cookie on the page) without a body; the
   // API above keeps its own method rules. The type follows the served file, so /favicon.ico is the SVG mark.
   const head=req.method==='HEAD';
-  if((req.method!=='GET'&&!head)||!assets[path]){
+  const hudPage=/^\/swarm(?:\/run\/run_[a-f0-9]{32})?$/.test(path);
+  const hudAsset=/^\/swarm-assets\/(?:assets\/)?[a-zA-Z0-9_-]+\.(?:css|js|svg|png|woff2)$/.test(path);
+  if(hudPage&&(head||req.method==='GET')){
+   try{
+    if(!workspace)throw new WorkspaceHttpError(401,'Sign in required');
+    await workspace.requireApproved(req,undefined,false);
+   }catch(e){
+    res.writeHead(e instanceof WorkspaceHttpError?e.status:503,{'Content-Type':'text/html; charset=utf-8'});
+    res.end(head?undefined:'<!doctype html><title>Echo Prime</title><p>Approved membership required. <a href="/">Sign in to Echo Prime</a></p>');return;
+   }
+  }
+  if((req.method!=='GET'&&!head)||(!assets[path]&&!hudPage&&!hudAsset)){
    // A person following a bad link in a browser gets a real page back; machines and the API keep the JSON body.
    if((req.method==='GET'||head)&&(req.headers.accept??'').includes('text/html')){
     try{const page=await readFile(join(uiDirectory,'404.html'));res.writeHead(404,{'Content-Type':'text/html; charset=utf-8','Content-Length':page.length});res.end(head?undefined:page);return;}catch{/* fall through to the JSON body */}
@@ -314,16 +359,17 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
    send(404,{error:'Not found'});return;
   }
   try{
-   const file=assets[path],data=await readFile(join(uiDirectory,file));
+   const file=hudPage?'swarm-assets/index.html':hudAsset?path.slice(1):assets[path],data=await readFile(join(uiDirectory,file));
    // Static assets are the whole page weight on a repeat visit; a short shared-cache TTL with revalidation is the
    // drift-safe middle ground while the asset names carry no version strings. HTML and the API stay no-store.
    if(/\.(?:js|css|svg)$/.test(file)&&path!=='/sw.js')res.setHeader('Cache-Control','public, max-age=300, stale-while-revalidate=60');
    // The service worker script itself always revalidates, so a new worker is seen on the next load, not after a cache TTL.
    if(path==='/sw.js')res.setHeader('Cache-Control','no-cache');
-   if(path==='/'||path==='/index.html')res.setHeader('Set-Cookie','echo_prime='+token+'; HttpOnly; SameSite=Strict; Path=/'+(externalOrigin?'; Secure':''));
+   if(hudPage||path==='/'||path==='/index.html')res.setHeader('Set-Cookie','echo_prime='+token+'; HttpOnly; SameSite=Strict; Path=/'+(externalOrigin?'; Secure':''));
    res.writeHead(200,{'Content-Type':assetTypes[file.slice(file.lastIndexOf('.'))]??'application/octet-stream','Content-Length':data.length});res.end(head?undefined:data);
   }catch{send(404,{error:'Asset unavailable'});}
  });
+ server.once('close',()=>hud?.close());
  server.requestTimeout=25000;server.headersTimeout=10000;
  await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>{const a=server.address();if(!a||typeof a==='string'){reject(new Error('Local listener unavailable'));return;}url='http://127.0.0.1:'+a.port;resolve();});});
  return {url,close:()=>new Promise<void>((resolve,reject)=>{server.close(e=>e?reject(e):resolve());server.closeAllConnections();})};

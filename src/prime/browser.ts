@@ -118,16 +118,31 @@ export class BrowserClient {
  /** Relay GET /status — whether the extension's service worker is connected. Does NOT attach the debugger. */
  async health(signal?:AbortSignal):Promise<{extConnected:boolean;version?:string}>{
   const url=new URL('/status',this.origin);
-  let response:Response;
-  try{response=await fetch(url,{method:'GET',redirect:'error',headers:{accept:'application/json'},signal:AbortSignal.any([AbortSignal.timeout(5000),...(signal?[signal]:[])])});}
-  catch(error){
+  // Two 5 s attempts fit the systems panel's 12 s budget. Only the read-only probe may retry.
+  for(let attempt=0;attempt<2;attempt++){
    if(signal?.aborted)throw new BrowserError(499,'Interrupted');
-   if(error instanceof Error&&error.name==='TimeoutError')throw new BrowserError(504,'ShadowGlass relay status timed out');
-   throw new BrowserError(502,'ShadowGlass relay unreachable at '+this.origin.origin);
+   const deadline=AbortSignal.timeout(5000);
+   const probe=signal?AbortSignal.any([deadline,signal]):deadline;
+   try{
+    const response=await fetch(url,{method:'GET',redirect:'error',headers:{accept:'application/json'},signal:probe});
+    if(!response.ok){
+     await response.body?.cancel().catch(()=>undefined);
+     throw new BrowserError(502,'Relay status HTTP '+response.status);
+    }
+    const data=obj(await readJson(response,65536));
+    probe.throwIfAborted();
+    if((data.ok!==undefined&&data.ok!==true)||typeof data.ext_connected!=='boolean')
+     throw new BrowserError(502,'Invalid ShadowGlass relay status');
+    return {extConnected:data.ext_connected,version:typeof data.version==='string'?redact(data.version).slice(0,40):undefined};
+   }catch(error){
+    if(signal?.aborted)throw new BrowserError(499,'Interrupted');
+    if(error instanceof BrowserError&&error.status!==504)throw error;
+    if(deadline.aborted)continue;
+    if(error instanceof BrowserError)throw error;
+    throw new BrowserError(502,'ShadowGlass relay unreachable at '+this.origin.origin);
+   }
   }
-  if(!response.ok)throw new BrowserError(502,'Relay status HTTP '+response.status);
-  const data=obj(await readJson(response,65536)); // bounded like every other relay read
-  return {extConnected:data.ext_connected===true,version:typeof data.version==='string'?redact(data.version).slice(0,40):undefined};
+  throw new BrowserError(504,'ShadowGlass relay status timed out');
  }
  async tabs(signal?:AbortSignal):Promise<BrowserTab[]>{
   const rows=await this.rpc('tabs_list',{},{},signal);

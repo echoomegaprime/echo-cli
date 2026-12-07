@@ -199,6 +199,7 @@ export class PrimeHub {
  buildRepository(id:string,input:unknown){return this.buildRunner().repository(id,input);}
  buildPreview(id:string,path:string,base:string,signal?:AbortSignal){return this.buildRunner().preview(id,path,base,signal);}
  /** Opt-in 40-seat swarm worker: status never throws for an unconfigured or unreachable worker, it says why. Runs never fall back to another model. */
+ get hudGate(){return this.options.sdk;}
  async swarmHealth(signal?:AbortSignal){
   const swarm=this.options.swarm;
   if(!swarm)return {configured:false,available:false,reason:'Swarm is not enabled: the reviewed Prime configuration has no swarm section'};
