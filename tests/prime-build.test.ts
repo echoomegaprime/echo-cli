@@ -140,10 +140,17 @@ describe('Prime owner-only Build routes',()=>{
   const dir=directory();writeFileSync(join(dir,'echofixture.cmd'),'@echo off\r\necho ARGS %*\r\n');
   const env:NodeJS.ProcessEnv={...process.env,Path:dir+';'+(process.env.Path??process.env.PATH??'')};
   const payload='x’; Write-Output INJECTED; ‘y';
-  const child=spawnBuild({cmd:'echofixture',args:[payload,'a&echo INJECTED','plain']},dir,env);child.stdin?.end();
+  const child=spawnBuild({cmd:'echofixture',args:[payload,'plain']},dir,env);child.stdin?.end();
   let out='';child.stdout?.on('data',(c:Buffer)=>{out+=c.toString('utf8');});child.stderr?.on('data',(c:Buffer)=>{out+=c.toString('utf8');});
   const code=await new Promise<number|null>(r=>child.once('close',r));
   expect(out).toMatch(/^ARGS /m);expect(out).toContain('plain');expect(out).not.toMatch(/^INJECTED\s*$/m);expect(code).toBe(0);
  },30000);
+ it.runIf(process.platform==='win32')('refuses cmd.exe metacharacters before running a .cmd shim',()=>{
+  // PowerShell quotes only arguments with whitespace, so `a&ver` reaches cmd.exe bare and runs `ver`; `%NAME%` expands even when quoted.
+  const dir=directory();writeFileSync(join(dir,'echofixture.cmd'),'@echo off\r\necho ARGS %*\r\n');
+  const env:NodeJS.ProcessEnv={...process.env,Path:dir+';'+(process.env.Path??process.env.PATH??'')};
+  for(const arg of ['a&ver','a|echo.PIPED','a>NUL','a<NUL','a^b','%COMPUTERNAME%','a!b','a"b','a\nb','C:/x&y/builds'])
+   expect(()=>spawnBuild({cmd:'echofixture',args:['plain',arg]},dir,env),arg).toThrow(/cmd\.exe would interpret/);
+ });
  it('rejects malformed ids, invalid log cursors, lifecycle fields and non-JSON posts',async()=>{const {build,b}=await running(),p=await prime(build);expect((await p.get('/api/prime/build/..%2Fescape')).status).toBe(400);expect((await p.get('/api/prime/build/'+b.build_id+'/log?since=no')).status).toBe(400);expect((await p.post('/api/prime/build/'+b.build_id+'/stop',{force:true})).status).toBe(400);expect((await fetch(p.url+'/api/prime/build/create',{method:'POST',headers:{...p.headers,origin:p.url},body:'{}'})).status).toBe(405);},30000);
 });

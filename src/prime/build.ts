@@ -122,6 +122,9 @@ export function spawnBuild(command: BuildCommand, cwd: string, env: NodeJS.Proce
  if(process.platform==='win32' && !/\.exe$/i.test(cmd)) {
   const found=(env.Path??env.PATH??'').split(delimiter).flatMap(dir=>['.exe','.cmd','.bat'].map(ext=>join(dir,cmd+ext))).find(p=>existsSync(p)&&lstatSync(p).isFile());
   if(found && /\.(cmd|bat)$/i.test(found)) {
+   // cmd.exe re-parses a shim's %*: PowerShell quotes only arguments containing whitespace, so `a&ver` runs `ver`,
+   // and %NAME% expands even inside quotes. No caller needs these characters on this path; refuse rather than escape.
+   if([found,...args].some(v=>/["%!^&|<>\r\n]/.test(v)))throw new BuildError(400,`Refusing to run ${cmd} through its .cmd shim: an argument contains characters cmd.exe would interpret`);
    // PowerShell also ends a single-quoted string at U+2018-U+201B; double every quote form, as CodeGeneration.EscapeSingleQuotedStringContent does.
    const literal=(v:string)=>"'"+v.replace(/['‘’‚‛]/g,'$&$&')+"'";
    const script='& '+literal(found)+' '+args.map(literal).join(' ')+'\nexit $LASTEXITCODE';
