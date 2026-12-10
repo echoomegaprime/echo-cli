@@ -140,7 +140,7 @@ describe('Prime owner-only Build routes',()=>{
   const dir=directory();writeFileSync(join(dir,'echofixture.cmd'),'@echo off\r\necho ARGS %*\r\n');
   const env:NodeJS.ProcessEnv={...process.env,Path:dir+';'+(process.env.Path??process.env.PATH??'')};
   const payload='x’; Write-Output INJECTED; ‘y';
-  const child=spawnBuild({cmd:'echofixture',args:[payload,'plain']},dir,env);child.stdin?.end();
+  const child=spawnBuild({cmd:'echofixture',args:[payload,'a&echo INJECTED','plain']},dir,env);child.stdin?.end();
   let out='';child.stdout?.on('data',(c:Buffer)=>{out+=c.toString('utf8');});child.stderr?.on('data',(c:Buffer)=>{out+=c.toString('utf8');});
   const code=await new Promise<number|null>(r=>child.once('close',r));
   expect(out).toMatch(/^ARGS /m);expect(out).toContain('plain');expect(out).not.toMatch(/^INJECTED\s*$/m);expect(code).toBe(0);
