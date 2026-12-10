@@ -35,6 +35,28 @@ export function getApiKey(): string {
   return '';
 }
 
+/** Settings whose values are credentials: shown masked unless the caller explicitly asks to reveal them. */
+const SECRET_CONFIG_KEYS: ReadonlySet<string> = new Set(['apiKey']);
+
+function maskSecret(value: unknown): string {
+  const text = typeof value === 'string' ? value : '';
+  return text ? '***' + text.slice(-6) : '(not set)';
+}
+
+/** The value of one setting as it may be printed: credentials masked unless `reveal` is set. */
+export function configValueForDisplay(key: string, value: unknown, reveal = false): unknown {
+  return SECRET_CONFIG_KEYS.has(key) && !reveal ? maskSecret(value) : value;
+}
+
+/** A copy of the whole store that is safe to print: every credential masked. */
+export function safeConfigStore<T extends object>(store: T): T {
+  const shown: Record<string, unknown> = { ...store };
+  for (const key of SECRET_CONFIG_KEYS) {
+    if (key in shown) shown[key] = maskSecret(shown[key]);
+  }
+  return shown as T;
+}
+
 export function getGatewayUrl(): string {
   return process.env.ECHO_GATEWAY_URL || config.get('gatewayUrl');
 }
