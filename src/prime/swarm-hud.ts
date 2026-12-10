@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {closeSync,fsyncSync,mkdirSync,openSync,readFileSync,renameSync,statSync,unlinkSync,writeFileSync} from 'node:fs';
+import {closeSync,constants,fstatSync,fsyncSync,lstatSync,mkdirSync,openSync,readdirSync,readFileSync,renameSync,unlinkSync,writeFileSync,type Stats} from 'node:fs';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {isAbsolute,join} from 'node:path';
 import {object,unwrap,type SdkBroker} from './hub.js';
@@ -14,6 +14,7 @@ export interface HudConfig {
 }
 const memberKey=(uid:string)=>createHash('sha256').update(uid).digest('hex');
 const validId=/^run_[a-f0-9]{32}$/;
+const receiptName=/^hud-receipt-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/;
 function deny(status:number,message:string):never{throw new WorkspaceHttpError(status,message);}
 function certificationBusy():Promise<boolean>{
  return new Promise((resolve,reject)=>{
@@ -38,7 +39,28 @@ export async function openSwarmHud(config:HudConfig){
    !/^[!-~]{32,256}$/.test(config.traceToken)||!Number.isSafeInteger(config.dailyLimit)||config.dailyLimit<0||
    !Number.isSafeInteger(config.rateSeconds)||config.rateSeconds<1||config.rateSeconds>86400)throw new Error('Invalid Swarm HUD settings');
  mkdirSync(config.directory,{recursive:true,mode:0o700});
+ const directory=lstatSync(config.directory);
+ if(directory.isSymbolicLink()||!privateEntry(directory,'directory'))throw new Error('Swarm HUD directory must be a private directory owned by this service');
  return new SwarmHud(config);
+}
+/** The ledger is the only proof of run ownership: another local account must not be able to plant or rewrite it. */
+function privateEntry(info:Stats,kind:'directory'|'file'){
+ if(kind==='directory'?!info.isDirectory():!info.isFile())return false;
+ if(process.platform==='win32'||!process.getuid)return true; // no POSIX owner or mode bits
+ return info.uid===process.getuid()&&(info.mode&0o077)===0&&(kind==='directory'||info.nlink===1);
+}
+function readPrivate(file:string,limit:number){
+ const fd=openSync(file,constants.O_RDONLY|(constants.O_NOFOLLOW??0));
+ try{
+  const info=fstatSync(fd);
+  if(!privateEntry(info,'file')||info.size>limit)throw new Error('Unsafe Swarm record');
+  return readFileSync(fd,'utf8');
+ }finally{closeSync(fd);}
+}
+function syncDirectory(directory:string){
+ if(process.platform==='win32')return;
+ const fd=openSync(directory,'r');
+ try{fsyncSync(fd);}finally{closeSync(fd);}
 }
 async function readJson(response:Response,limit:number){
  if(!response.ok||!response.headers.get('content-type')?.startsWith('application/json')||!response.body){
@@ -68,18 +90,38 @@ class SwarmHud{
  private file:string;
  constructor(private config:HudConfig){this.file=join(config.directory,'hud-ledger.json');}
  close(){/* No open handles between transactions. */}
- private read():Attempt[]{
+ private read():Attempt[]{return this.load().rows;}
+ /** Ledger rows with pending receipts applied in memory; `settled` lists receipt files a successful write may remove. */
+ private load():{rows:Attempt[];settled:string[]}{
+  let rows:Attempt[]=[];
   try{
-   if(statSync(this.file).size>16_777_216)deny(503,'Swarm ledger maintenance required');
-   const rows=JSON.parse(readFileSync(this.file,'utf8'));
+   rows=JSON.parse(readPrivate(this.file,16_777_216));
    if(!Array.isArray(rows)||!rows.every(a=>a&&typeof a.request==='string'&&typeof a.member==='string'&&
      Number.isSafeInteger(a.at)&&['accepted','reserved','imported','unknown'].includes(a.outcome)&&
      (a.run===null||validId.test(a.run))))throw new Error('Invalid ledger');
-   return rows;
   }catch(e){
-   if((e as NodeJS.ErrnoException).code==='ENOENT')return [];
-   deny(503,'Swarm ledger unavailable');
+   if((e as NodeJS.ErrnoException).code!=='ENOENT')deny(503,'Swarm ledger unavailable');
   }
+  return {rows,settled:this.receipts(rows)};
+ }
+ /** A run the gate accepted while the ledger was locked: owned by its reserved request, never by anyone else. */
+ private receipts(rows:Attempt[]){
+  const settled:string[]=[];
+  let names:string[]=[];
+  try{names=readdirSync(this.config.directory).filter(n=>receiptName.test(n)).sort();}
+  catch{deny(503,'Swarm ledger unavailable');}
+  for(const name of names){
+   const path=join(this.config.directory,name);
+   try{
+    const receipt=JSON.parse(readPrivate(path,4096));
+    const row=rows.find(a=>a.request===receipt.request);
+    if(receiptName.exec(name)![1]!==receipt.request||!validId.test(receipt.run)||!row)continue;
+    if(row.outcome==='accepted'&&row.run===receipt.run){settled.push(path);continue;}
+    if(row.outcome!=='reserved'||rows.some(a=>a.run===receipt.run))continue;
+    row.run=receipt.run;row.outcome='accepted';settled.push(path);
+   }catch{/* Unsafe or unreadable receipt: left in place for operator review. */}
+  }
+  return settled;
  }
  // Production Prime runs Node 20. Keep the complete audit and ownership index together.
  // One exclusive writer across processes; an abandoned lock blocks starts pending operator review.
@@ -88,17 +130,34 @@ class SwarmHud{
   let guard:number;
   try{guard=openSync(lock,'wx',0o600);}catch{deny(503,'Swarm ledger is locked');}
   try{
-   const rows=this.read();change(rows);
+   const {rows,settled}=this.load();change(rows);
    const data=JSON.stringify(rows);
    if(Buffer.byteLength(data)>16_777_216)deny(503,'Swarm ledger maintenance required');
    const fd=openSync(next,'wx',0o600);
    try{writeFileSync(fd,data);fsyncSync(fd);}finally{closeSync(fd);}
    renameSync(next,this.file);
-   if(process.platform!=='win32'){
-    const directory=openSync(this.config.directory,'r');
-    try{fsyncSync(directory);}finally{closeSync(directory);}
-   }
+   syncDirectory(this.config.directory);
+   for(const path of settled){try{unlinkSync(path);}catch{/* Already folded in. */}}
   }finally{closeSync(guard);unlinkSync(lock);}
+ }
+ private saveReceipt(request:string,run:string){
+  const path=join(this.config.directory,'hud-receipt-'+request+'.json'),next=path+'.'+randomUUID();
+  const fd=openSync(next,'wx',0o600);
+  try{writeFileSync(fd,JSON.stringify({request,run}));fsyncSync(fd);}finally{closeSync(fd);}
+  renameSync(next,path);
+  syncDirectory(this.config.directory);
+ }
+ /** Record a run the gate accepted. A busy ledger must never turn a paid run into an unowned one. */
+ private accept(request:string,run:string){
+  try{this.finish(request,run);return;}
+  catch(e){
+   if(!(e instanceof WorkspaceHttpError)){
+    try{this.finish(request,null);}catch{/* The reservation stays charged either way. */}
+    deny(502,'Swarm submission could not be verified. Do not resubmit automatically.');
+   }
+  }
+  try{this.saveReceipt(request,run);}
+  catch{deny(503,'Swarm run '+run+' started, but its receipt could not be recorded. Do not resubmit.');}
  }
  /** Offline migration only. No HTTP route grants access, including to the site owner. */
  grant(uid:string,run:string){
@@ -140,21 +199,22 @@ class SwarmHud{
   if(await this.busy())deny(409,'Swarm busy: certification in progress');
   signal.throwIfAborted();
   const request=this.reserve(memberKey(member.uid));
+  let run='';
   try{
    const args={objective:input.objective.trim(),budget:{max_cost_usd:3,max_calls:80,max_wall_s:1800},idempotency_key:request};
    const result=object(unwrap(await sdk.invoke({capability:'echo.fusion.maximalist.start',params:args,
     reason:'Approved Prime Swarm question',idempotency_key:request},{timeoutMs:30000})));
    const raw=result.run_id;
    if(typeof raw!=='string')throw new Error('Missing run');
-   const run=raw.startsWith('run_')?raw:'run_'+raw;
+   run=raw.startsWith('run_')?raw:'run_'+raw;
    if(!validId.test(run))throw new Error('Invalid run');
-   this.finish(request,run);
-   return {run_id:run};
   }catch{
    // A timeout may still have incurred a charge. Never refund or replay an uncertain submission.
    this.finish(request,null);
    deny(502,'Swarm submission could not be verified. Do not resubmit automatically.');
   }
+  this.accept(request,run);
+  return {run_id:run};
  }
  private trace(path:string,signal:AbortSignal,events=false){
   return fetch(this.config.traceUrl+path,{redirect:'error',cache:'no-store',credentials:'omit',
@@ -208,8 +268,9 @@ class SwarmHud{
    }
    if(req.method!=='GET')deny(405,'Method not allowed');
    if(path==='/runs'){
-    const ids=new Set(this.read().filter(a=>a.member===key&&a.run).map(a=>a.run));
-    const list=ids.size?await readJson(await this.trace('/runs',signal),4_194_304):{runs:[]};
+    // Ask the trace service for the caller's newest owned runs only; it never opens unrelated run files.
+    const owned=[...new Set(this.read().filter(a=>a.member===key&&a.run).map(a=>a.run as string))].slice(-512),ids=new Set(owned);
+    const list=owned.length?await readJson(await this.trace('/runs?ids='+owned.join(','),signal),4_194_304):{runs:[]};
     if(!Array.isArray(list.runs))deny(502,'Swarm history unavailable');
     const runs=list.runs.map(object).filter(r=>ids.has(r.run_id as string)).map(({run_id,status,done,created_at,updated_at})=>({run_id,status,done,created_at,updated_at}));
     const state=await this.busy().catch(()=>null);

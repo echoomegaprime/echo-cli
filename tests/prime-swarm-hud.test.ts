@@ -1,10 +1,11 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {createServer,type RequestListener} from 'node:http';
-import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {chmodSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {startPrimeServer} from '../src/prime/server.js';
 import {PrimeHub} from '../src/prime/hub.js';
+import {openSwarmHud} from '../src/prime/swarm-hud.js';
 
 const cleanup:Array<()=>Promise<void>|void>=[];
 afterEach(async()=>{for(const f of cleanup.splice(0).reverse())await f();});
@@ -28,9 +29,10 @@ async function setup(){
   res.end(JSON.stringify(account?{authenticated:true,user:{uid:account,role:account==='m'?'member':'owner',status:'approved'},csrf:'fixture-'+account}:{authenticated:false,user:null,csrf:null}));
  });
  const traceToken='x'.repeat(38);
- const stream={hold:false};
+ const stream={hold:false},seen:string[]=[];
  const traceUrl=await listener((req,res)=>{
   if(req.headers.authorization!=='Bearer '+traceToken||req.headers.cookie){res.writeHead(403).end();return;}
+  seen.push(req.url??'');
   if(req.url?.endsWith('/events')){
    res.writeHead(200,{'Content-Type':'text/event-stream'});
    res.write('event: trace\ndata: '+JSON.stringify({run_id:id,done:!stream.hold})+'\n\n');
@@ -38,7 +40,8 @@ async function setup(){
    return;
   }
   res.setHeader('content-type','application/json');
-  res.end(JSON.stringify(req.url==='/runs'?{runs:[{run_id:id,done:true},{run_id:other,done:true}]}:{run_id:id,done:true}));
+  const asked=req.url?.startsWith('/runs?ids=')?req.url.slice(10).split(','):null;
+  res.end(JSON.stringify(asked?{runs:[id,other].filter(r=>asked.includes(r)).map(r=>({run_id:r,done:true}))}:{run_id:id,done:true}));
  });
  const invoke=vi.fn(async()=>({status_code:202,body:{run_id:id.slice(4)}}));
  const busy=vi.fn(async()=>false);
@@ -51,7 +54,7 @@ async function setup(){
    method:data?'POST':'GET',headers:{cookie:cookie+(account?'; echo_workspace_session='+account.repeat(32):''),origin:p.url,
     'x-prime-request':'1','x-echo-csrf':csrf,'content-type':'application/json'},body:data?JSON.stringify(data):undefined});
  };
- return {start,busy,invoke,stream,call:await start()};
+ return {start,busy,invoke,stream,seen,directory,call:await start()};
 }
 it('only shows the model inventory to the pinned owner, without submitting a run',async()=>{
  const {call,invoke}=await setup();
@@ -130,4 +133,44 @@ it('reserves before concurrent dispatch and does not leak ambiguous gate errors'
  expect(results.map(r=>r.status).sort()).toEqual([429,502]);
  expect(invoke).toHaveBeenCalledTimes(1);
  for(const r of results)expect(await r.text()).not.toContain('private system detail');
+});
+it('asks the trace service only for runs the caller owns',async()=>{
+ const {call,seen}=await setup();
+ expect((await call('a',api,{objective:'hello'})).status).toBe(202);
+ expect((await (await call('a')).json()).runs.map((r:{run_id:string})=>r.run_id)).toEqual([id]);
+ expect(seen.filter(u=>u.startsWith('/runs')&&!u.startsWith('/runs/'))).toEqual(['/runs?ids='+id]);
+});
+it('keeps a paid run when the ledger is locked as the gate answers, then folds the receipt in',async()=>{
+ const {call,invoke,start,directory}=await setup();
+ const lock=join(directory,'hud-ledger.json.lock'),receipts=()=>readdirSync(directory).filter(n=>n.startsWith('hud-receipt-'));
+ invoke.mockImplementationOnce(async()=>{writeFileSync(lock,'');return {status_code:202,body:{run_id:id.slice(4)}};});
+ const response=await call('a',api,{objective:'hello'});
+ expect(response.status).toBe(202);
+ expect(await response.json()).toEqual({run_id:id});
+ rmSync(lock);
+ expect(receipts()).toHaveLength(1);
+ expect((await (await call('a')).json()).runs.map((r:{run_id:string})=>r.run_id)).toEqual([id]);
+ expect((await call('a',api+'/'+id)).status).toBe(200);
+ expect((await call('m',api+'/'+id)).status).toBe(404);
+ invoke.mockImplementationOnce(async()=>({status_code:202,body:{run_id:other.slice(4)}}));
+ expect((await (await start(2,['owner','member']))('m',api,{objective:'second'})).status).toBe(202);
+ expect(receipts()).toEqual([]);
+ const ledger=JSON.parse(readFileSync(join(directory,'hud-ledger.json'),'utf8')) as {run:string|null;outcome:string}[];
+ expect(ledger.map(r=>[r.run,r.outcome])).toEqual([[id,'accepted'],[other,'accepted']]);
+});
+it.skipIf(process.platform==='win32')('refuses a HUD directory or ledger that another account could rewrite',async()=>{
+ const {call,directory}=await setup();
+ expect((await call('a',api,{objective:'hello'})).status).toBe(202);
+ const ledger=join(directory,'hud-ledger.json');
+ chmodSync(ledger,0o666);
+ expect((await call('a')).status).toBe(503);
+ chmodSync(ledger,0o600);
+ expect((await call('a')).status).toBe(200);
+ renameSync(ledger,ledger+'.real');symlinkSync(ledger+'.real',ledger);
+ expect((await call('a')).status).toBe(503);
+ const shared=mkdtempSync(join(tmpdir(),'prime-hud-shared-'));
+ cleanup.push(()=>rmSync(shared,{recursive:true,force:true}));
+ chmodSync(shared,0o777);
+ await expect(openSwarmHud({directory:shared,roles:['owner'],traceUrl:'http://127.0.0.1:9',traceToken:'x'.repeat(38),dailyLimit:1,rateSeconds:120}))
+  .rejects.toThrow(/private directory/);
 });

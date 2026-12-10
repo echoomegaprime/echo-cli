@@ -36,7 +36,11 @@ def project(data, run_id):
     if not isinstance(data, dict) or data.get("run_id") != run_id:
         raise ValueError("Unexpected run")
     objective = data.get("objective")
-    prompts = [s for s in [objective, data.get("prompt")] if isinstance(s, str) and s.strip()]
+    raw_prompts = [s for s in [objective, data.get("prompt")] if isinstance(s, str) and s.strip()]
+    # Prose is redacted before prompts are withheld, so a prompt containing a URL or token no longer
+    # matches its echo verbatim. Withhold each prompt in its raw and its redacted form.
+    prompts = list(dict.fromkeys(raw_prompts + [SENSITIVE.sub("[redacted]", p) for p in raw_prompts]))
+    prompts = sorted((p for p in prompts if p.strip() and p != "[redacted]"), key=len, reverse=True)
 
     prose = {"answer", "claim", "canonical_claim", "raw_output", "topic", "resolution",
              "reason_rejected", "majority_position", "supporting_claims", "opposing_claims",
@@ -68,6 +72,8 @@ def project(data, run_id):
         raise ValueError("Invalid status")
     out = pick(data, "status created_at updated_at fusion_passes",
                "selected_seat_ids selected_trinity_ids")
+    out.setdefault("selected_seat_ids", [])
+    out.setdefault("selected_trinity_ids", [])
     out.update(run_id=run_id, done=status in TERMINAL,
                phase=clean(data.get("phase") or data.get("last_completed_phase") or status, "phase"))
     out["assignments"] = rows("assignments", "id model provider provider_family role")
@@ -148,18 +154,19 @@ class Handler(BaseHTTPRequestHandler):
         headers = self.headers.get_all("Authorization", [])
         if len(headers) != 1 or not hmac.compare_digest(headers[0].encode(), self.server.auth):
             return self.respond(401, {"error": "Unauthorized"})
-        if self.path == "/runs":
+        if self.path == "/runs" or self.path.startswith("/runs?"):
+            # Prime sends the caller's owned run ids; never open runs nobody asked for.
+            query = re.fullmatch(r"/runs\?ids=(run_[0-9a-f]{32}(?:,run_[0-9a-f]{32}){0,511})", self.path)
+            if not query:
+                return self.respond(400, {"error": "Owned run ids required"})
             result = []
-            with os.scandir(self.server.directory) as files:
-                for entry in files:
-                    if not re.fullmatch(r"run_[0-9a-f]{32}\.json", entry.name):
-                        continue
-                    try:
-                        doc = read_run(self.server.directory, entry.name[:-5])
-                    except BAD_RECORD:
-                        continue
-                    result.append({k: doc.get(k) for k in
-                                   ("run_id", "created_at", "updated_at", "status", "done")})
+            for rid in dict.fromkeys(query[1].split(",")):
+                try:
+                    doc = read_run(self.server.directory, rid)
+                except BAD_RECORD:
+                    continue
+                result.append({k: doc.get(k) for k in
+                               ("run_id", "created_at", "updated_at", "status", "done")})
             return self.respond(200, {"runs": result})
         match = re.fullmatch(r"/runs/(run_[0-9a-f]{32})(/events)?", self.path)
         if not match:

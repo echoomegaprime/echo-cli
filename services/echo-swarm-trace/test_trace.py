@@ -53,7 +53,7 @@ class TraceTest(unittest.TestCase):
             self.assertNotIn(private, raw)
         self.assertIn('useful text', raw)
         self.assertTrue(json.loads(raw)['done'])
-        row = json.load(self.fetch('/runs'))['runs'][0]
+        row = json.load(self.fetch('/runs?ids=' + RID))['runs'][0]
         self.assertEqual(row['run_id'], RID)
         self.assertNotIn('result', row)
 
@@ -63,7 +63,7 @@ class TraceTest(unittest.TestCase):
         self.row['run_id'] = 'run_' + 'b' * 32
         self.save()
         self.assertEqual(self.fetch().status, 404)
-        self.assertEqual(json.load(self.fetch('/runs'))['runs'], [])
+        self.assertEqual(json.load(self.fetch('/runs?ids=' + RID))['runs'], [])
 
     def test_only_known_provider_circuits_and_judge_fields(self):
         self.row['execution_ledger'] = {
@@ -91,6 +91,45 @@ class TraceTest(unittest.TestCase):
         self.assertEqual(finding['claim'], '[prompt withheld]')
         self.assertEqual(finding['evidence'], ['[prompt withheld]', '[redacted]'])
 
+    def test_minimal_record_has_empty_selection_lists(self):
+        result = json.load(self.fetch())
+        self.assertEqual(result['selected_trinity_ids'], [])
+        self.assertEqual(result['selected_seat_ids'], [])
+
+    def test_prompt_with_url_is_withheld_after_redaction(self):
+        prompt = 'summarize https://secret.example/q?id=7 for the board'
+        self.row['objective'] = prompt
+        self.row['first_pass'] = [{'seat_id': 's1', 'raw_output': 'You asked: ' + prompt + '. Answer: ok'}]
+        self.save()
+        snapshot = self.fetch().read().decode()
+        events = self.fetch('/runs/' + RID + '/events').read().decode()  # completed run: one event, then close
+        self.assertEqual(events.count('event: trace\n'), 1)
+        live = events.split('data: ')[1]
+        for body in (snapshot, live):
+            output = json.loads(body)['first_pass'][0]['raw_output']
+            self.assertEqual(output, 'You asked: [prompt withheld]. Answer: ok')
+            self.assertNotIn('for the board', body)
+
+    def test_history_reads_only_the_requested_runs(self):
+        import trace_service
+        other = 'run_' + 'c' * 32
+        (self.root / (other + '.json')).write_text(json.dumps(dict(self.row, run_id=other)))
+        (self.root / (other + '.json')).chmod(0o600)
+        opened = []
+        original = trace_service.read_run
+        def spy(directory, rid):
+            opened.append(rid)
+            return original(directory, rid)
+        trace_service.read_run = spy
+        self.addCleanup(setattr, trace_service, 'read_run', original)
+        rows = json.load(self.fetch('/runs?ids=' + RID))['runs']
+        self.assertEqual([r['run_id'] for r in rows], [RID])
+        self.assertEqual(opened, [RID])
+        missing = 'run_' + 'd' * 32
+        self.assertEqual(json.load(self.fetch('/runs?ids=' + missing + ',' + RID))['runs'][0]['run_id'], RID)
+        for path in ['/runs', '/runs?ids=', '/runs?ids=../x', '/runs?ids=' + ','.join([RID] * 513), '/runs?x=' + RID]:
+            self.assertEqual(self.fetch(path).status, 400, path)
+
     def test_link_and_permissions(self):
         self.source.chmod(0o644)
         self.assertEqual(self.fetch().status, 404)
@@ -98,7 +137,7 @@ class TraceTest(unittest.TestCase):
         other = self.source.rename(self.root / 'other')
         self.source.symlink_to(other)
         self.assertEqual(self.fetch().status, 404)
-        self.assertEqual(json.load(self.fetch('/runs'))['runs'], [])
+        self.assertEqual(json.load(self.fetch('/runs?ids=' + RID))['runs'], [])
 
     def test_completed_event(self):
         response = self.fetch('/runs/' + RID + '/events')
