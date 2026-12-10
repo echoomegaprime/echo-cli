@@ -45,7 +45,9 @@ function App(){
    try{while(!done){const part=await reader.read();if(part.done)break;parse(part.value)}}finally{await reader.cancel()}
    if(!done)throw Error('Stream interrupted. Reconnect to resume.');
   }
-  connect().catch(e=>{if(!signal.aborted)warn(e.message)});
+  // A dropped or revoked stream must not leave the last private snapshot on screen: clear it, and
+  // Reconnect re-checks the session and ownership before anything is shown again.
+  connect().catch(e=>{if(!signal.aborted){show(null);list(null);warn(e.message)}});
   const restore=e=>{if(e.persisted)reset()};
   window.addEventListener('pageshow',restore);
   window.addEventListener('focus',reset);

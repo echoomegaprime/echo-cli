@@ -12,7 +12,7 @@ export function events(onTrace) {
  let buffer='';
  return part=>{
   buffer+=part;
-  if(buffer.length>8*1024*1024)throw Error('Trace too large');
+  if(buffer.length>16*1024*1024)throw Error('Trace too large'); // the same character limit Prime applies to the stream
   const blocks=buffer.split(/\r?\n\r?\n/);
   buffer=blocks.pop();
   for(const block of blocks){

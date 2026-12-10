@@ -15,7 +15,7 @@ export function Atlas({run,f,pick}){
   const circuit=run.execution_ledger.circuits?.[p.provider]?.opened_at;
   return {...p,x:r*Math.cos(angle),y:r*Math.sin(angle),size:.105,shape:p.provider?.endsWith('_session')?'cli':'seat',color:last?.status==='failed'?'#ff506e':palette[families.indexOf(p.provider_family)%9],dim:!!(circuit&&circuit<=f.at)||/circuit/i.test(last?.error_type||'')};
  });
- [...run.selected_trinity_ids,'planner'].forEach((id,i)=>{
+ [...(run.selected_trinity_ids??[]),'planner'].forEach((id,i)=>{
   const a=i*Math.PI*2/3+Math.PI/2;
   points.push({id,x:i===3?-3.42:.55*Math.cos(a),y:i===3?3.28:.55*Math.sin(a),shape:'judge',size:.18,color:i===3?'#a8ccff':'#ffdb8b',model:f.calls.find(c=>c.seat_id===id)?.model});
  });
@@ -78,7 +78,7 @@ export function Claims({run}){
 }
 export function Verdict({run,judges}){
  const reduce=useReducedMotion(),r=run.result||{};
- return <div className="scroll">{judges&&<div className="judges">{run.selected_trinity_ids.map((id,i)=>{
+ return <div className="scroll">{judges&&<div className="judges">{(run.selected_trinity_ids??[]).map((id,i)=>{
  const j=run.candidate?.trinity_views?.find(x=>x.seat_id===id);
  return <motion.article key={id} initial={reduce?false:{opacity:0,y:-12}} animate={{opacity:1,y:0}} transition={{delay:i*.1}}><b>{id} · {pct(j?.confidence)}</b><p>{run.execution_ledger.calls.find(c=>c.seat_id===id)?.model}</p>{j?<>{j.answer}{['supported_claims','weak_claims','unresolved'].map(k=><p key={k}><b>{k.replace('_',' ')}</b><br/>{names(j[k])}</p>)}</>:'No verdict recorded'}</motion.article>})}</div>}
  <h2>{judges?'Fused verdict · '+run.fusion_passes+' passes':'Final answer'}</h2><div className="confidence" style={{'--p':pct(r.confidence)}}><span>{pct(r.confidence)}</span></div><p>{r.answer||'No final answer recorded'}</p>
