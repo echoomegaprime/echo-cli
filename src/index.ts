@@ -7,7 +7,7 @@
 import { Command } from 'commander';
 import chalk from 'chalk';
 import ora from 'ora';
-import { config, configValueForDisplay, getApiKey, safeConfigStore } from './config.js';
+import { config, configEntryForDisplay, configValueForDisplay, getApiKey, safeConfigStore } from './config.js';
 import { EchoClient, EchoApiError } from './client.js';
 import { formatOutput, printSuccess, printError, printHeader, printWarning } from './formatters.js';
 
@@ -69,11 +69,10 @@ configCmd
 
 configCmd
   .command('get [key]')
-  .description('Get config value(s); the API key is masked unless --reveal is given')
-  .option('--reveal', 'print a credential such as apiKey in full')
-  .action((key: string | undefined, opts: { reveal?: boolean }) => {
+  .description('Get config value(s); the API key is always shown masked')
+  .action((key?: string) => {
     if (key) {
-      console.log(configValueForDisplay(key, config.get(key as keyof typeof config.store), opts.reveal === true));
+      console.log(configEntryForDisplay(config.store, key));
     } else {
       console.log(formatOutput(safeConfigStore(config.store), 'text'));
     }

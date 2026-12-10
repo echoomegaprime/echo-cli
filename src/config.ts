@@ -35,7 +35,7 @@ export function getApiKey(): string {
   return '';
 }
 
-/** Settings whose values are credentials: shown masked unless the caller explicitly asks to reveal them. */
+/** Settings whose values are credentials: never printed in full by `config get` or `config set`. */
 const SECRET_CONFIG_KEYS: ReadonlySet<string> = new Set(['apiKey']);
 
 function maskSecret(value: unknown): string {
@@ -43,9 +43,9 @@ function maskSecret(value: unknown): string {
   return text ? '***' + text.slice(-6) : '(not set)';
 }
 
-/** The value of one setting as it may be printed: credentials masked unless `reveal` is set. */
-export function configValueForDisplay(key: string, value: unknown, reveal = false): unknown {
-  return SECRET_CONFIG_KEYS.has(key) && !reveal ? maskSecret(value) : value;
+/** The value of one setting as it may be printed: credentials are always masked. */
+export function configValueForDisplay(key: string, value: unknown): unknown {
+  return SECRET_CONFIG_KEYS.has(key) ? maskSecret(value) : value;
 }
 
 /** A copy of the whole store that is safe to print: every credential masked. */
@@ -55,6 +55,14 @@ export function safeConfigStore<T extends object>(store: T): T {
     if (key in shown) shown[key] = maskSecret(shown[key]);
   }
   return shown as T;
+}
+
+/**
+ * One setting as `config get <key>` prints it. It is read from the masked copy of the store,
+ * so no lookup key, including an unexpected one, can return a credential in full.
+ */
+export function configEntryForDisplay<T extends object>(store: T, key: string): unknown {
+  return (safeConfigStore(store) as Record<string, unknown>)[key];
 }
 
 export function getGatewayUrl(): string {
