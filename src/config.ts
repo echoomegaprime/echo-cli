@@ -50,7 +50,7 @@ export function configValueForDisplay(key: string, value: unknown, reveal = fals
 
 /** A copy of the whole store that is safe to print: every credential masked. */
 export function safeConfigStore<T extends object>(store: T): T {
-  const shown: Record<string, unknown> = { ...store };
+  const shown = { ...store } as Record<string, unknown>;
   for (const key of SECRET_CONFIG_KEYS) {
     if (key in shown) shown[key] = maskSecret(shown[key]);
   }
