@@ -70,7 +70,9 @@ const decode = (text: string) => text.replace(/&(#x?[0-9a-f]+|[a-z]+\d*);/gi, (m
 /** Readable text: scripts, styles, templates and comments removed; block tags become line breaks. */
 export function pageText(html: string): { title: string | null; text: string } {
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  let body = html.replace(/<!--[\s\S]*?-->/g, '');
+  // Repeat until stable: removing one comment can join the text around it into a new `<!-- ... -->`.
+  let body = html;
+  for (let previous = ''; previous !== body;) { previous = body; body = body.replace(/<!--[\s\S]*?-->/g, ''); }
   body = body.replace(/<(script|style|noscript|template|svg|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
   body = body.replace(/<(?:br|hr)\b[^>]*\/?>/gi, '\n').replace(/<\/?(?:p|div|li|ul|ol|h[1-6]|tr|td|th|table|section|article|header|footer|nav|blockquote|pre|dd|dt|dl|figure|figcaption|main|aside)\b[^>]*>/gi, '\n');
   body = body.replace(/<[^>]{0,2000}>/g, ' ');

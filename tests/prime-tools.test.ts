@@ -439,6 +439,10 @@ describe('web_fetch', () => {
   it('decodes ampersands and preserves paragraph breaks in pageText', () => {
     expect(pageText('<p>A &amp; B</p><p>C</p>')).toEqual({ title: null, text: 'A & B\n\nC' });
   });
+  it('removes a comment that reassembles after an inner comment is stripped', () => {
+    expect(pageText('<!<!---->-- x > hidden --> shown')).toEqual({ title: null, text: 'shown' });
+    expect(pageText('<p>a</p><!-<!-- inner -->- nested > gone -->b')).toEqual({ title: null, text: 'a\nb' });
+  });
 });
 
 describe('wolfram', () => {
