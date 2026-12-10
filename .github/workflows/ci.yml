@@ -46,6 +46,47 @@ jobs:
       - name: Build
         run: npm run build
 
+  # The Swarm HUD page (/swarm) is served from generated ui/echo-prime/swarm-assets/, and its trace service is
+  # Python. Neither is covered by the job above, so this job builds the assets from the committed hud/ lock and
+  # runs both test suites. Deploying the built assets stays with the approved release script (docs/prime/SWARM_HUD.md).
+  hud:
+    name: Swarm HUD
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out exact source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.ECHO_SOURCE_SHA }}
+          persist-credentials: false
+      - name: Verify source identity
+        run: |
+          echo_actual_sha=$(git rev-parse HEAD)
+          test "$echo_actual_sha" = "$ECHO_SOURCE_SHA"
+          printf 'Verified source: %s\n' "$echo_actual_sha"
+      - name: Configure Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: hud/package-lock.json
+      - name: Build the HUD assets
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm run build:hud
+      - name: Check the page and the files it loads
+        run: |
+          for f in index.html app.js app.css; do test -s "ui/echo-prime/swarm-assets/$f"; done
+          ls -l ui/echo-prime/swarm-assets
+      - name: Replay contract tests
+        run: npm --prefix hud test
+      - name: Configure Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Trace service tests
+        run: python -B -m unittest discover -s services/echo-swarm-trace -v
+
   codeql:
     name: CodeQL
     runs-on: ubuntu-latest
