@@ -122,7 +122,8 @@ export function spawnBuild(command: BuildCommand, cwd: string, env: NodeJS.Proce
  if(process.platform==='win32' && !/\.exe$/i.test(cmd)) {
   const found=(env.Path??env.PATH??'').split(delimiter).flatMap(dir=>['.exe','.cmd','.bat'].map(ext=>join(dir,cmd+ext))).find(p=>existsSync(p)&&lstatSync(p).isFile());
   if(found && /\.(cmd|bat)$/i.test(found)) {
-   const literal=(v:string)=>"'"+v.replace(/'/g,"''")+"'";
+   // PowerShell also ends a single-quoted string at U+2018-U+201B; double every quote form, as CodeGeneration.EscapeSingleQuotedStringContent does.
+   const literal=(v:string)=>"'"+v.replace(/['‘’‚‛]/g,'$&$&')+"'";
    const script='& '+literal(found)+' '+args.map(literal).join(' ')+'\nexit $LASTEXITCODE';
    cmd=join(process.env.SystemRoot??'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
    args=['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')];

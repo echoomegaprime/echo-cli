@@ -136,5 +136,14 @@ describe('Prime owner-only Build routes',()=>{
   expect((await fetch(p.url+session.url)).status).toBe(200);expect(seen.at(-1)).toBe('echo_workspace_session='+'x'.repeat(32));
   role='member';expect((await fetch(p.url+session.url)).status).toBe(403);expect((await p.get('/api/prime/build/health')).status).toBe(403);
  },30000);
+ it.runIf(process.platform==='win32')('passes PowerShell quote look-alikes to a .cmd shim as literal argument text',async()=>{
+  const dir=directory();writeFileSync(join(dir,'echofixture.cmd'),'@echo off\r\necho ARGS %*\r\n');
+  const env:NodeJS.ProcessEnv={...process.env,Path:dir+';'+(process.env.Path??process.env.PATH??'')};
+  const payload='x’; Write-Output INJECTED; ‘y';
+  const child=spawnBuild({cmd:'echofixture',args:[payload,'plain']},dir,env);child.stdin?.end();
+  let out='';child.stdout?.on('data',(c:Buffer)=>{out+=c.toString('utf8');});child.stderr?.on('data',(c:Buffer)=>{out+=c.toString('utf8');});
+  const code=await new Promise<number|null>(r=>child.once('close',r));
+  expect(out).toMatch(/^ARGS /m);expect(out).toContain('plain');expect(out).not.toMatch(/^INJECTED\s*$/m);expect(code).toBe(0);
+ },30000);
  it('rejects malformed ids, invalid log cursors, lifecycle fields and non-JSON posts',async()=>{const {build,b}=await running(),p=await prime(build);expect((await p.get('/api/prime/build/..%2Fescape')).status).toBe(400);expect((await p.get('/api/prime/build/'+b.build_id+'/log?since=no')).status).toBe(400);expect((await p.post('/api/prime/build/'+b.build_id+'/stop',{force:true})).status).toBe(400);expect((await fetch(p.url+'/api/prime/build/create',{method:'POST',headers:{...p.headers,origin:p.url},body:'{}'})).status).toBe(405);},30000);
 });
