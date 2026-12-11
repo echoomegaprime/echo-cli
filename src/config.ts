@@ -1,6 +1,6 @@
 /**
  * Echo CLI Configuration — API keys, endpoints, defaults.
- * Stored at ~/.echo-prime/config.json via `conf` package.
+ * Stored via the `conf` package in config.json under the platform config directory for "echo-prime-nodejs".
  */
 import Conf from 'conf';
 
