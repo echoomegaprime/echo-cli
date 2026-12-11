@@ -291,6 +291,8 @@ async function handleRead(args: Json): Promise<Json> {
   const active = await callGate('echo.caps.search', { command: 'search', options: { q: capability, limit: 200 } }, {});
   const search = active.ok ? mapSearch(active.body) : undefined;
   const registered = Array.isArray(search?.results) && search.results.some(row => asObject(row).id === capability && asObject(row).registered === true);
+  // A cut-off page cannot show the capability is inactive: say so rather than report it unregistered.
+  if (!registered && asObject(search?.sdk_catalog).truncated === true) return { ok: false, error: 'Catalog search truncated before the exact capability; registration cannot be verified', sdk_gate: gate.receipt };
   return {
     ...mapRead(gate.body, registered), sdk_gate: gate.receipt,
     registration_check: { verified: registered, ...(active.receipt ? { sdk_gate: active.receipt } : {}), ...(!registered ? { reason: !active.ok ? active.error : 'No exact active catalog entry was verified' } : {}) },

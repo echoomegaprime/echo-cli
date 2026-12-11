@@ -48,7 +48,7 @@ function gateHandler(req: IncomingMessage, res: ServerResponse): void {
         { id: 'echo.beta.two', namespace: 'beta', description: 'second', tier: 2, method: 'POST', scope: 'tier:2' },
       ];
       const body: Json = { ok: true, query: q, count: caps.length, caps };
-      if (q === 'TRUNCATE') body.truncated = true;
+      if (q === 'TRUNCATE' || q === 'echo.cut.one') body.truncated = true;
       send(200, okEnvelope(body));
       return;
     }
@@ -184,6 +184,10 @@ describe('prime sdk bridge', () => {
     expect(obj(await broker.read('echo.inactive.one')).registration_state).toBe('unknown');
     expect(obj(await broker.read('echo.searchfail.one')).registration_state).toBe('unknown');
     await expect(broker.read('echo.mismatch.one')).rejects.toThrow(/identity|different|mismatch/i);
+  }, 20000);
+
+  it('reports a truncated catalog as unverifiable instead of calling the capability unregistered', async () => {
+    await expect(broker.read('echo.cut.one')).rejects.toThrow(/truncated/i);
   }, 20000);
 
   it('read rejects a non-echo capability id', async () => {
