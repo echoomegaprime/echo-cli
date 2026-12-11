@@ -1,6 +1,7 @@
 import React,{useState,useEffect,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {frame,events,runPath} from './replay.mjs';
+import {submitter} from './submit.mjs';
 import {Atlas,Seat,Timeline,Claims,Verdict} from './views.jsx';
 import './hud.css';
 const api='/api/prime/hud/',tabs=['Constellation','Timeline','Claims & dissent','Trinity','Answer'];
@@ -8,8 +9,12 @@ const id=location.pathname.match(/^\/swarm\/run\/(run_[a-f0-9]{32})$/)?.[1];
 const time=new URLSearchParams(location.search).get('t');
 const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
 function App(){
- const [index,list]=useState(null),[run,show]=useState(null),[cert,badge]=useState(null),[error,warn]=useState(''),[sending,send]=useState(false),[question,ask]=useState(''),[retry,reload]=useState(0);
- const headers=useRef({'X-Prime-Request':'1'}),generation=useRef(0);
+ const [index,list]=useState(null),[run,show]=useState(null),[cert,badge]=useState(null),[error,warn]=useState(''),[sending,send]=useState(false),[question,ask]=useState(''),[retry,reload]=useState(0),[notice,note]=useState('');
+ const headers=useRef({'X-Prime-Request':'1'}),generation=useRef(0),flight=useRef(null);
+ if(!flight.current)flight.current=submitter({
+  post:async objective=>(await request(api+'runs',{method:'POST',body:JSON.stringify({objective})})).json(),
+  generation:()=>generation.current,hidden:()=>document.hidden,open:run_id=>location.assign('/swarm/run/'+run_id),
+  sending:send,notice:note,warn,refresh:()=>reload(x=>x+1)});
  async function request(path,init={}){
   const r=await fetch(path,{...init,credentials:'same-origin',cache:'no-store',headers:headers.current});
   if(!r.ok){
@@ -22,7 +27,7 @@ function App(){
   const control=new AbortController(),signal=control.signal;
   function reset(){
    control.abort();generation.current++;
-   show(null);list(null);badge(null);ask('');warn('');send(false);
+   show(null);list(null);badge(null);ask('');warn('');send(flight.current.busy());
    headers.current={'X-Prime-Request':'1'};
    if(!document.hidden)reload(x=>x+1);
   }
@@ -54,19 +59,16 @@ function App(){
   document.addEventListener('visibilitychange',reset);
   return ()=>{control.abort();window.removeEventListener('pageshow',restore);window.removeEventListener('focus',reset);document.removeEventListener('visibilitychange',reset)};
  },[retry]);
- async function start(e){
+ function start(e){
   e.preventDefault();if(!question.trim()||sending||!index?.canStart||index.busy)return;
-  const turn=generation.current;send(true);
-  try{const r=await (await request(api+'runs',{method:'POST',body:JSON.stringify({objective:question.trim()})})).json();
-   if(!/^run_[a-f0-9]{32}$/.test(r.run_id))throw Error('Check run history for confirmation.');
-   if(turn===generation.current)location.assign('/swarm/run/'+r.run_id);
-  }catch(e){if(turn===generation.current){warn(e.message);send(false)}}
+  note('');flight.current.start(question.trim());
  }
  return <main><header><a href="/">◈　ECHO PRIME</a><span> /　 SWARM</span><span className="badge" title={cert?.releaseSha}>◇ {cert?.verificationUrl?<a href={cert.verificationUrl} rel="noopener noreferrer" target="_blank">{cert.status}</a>:cert?.status||'Certificate unverified'}</span></header>
  <div className="top"><div><small>MAXIMALIST　 /　 FUSION</small><h1>Swarm <i>observatory</i></h1></div>
  <select aria-label="Run history" value={id||''} onChange={e=>location.assign(runPath(e.target.value,index?.runs))}><option value="">New question</option>
  {index?.runs?.map(r=><option key={r.run_id} value={r.run_id}>{r.run_id.slice(4,12)} · {r.done?'Replay':'Open'}</option>)}</select></div>
  {error&&<p role="alert">{error} <button onClick={()=>reload(n=>n+1)}>Reconnect</button></p>}
+ {notice&&<p role="status">{notice}</p>}
  {index&&<form onSubmit={start}><input placeholder="Ask the Swarm a question…" aria-label="Question" value={question} maxLength={4000} onChange={e=>ask(e.target.value)} disabled={!index.canStart||index.busy||sending}/><button disabled={!index.canStart||index.busy||sending||!question.trim()}>{sending?'Submitting…':'Ask the Swarm ↗'}</button></form>}
  {index&&<p className="note">{index.busy?'Swarm busy: certification in progress':index.reason||(!index.canStart?'Starting a run requires Commander approval.':'One run · up to $3 · usually 4–7 minutes')}</p>}
  {run?<Dashboard run={run}/>:!error&&<section className="empty"><h2>{!index||id?'Loading session…':index.runs.length?'Choose a run to replay':'No runs yet'}</h2>Only your permitted runs appear here.</section>}</main>

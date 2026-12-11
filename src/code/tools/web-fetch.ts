@@ -8,7 +8,7 @@ import { clip, isGlobalIp, stamp } from './util.js';
 
 export const FETCH_MAX_BYTES = 256 * 1024;
 export const FETCH_MAX_REDIRECTS = 3;
-const HOP_TIMEOUT_MS = 15000, TEXT_MAX = 20000;
+const HOP_TIMEOUT_MS = 15000, TEXT_MAX = 20000, STRIP_PASSES = 16;
 const BLOCKED_HOST = /^(?:localhost|.*\.(?:localhost|local|internal|lan|home|arpa|test|example|invalid))$/i;
 const TEXT_TYPES = /^(?:text\/|application\/(?:json|xml|xhtml\+xml|rss\+xml|atom\+xml|ld\+json))/i;
 
@@ -69,11 +69,19 @@ const decode = (text: string) => text.replace(/&(#x?[0-9a-f]+|[a-z]+\d*);/gi, (m
 });
 /** Readable text: scripts, styles, templates and comments removed; block tags become line breaks. */
 export function pageText(html: string): { title: string | null; text: string } {
-  const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  // Repeat until stable: removing one comment can join the text around it into a new `<!-- ... -->`.
-  let body = html;
-  for (let previous = ''; previous !== body;) { previous = body; body = body.replace(/<!--[\s\S]*?-->/g, ''); }
-  body = body.replace(/<(script|style|noscript|template|svg|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+  // Repeat until stable: removing one block can join the text around it into a new comment or tag.
+  // The pass limit bounds work on crafted nesting; a page that still changes after it yields nothing.
+  let body = html, previous = '';
+  for (let pass = 0; previous !== body; pass++) {
+    if (pass === STRIP_PASSES) return { title: null, text: '' };
+    previous = body;
+    // A script, style or template that never closes swallows the rest of the page, as it does in a browser.
+    body = body.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+  }
+  body = body.replace(/<(noscript|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+  // Read the title only after comments and scripts are gone, and before <head> is dropped.
+  const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
+  body = body.replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, ' ');
   body = body.replace(/<(?:br|hr)\b[^>]*\/?>/gi, '\n').replace(/<\/?(?:p|div|li|ul|ol|h[1-6]|tr|td|th|table|section|article|header|footer|nav|blockquote|pre|dd|dt|dl|figure|figcaption|main|aside)\b[^>]*>/gi, '\n');
   body = body.replace(/<[^>]{0,2000}>/g, ' ');
   const text = decode(body).replace(/[ \t\r\f\v]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
