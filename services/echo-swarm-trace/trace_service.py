@@ -38,9 +38,11 @@ def project(data, run_id):
     objective = data.get("objective")
     raw_prompts = [s for s in [objective, data.get("prompt")] if isinstance(s, str) and s.strip()]
     # Prose is redacted before prompts are withheld, so a prompt containing a URL or token no longer
-    # matches its echo verbatim. Withhold each prompt in its raw and its redacted form.
+    # matches its echo verbatim. Withhold each prompt in its raw and its redacted form, ignoring case
+    # and spacing, since workers often re-capitalize or re-wrap the question they echo.
     prompts = list(dict.fromkeys(raw_prompts + [SENSITIVE.sub("[redacted]", p) for p in raw_prompts]))
     prompts = sorted((p for p in prompts if p.strip() and p != "[redacted]"), key=len, reverse=True)
+    echoes = [re.compile(r"\s+".join(map(re.escape, p.split())), re.IGNORECASE) for p in prompts]
 
     prose = {"answer", "claim", "canonical_claim", "raw_output", "topic", "resolution",
              "reason_rejected", "majority_position", "supporting_claims", "opposing_claims",
@@ -50,8 +52,8 @@ def project(data, run_id):
         if isinstance(value, str):
             value = SENSITIVE.sub("[redacted]", value)
             if key in prose and value != "[redacted]":
-                for prompt in prompts:
-                    value = value.replace(prompt, "[prompt withheld]")
+                for echo in echoes:
+                    value = echo.sub("[prompt withheld]", value)
             return value[:65536]
         if isinstance(value, (bool, int)) or isinstance(value, float) and math.isfinite(value):
             return value

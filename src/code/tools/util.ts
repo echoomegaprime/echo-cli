@@ -100,7 +100,7 @@ export function sources(value: unknown, out: string[] = [], depth = 0): string[]
   }
   return out;
 }
-/** RFC 1918/6890 and other non-global ranges; v4-mapped and NAT64 v6 addresses are judged by the embedded v4. */
+/** RFC 1918/6890 and other non-global ranges; v4-mapped, NAT64 and 6to4 addresses are judged by the embedded v4. */
 export function isGlobalIp(ip: string): boolean {
   const v4 = (text: string): number[] | null => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text); if (!m) return null; const o = m.slice(1).map(Number); return o.every(n => n <= 255) ? o : null; };
   const octets = v4(ip);
@@ -117,11 +117,18 @@ export function isGlobalIp(ip: string): boolean {
   }
   const text = ip.toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
   if (!text.includes(':')) return false;
-  const mapped = /^(?:::ffff:|64:ff9b::)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(text);
+  const mapped = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(text);
   if (mapped) return isGlobalIp(mapped[1]);
-  const groups = expandV6(text);
+  // A dotted IPv4 tail is two hex groups; rewrite it so every spelling of an address is judged alike.
+  const dotted = /:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(text), tail = dotted ? v4(dotted[1]) : null;
+  if (dotted && !tail) return false;
+  const groups = expandV6(tail ? `${text.slice(0, dotted!.index)}:${(tail[0] * 256 + tail[1]).toString(16)}:${(tail[2] * 256 + tail[3]).toString(16)}` : text);
   if (!groups) return false;                                // unparseable is never treated as public
-  const first = parseInt(groups[0], 16), second = parseInt(groups[1], 16);
+  const values = groups.map(g => parseInt(g, 16)), [first, second] = values;
+  const embedded = (at: number) => isGlobalIp([values[at] >> 8, values[at] & 255, values[at + 1] >> 8, values[at + 1] & 255].join('.'));
+  // 64:ff9b::/96 is the well-known NAT64 prefix; the rest of 64:ff9b::/32 (incl. local-use 64:ff9b:1::/48) is refused.
+  if (first === 0x64 && second === 0xff9b) return values.slice(2, 6).every(v => v === 0) && embedded(6);
+  if (first === 0x2002) return embedded(1);                 // 6to4
   if (first === 0) return false;                            // ::/8 incl. unspecified and loopback
   if ((first & 0xfe00) === 0xfc00) return false;            // fc00::/7 unique local
   if ((first & 0xffc0) === 0xfe80) return false;            // fe80::/10 link local

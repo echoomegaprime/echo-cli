@@ -110,6 +110,18 @@ class TraceTest(unittest.TestCase):
             self.assertEqual(output, 'You asked: [prompt withheld]. Answer: ok')
             self.assertNotIn('for the board', body)
 
+    def test_prompt_echo_is_withheld_across_case_and_spacing(self):
+        prompt = 'summarize https://secret.example/q?id=7 for the board'
+        self.row['objective'] = prompt
+        echoes = ['Summarize https://secret.example/q?id=7 for the board',
+                  'summarize https://secret.example/q?id=7 for\nthe  board',
+                  'SUMMARIZE HTTPS://SECRET.EXAMPLE/q?id=7 FOR THE BOARD']
+        for echo in echoes:
+            self.row['first_pass'] = [{'seat_id': 's1', 'raw_output': 'You asked: ' + echo + '. ok'}]
+            self.save()
+            body = self.fetch().read().decode()
+            self.assertEqual(json.loads(body)['first_pass'][0]['raw_output'], 'You asked: [prompt withheld]. ok')
+
     def test_history_reads_only_the_requested_runs(self):
         import trace_service
         other = 'run_' + 'c' * 32
