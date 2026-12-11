@@ -1,7 +1,7 @@
 import {describe,expect,it,vi} from 'vitest';
 import {OwnerBotTools} from '../src/prime/bot-tools.js';
 import {DEFAULT_TOOLS,ToolKit,type ToolModule} from '../src/code/tools/index.js';
-import {AutoagentError,type ChatTool,type DelegatedTask,type ToolContext} from '../src/code/tools/autoagents.js';
+import {AutoAgents,AutoagentError,autoagentTools,type ChatTool,type DelegatedTask,type ToolContext} from '../src/code/tools/autoagents.js';
 
 const ctx:ToolContext={owner:true,prompt:'Manage my worker',sessionId:'parent-session',requestId:'parent-request'};
 const action=(tool:string,args:Record<string,unknown>={})=>({action:'tool' as const,tool,args});
@@ -9,6 +9,21 @@ const definition=(name:string,run:ChatTool['run'],readOnly=false):ChatTool=>({na
 const admittedTask=():DelegatedTask=>({kind:'delegated_task',tool:'delegate_task',taskKey:'catalog-task',task:'Inspect one catalog entry',agent:'catalog-reader',botId:'a'.repeat(32),runId:'b'.repeat(32),messageId:'c'.repeat(32),eventId:'delegate-original',status:'queued',botStatus:'paused',done:false,duplicate:false,untrusted:true,summary:'Task was admitted.'});
 
 describe('OwnerBotTools public execution contract',()=>{
+ it('runs browser actions and note edits again after the page or note changed',async()=>{
+  const workspace=vi.fn(async(operation:string)=>({operation,n:workspace.mock.calls.length}));
+  const registry=autoagentTools({workspace} as unknown as AutoAgents),tools=new OwnerBotTools({tools:()=>registry},ctx),bot_id='a'.repeat(32);
+  for(const [name,args] of [['bot_browser_action',{bot_id,action:'snapshot'}],['bot_browser_close',{bot_id}],['bot_memory_edit',{bot_id,text:'a',expected_revision:1}]] as const){
+   const before=workspace.mock.calls.length;
+   await tools.execute(action(name,args));await tools.execute(action(name,args));
+   expect(workspace.mock.calls.length-before,name).toBe(2);
+  }
+ });
+ it('refuses a model note edit that would store redaction placeholders over the real text',async()=>{
+  const call=vi.fn(async()=>({}));
+  const auto=new AutoAgents({bots:{workspace:call}} as unknown as ConstructorParameters<typeof AutoAgents>[0]);
+  await expect(auto.workspace('memory.edit',{bot_id:'a'.repeat(32),text:'password: [REDACTED]',expected_revision:1},ctx)).rejects.toThrow('redaction placeholder');
+  expect(call).not.toHaveBeenCalled();
+ });
  it('deduplicates identical mutations while preserving case-sensitive arguments',async()=>{
   const run=vi.fn(async(input:unknown)=>({updated:input})),tools=new OwnerBotTools({tools:()=>[definition('update_bot',run)]},ctx);
   await tools.execute(action('update_bot',{bot_id:'a'.repeat(32),instruction:'Keep Case'}));

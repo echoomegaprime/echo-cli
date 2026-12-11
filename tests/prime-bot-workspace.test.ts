@@ -54,6 +54,12 @@ describe('bot resource contract and owner boundary',()=>{
   reply={...continuityReceipt(),capture_id:OTHER};
   await expect(client.workspace('continuity.reconcile',{bot_id:BOT,capture_id:CAPTURE})).rejects.toMatchObject({code:'invalid_receipt',outcomeUnknown:true});
  });
+ it('returns the owner\'s memory notes as stored, so saving cannot write a redacted copy over them',async()=>{
+  const text='Staging password: hunter2\nCall Bob.';
+  const {client}=await backend(()=>({bot_id:BOT,text,revision:3,scope:'bot:'+BOT,note:'api_key=abc123'}));
+  expect(await client.workspace('memory.read',{bot_id:BOT})).toMatchObject({text,note:'api_key=[REDACTED]'});
+  expect(await client.workspace('memory.edit',{bot_id:BOT,text,expected_revision:3})).toMatchObject({text});
+ });
  it('keeps status local evidence and enforces owner admission and POST for capture',async()=>{
   let reply:Record<string,unknown>={bot_id:BOT,configured:true,lease_permits_capture:true,remote_authorization_verified:false,shared_remote_ledger:true,untrusted:true,captures:[continuityReceipt()]};
   const {client,seen}=await backend(()=>reply);

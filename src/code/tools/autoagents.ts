@@ -122,6 +122,8 @@ export class AutoAgents {
  async workspace(operation:string,input:unknown,ctx:ToolContext){
   this.owner(ctx);
   if(!this.options.bots)throw new AutoagentError(503,'Bot resources require the configured ADK service','unavailable');
+  // Model replies are redacted, so an edit built from one must not replace the secrets it never saw.
+  if(operation==='memory.edit'&&String((input as {text?:unknown}|null)?.text).includes('[REDACTED'))throw new AutoagentError(400,'The note contains a redaction placeholder; the owner must edit it in the Bots panel','invalid');
   const data=await this.options.bots.workspace(operation,input,ctx.signal);
   return {kind:'bot_workspace',operation,untrusted:true,data:bounded(data)};
  }
@@ -571,7 +573,7 @@ export function autoagentTools(service:AutoAgents):ChatTool[]{
    ['subscription.create','create_bot_app_watch',false,'Create a disabled watch for a previously authorized read operation. params_json is the operation input; optional predicate_json is a bounded path/operator/value condition.'],
    ['subscription.enable','enable_bot_app_watch',false,'Enable an already configured watch to poll its connected app and deliver qualifying changes to this bot’s inbox.'],
    ['subscription.disable','disable_bot_app_watch',false,'Disable a watch and stop future event admission without changing the bot’s existing task or permissions.'],
-  ] as const).map(([operation,name,readOnly,description])=>({name,ownerOnly:true as const,readOnly,...(['subscription.enable','subscription.disable','continuity.reconcile'].includes(operation)?{deduplicate:false as const}:{}),description,inputSchema:{...BOT_WORKSPACE_CONTRACT[operation].schema},run:(args:unknown,ctx:ToolContext)=>service.workspace(operation,args,ctx)})),
+  ] as const).map(([operation,name,readOnly,description])=>({name,ownerOnly:true as const,readOnly,...(['browser.act','browser.close','memory.edit','subscription.enable','subscription.disable','continuity.reconcile'].includes(operation)?{deduplicate:false as const}:{}),description,inputSchema:{...BOT_WORKSPACE_CONTRACT[operation].schema},run:(args:unknown,ctx:ToolContext)=>service.workspace(operation,args,ctx)})),
   {name:'find_capabilities',ownerOnly:true,readOnly:true,description:'Search the live Echo capability catalog for exact echo.* ids, their tiers and descriptions. Call before requesting nonempty worker capabilities.',
    inputSchema:{type:'object',additionalProperties:false,required:['query'],properties:{query:{type:'string',maxLength:150}}},run:(args,ctx)=>service.findCapabilities(args,ctx)},
   {name:'make_agent',ownerOnly:true,description:'Create a task agent from exact discovered capabilities, or capabilities:[] for explicitly reasoning-only work. Use distinct task_key values for independent subtasks; no owner grants are accepted.',

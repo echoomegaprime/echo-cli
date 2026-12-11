@@ -234,6 +234,11 @@ export class BotsClient {
    if(bytes.length>524288||bytes.length!==result.bytes||bytes.toString('base64')!==result.base64||!bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))||createHash('sha256').update(bytes).digest('hex')!==result.sha256)throw new BotsError(502,'Bot screenshot digest or size did not match');
    clean.base64=result.base64;
   }
+  // The owner edits notes from this reply and saves them whole, so a redacted or truncated copy would replace the stored text.
+  if(operation==='memory.read'||operation==='memory.edit'){
+   if(Buffer.byteLength(result.text as string,'utf8')>65536)throw new BotsError(502,'Bot memory notes exceed the transport limit'+(method!=='GET'?'; outcome unknown':''),'invalid_receipt',method!=='GET');
+   clean.text=result.text;
+  }
   if(operation==='team.export'||operation==='team.template'){
    if(typeof result.bundle_json!=='string'||Buffer.byteLength(result.bundle_json,'utf8')>262144||redact(result.bundle_json)!==result.bundle_json||createHash('sha256').update(result.bundle_json).digest('hex')!==result.sha256)throw new BotsError(502,'Portable team exceeds its transport limit or fails integrity validation');
    clean.bundle_json=result.bundle_json;
