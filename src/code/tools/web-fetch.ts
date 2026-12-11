@@ -76,8 +76,8 @@ export function pageText(html: string): { title: string | null; text: string } {
     if (pass === STRIP_PASSES) return { title: null, text: '' };
     previous = body;
     // A script, style or template that never closes swallows the rest of the page, as it does in a browser.
-    body = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
     body = body.replace(/<!--[\s\S]*?-->/g, '');
+    body = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
   }
   // An unterminated comment hides the rest of the page.
   const open = body.indexOf('<!--');

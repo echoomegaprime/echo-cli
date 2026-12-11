@@ -449,6 +449,10 @@ describe('web_fetch', () => {
     const deep = '<scr'.repeat(200) + '<script></script>' + 'ipt></script>'.repeat(200) + 'SECRET';
     expect(pageText(deep).text).not.toContain('SECRET');
   });
+  it('ignores a script tag mentioned inside a comment and hides an unterminated comment', () => {
+    expect(pageText('<!-- <script> --><p>Hi</p>').text).toBe('Hi');
+    expect(pageText('<p>Hi</p><!-- SECRET').text).toBe('Hi');
+  });
   it('judges NAT64 and 6to4 addresses by the embedded IPv4 address', () => {
     for (const ip of ['64:ff9b::a9fe:a9fe', '64:ff9b::7f00:1', '64:ff9b:0:0:0:0:a00:1', '64:ff9b::0:169.254.169.254', '64:ff9b:1::808:808', '64:ff9b:2::1', '2002:7f00:1::1']) {
       expect(isGlobalIp(ip), `Non-global address ${ip} must be refused`).toBe(false);
