@@ -71,13 +71,17 @@ const decode = (text: string) => text.replace(/&(#x?[0-9a-f]+|[a-z]+\d*);/gi, (m
 export function pageText(html: string): { title: string | null; text: string } {
   // Repeat until stable: removing one block can join the text around it into a new comment or tag.
   // The pass limit bounds work on crafted nesting; a page that still changes after it yields nothing.
-  let body = html, previous = '';
-  for (let pass = 0; previous !== body; pass++) {
+  let body = html;
+  for (let previous = '', pass = 0; previous !== body; pass++) {
     if (pass === STRIP_PASSES) return { title: null, text: '' };
     previous = body;
     // A script, style or template that never closes swallows the rest of the page, as it does in a browser.
-    body = body.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+    body = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+    body = body.replace(/<!--[\s\S]*?-->/g, '');
   }
+  // An unterminated comment hides the rest of the page.
+  const open = body.indexOf('<!--');
+  if (open >= 0) body = body.slice(0, open);
   body = body.replace(/<(noscript|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
   // Read the title only after comments and scripts are gone, and before <head> is dropped.
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
