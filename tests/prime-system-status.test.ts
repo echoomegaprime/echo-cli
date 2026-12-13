@@ -30,10 +30,10 @@ it.each([{status:'degraded'},{service:'other'},{service_name:'other'},{ok:false}
  vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/health')?identity:{ready:true,...fields}));
  expect((await musicStatus(local)).available).toBe(false);
 });
-it('keeps a reachable CertForge separate from its readiness verdict and filters fields',async()=>{
+it('keeps a reachable but NOT_READY CertForge separate from availability and filters fields',async()=>{
  vi.stubGlobal('fetch',async()=>Response.json({service:'echo-certification-forge',customer_surface:'LIVE',release_verdict:'NOT_READY',unrelated:'private'}));
  const status=await certStatus();
- expect(status.available).toBe(true);
+ expect(status).toMatchObject({configured:true,available:false});
  expect(status.reason).toContain('NOT_READY');
  expect(JSON.stringify(status)).not.toContain('private');
 });
