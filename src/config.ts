@@ -40,7 +40,7 @@ const SECRET_CONFIG_KEYS: ReadonlySet<string> = new Set(['apiKey']);
 
 function maskSecret(value: unknown): string {
   const text = typeof value === 'string' ? value : '';
-  return text ? '***' + text.slice(-6) : '(not set)';
+  return text ? (text.length > 6 ? '***' + text.slice(-6) : '***') : '(not set)';
 }
 
 /** The value of one setting as it may be printed: credentials are always masked. */
