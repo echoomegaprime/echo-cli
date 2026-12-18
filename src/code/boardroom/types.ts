@@ -42,6 +42,8 @@ export interface TurnRecord {
   kind: TurnKind;
   phase: string;
   text: string;
+  /** Wall-clock duration of the call that produced this record, when measured. */
+  durationMs?: number;
 }
 
 export interface RoomResult {
@@ -84,4 +86,8 @@ export interface ChairContext {
   config: RoomConfig;
   transcript: TurnRecord[];
   phase: string;
+  /** Set on a regeneration attempt after the grounding validator rejected
+   * the chair's previous text; chairs that honor it must fix the named
+   * violations instead of repeating them. */
+  correction?: string;
 }

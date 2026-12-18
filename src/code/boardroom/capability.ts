@@ -6,6 +6,7 @@
  *   echo.boardroom.close_room   — close and return decisions + actions
  * Handlers are transport-agnostic: any Echo SDK host can bind them.
  */
+import { join } from 'node:path';
 import type { Chair, CliFamily, ParticipantAdapter, RoomConfig, RoomResult, SeatSpec } from './types.js';
 import { CLI_FAMILIES } from './types.js';
 import { RoomEngine, ScriptedChair } from './engine.js';
@@ -24,12 +25,15 @@ export const BOARDROOM_CAPABILITY = {
 
 export interface BoardroomRoomHandle { config: RoomConfig; stateDir: string }
 
-export function buildSeatAdapters(config: RoomConfig): Map<string, ParticipantAdapter> {
+export function buildSeatAdapters(config: RoomConfig, stateDir?: string): Map<string, ParticipantAdapter> {
   const esh = discoverEshSeats();
   const map = new Map<string, ParticipantAdapter>();
+  // Prompt files (muse --prompt-file) live under the room state dir —
+  // the runtime data location, never a root-drive temp path.
+  const promptDir = stateDir ? join(stateDir, 'boardroom-prompts') : undefined;
   for (const seat of config.seats) {
     seat.eshSeat = seat.eshSeat || esh[seat.cli]?.[0];
-    map.set(seat.id, createAdapter(seat.cli));
+    map.set(seat.id, createAdapter(seat.cli, { promptDir }));
   }
   return map;
 }
@@ -45,7 +49,7 @@ export async function boardroomRunAndClose(handle: BoardroomRoomHandle, deps?: {
   const engine = new RoomEngine({
     stateDir: handle.stateDir,
     chair: deps?.chair || new ScriptedChair(),
-    adapters: deps?.adapters || buildSeatAdapters(handle.config),
+    adapters: deps?.adapters || buildSeatAdapters(handle.config, handle.stateDir),
     repoSha: deps?.repoSha,
   });
   return engine.run(handle.config);

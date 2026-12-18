@@ -38,12 +38,13 @@ export function registerBoardroomCommands(code: Command, stateDirDefault: string
     .option('--rounds <n>', 'Rounds per phase/item', '2')
     .option('--item <text>', 'Board agenda item (repeatable)', (v: string, acc: string[]) => [...acc, v], [] as string[])
     .option('--state-dir <path>', 'Room data directory', stateDirDefault)
-    .option('--model <name>', 'Chair (Echo) local model', process.env.ECHO_CODE_MODEL || 'qwen2.5-coder:7b')
+    .option('--model <name>', 'Chair (Echo) local model (default: strongest local chat model on the endpoint; ECHO_CODE_MODEL also honored)', process.env.ECHO_CODE_MODEL)
     .option('--endpoint <origin>', 'Loopback Ollama origin for the chair', 'http://127.0.0.1:11434')
-    .action(async (opts: { agenda: string; seat: string[]; mode: RoomConfig['mode']; turns: RoomConfig['turnMode']; rounds: string; item: string[]; stateDir: string; model: string; endpoint: string }) => {
+    .action(async (opts: { agenda: string; seat: string[]; mode: RoomConfig['mode']; turns: RoomConfig['turnMode']; rounds: string; item: string[]; stateDir: string; model?: string; endpoint: string }) => {
       const seats = opts.seat.length ? parseSeats(opts.seat) : parseSeats(['claude:proposer', 'codex:critic', 'qwen:builder']);
       const handle = await boardroomCreateRoom({ agenda: opts.agenda, mode: opts.mode, turnMode: opts.turns, seats, rounds: Number(opts.rounds), items: opts.item }, opts.stateDir);
-      const result = await boardroomRunAndClose(handle, { chair: new OllamaChair(opts.endpoint, opts.model), repoSha: repoSha(process.cwd()) });
+      const chair = await OllamaChair.create(opts.endpoint, { model: opts.model });
+      const result = await boardroomRunAndClose(handle, { chair, repoSha: repoSha(process.cwd()) });
       output(result);
       if (result.status === 'failed') process.exitCode = 2;
     });
