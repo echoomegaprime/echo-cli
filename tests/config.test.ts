@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock the `conf` package so tests never touch the real on-disk config store
-// (~/.echo-prime/config.json on the machine running the suite).
+// (the "echo-prime-nodejs" config directory on the machine running the suite).
 const store: Record<string, unknown> = {
   apiKey: '',
   gatewayUrl: 'https://echo-sdk-gateway.bmcii1976.workers.dev',
