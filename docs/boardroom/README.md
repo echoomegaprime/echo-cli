@@ -40,11 +40,33 @@ Echo chairs through the CLI's own local model path (Ollama, loopback-only,
 same endpoint validation as ECHO Code). It frames the agenda, enforces the
 mode rules, summarizes, and closes with decisions + action items.
 
+## Formal order (board mode)
+
+Board meetings run under formal order, enforced by the chair
+(`src/code/boardroom/order.ts`): seats speak only when granted the floor,
+in queue order; each turn is time-boxed (`--turn-timebox`, default 120 s,
+chair warns on overrun); a `MOTION:` needs a **second** from another seat
+or it dies; a seconded motion is **voted by name** and carries on a
+majority of votes cast. Minutes are generated at close (see Records).
+Brainstorm keeps diverge-then-converge with chair-enforced turn order.
+
+## Voice mode + Bob's seat
+
+`--voice` makes the chair speak the agenda, items, rulings and close
+aloud through the shared voice module (`docs/voice/README.md`) — default
+provider is the Echo Voice Gateway (local Chatterbox); every seat has its
+own voice, the chair's distinct; audio lands in `boardroom/<room-id>/audio/`
+and spoken records carry `audioRef`. `--human-seat` reserves Bob a seat:
+his spoken turn (an audio file via `--human-audio`, transcribed by the
+configured STT command — no mic is ever opened by the CLI) is recorded as
+the principal's turn and appears in the minutes.
+
 ## Records
 
 Each room writes, under the ECHO Code state dir (`boardroom/<room-id>/`):
-`transcript.jsonl`, `transcript.md`, and `session-record.json` (ECF-ready:
-repo, full commit SHA, room id, seats, decisions, actions). If an ESH seat
+`transcript.jsonl`, `transcript.md`, `minutes.md` (decisions, actions,
+motions, votes by name), and `session-record.json` (ECF-ready:
+repo, full commit SHA, room id, seats, decisions, actions, motions). If an ESH seat
 exists for a CLI family, turns are attributed with that seat identity
 (read-only discovery; ESH is never written to).
 

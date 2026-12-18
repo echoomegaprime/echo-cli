@@ -11,6 +11,7 @@ import { CLI_FAMILIES } from './types.js';
 import { RoomEngine, ScriptedChair } from './engine.js';
 import { createAdapter, FakeAdapter } from './adapters.js';
 import { discoverEshSeats } from './esh.js';
+import type { HumanTurnSource, RoomVoice } from './voice-bridge.js';
 
 export const BOARDROOM_CAPABILITY = {
   name: 'echo.boardroom',
@@ -34,19 +35,21 @@ export function buildSeatAdapters(config: RoomConfig): Map<string, ParticipantAd
   return map;
 }
 
-export async function boardroomCreateRoom(input: { agenda: string; mode?: RoomConfig['mode']; turnMode?: RoomConfig['turnMode']; seats: SeatSpec[]; rounds?: number; items?: string[] }, stateDir: string): Promise<BoardroomRoomHandle> {
+export async function boardroomCreateRoom(input: { agenda: string; mode?: RoomConfig['mode']; turnMode?: RoomConfig['turnMode']; seats: SeatSpec[]; rounds?: number; items?: string[]; turnTimeBoxSec?: number; humanSeat?: boolean }, stateDir: string): Promise<BoardroomRoomHandle> {
   if (!input.agenda?.trim()) throw new Error('agenda is required');
   if (!input.seats?.length) throw new Error('at least one seat is required');
   for (const s of input.seats) if (!CLI_FAMILIES.includes(s.cli)) throw new Error(`unknown CLI family: ${s.cli}`);
-  return { stateDir, config: { agenda: input.agenda, mode: input.mode || 'board', turnMode: input.turnMode || 'round-robin', seats: input.seats, rounds: input.rounds, items: input.items } };
+  return { stateDir, config: { agenda: input.agenda, mode: input.mode || 'board', turnMode: input.turnMode || 'round-robin', seats: input.seats, rounds: input.rounds, items: input.items, turnTimeBoxSec: input.turnTimeBoxSec, humanSeat: input.humanSeat } };
 }
 
-export async function boardroomRunAndClose(handle: BoardroomRoomHandle, deps?: { chair?: Chair; adapters?: Map<string, ParticipantAdapter>; repoSha?: string }): Promise<RoomResult> {
+export async function boardroomRunAndClose(handle: BoardroomRoomHandle, deps?: { chair?: Chair; adapters?: Map<string, ParticipantAdapter>; repoSha?: string; voice?: RoomVoice; human?: HumanTurnSource }): Promise<RoomResult> {
   const engine = new RoomEngine({
     stateDir: handle.stateDir,
     chair: deps?.chair || new ScriptedChair(),
     adapters: deps?.adapters || buildSeatAdapters(handle.config),
     repoSha: deps?.repoSha,
+    voice: deps?.voice,
+    human: deps?.human,
   });
   return engine.run(handle.config);
 }

@@ -28,9 +28,14 @@ export interface RoomConfig {
   rounds?: number;
   /** Agenda items for board mode; defaults to [agenda]. */
   items?: string[];
+  /** Per-turn time-box in seconds for formal order (default 120). */
+  turnTimeBoxSec?: number;
+  /** Reserve a seat for Bob: the engine polls the human turn source at
+   *  defined points and records his (spoken) turns as the principal. */
+  humanSeat?: boolean;
 }
 
-export type TurnKind = 'chair' | 'turn' | 'motion' | 'decision' | 'action' | 'system';
+export type TurnKind = 'chair' | 'turn' | 'motion' | 'decision' | 'action' | 'system' | 'vote';
 export interface TurnRecord {
   seq: number;
   ts: string;
@@ -42,6 +47,10 @@ export interface TurnRecord {
   kind: TurnKind;
   phase: string;
   text: string;
+  /** How the turn arrived when it matters: a spoken (STT) turn vs text. */
+  via?: 'voice' | 'text';
+  /** Audio reference when the turn was synthesized in voice mode. */
+  audioRef?: string;
 }
 
 export interface RoomResult {
@@ -56,6 +65,8 @@ export interface RoomResult {
   transcriptJsonl: string;
   transcriptMd: string;
   sessionRecord: string;
+  /** Minutes of the meeting (decisions, actions, motions, votes by name). */
+  minutes?: string;
 }
 
 export interface Availability {
