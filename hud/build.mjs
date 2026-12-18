@@ -1,0 +1,11 @@
+import {build} from 'esbuild';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+const out=resolve('../ui/echo-prime/swarm-assets');
+const {outputFiles}=await build({entryPoints:['app.jsx'],outdir:out,bundle:true,minify:true,write:false,format:'esm',splitting:true,chunkNames:'chunk-[hash]',target:'es2022',legalComments:'eof'});
+const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Swarm • Echo Prime</title><link rel="stylesheet" href="/swarm-assets/app.css"><div id="root"></div><script type="module" src="/swarm-assets/app.js"></script></html>';
+const files=[...outputFiles,{path:resolve(out,'index.html'),text:html}];
+for(const file of files)if(/(?:sk-[A-Za-z0-9_-]{24,}|gh[pousr]_[\w]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY|AIza[\w-]{35}|AKIA[A-Z0-9]{16}|x-echo-api-key|ECHO_SWARM_TRACE_TOKEN|https?:\/\/(?:127\.0\.0\.1|localhost|10\.|192\.168\.|100\.1\d\d\.)|bearer\s+[\w.-]{16,})/i.test(file.text))throw Error('Sensitive build output rejected');
+await mkdir(out,{recursive:true});
+for(const file of files)await writeFile(file.path,file.text);
+console.log('HUD assets checked:',files.length);
