@@ -90,6 +90,7 @@ describe('config', () => {
     const key = FAKE_KEY;
     expect(configValueForDisplay('apiKey', key)).toBe('***abcdef');
     expect(configValueForDisplay('apiKey', key)).not.toContain('fixture');
+    expect(configValueForDisplay('apiKey', 'short')).toBe('***');
     expect(configValueForDisplay('apiKey', '')).toBe('(not set)');
     expect(configValueForDisplay('apiKey', undefined)).toBe('(not set)');
     // Non-secret settings are shown as stored.
