@@ -1,0 +1,34 @@
+[Unit]
+Description=Prime Swarm read-only trace projection
+After=local-fs.target
+
+[Service]
+Type=simple
+User=forge
+Group=forge
+EnvironmentFile=/etc/echo/swarm-trace.env
+ExecStart=/usr/bin/python3 -I -B /opt/echo-swarm-trace/trace_service.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+ReadOnlyPaths=/var/lib/echo/maximalist-reconstructed-v05
+TasksMax=64
+MemoryMax=512M
+LimitNOFILE=256
+
+[Install]
+WantedBy=multi-user.target

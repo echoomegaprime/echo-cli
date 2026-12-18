@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /**
- * @echo-prime/cli v3.3.0
+ * @echo-prime/cli
  * Echo Prime Technologies CLI — Query engines, search knowledge, manage doctrines, deploy workers.
  * Commander: Bobby Don McWilliams II | Authority 11.0 SUPREME SOVEREIGN
  */
 import { Command } from 'commander';
 import chalk from 'chalk';
 import ora from 'ora';
-import { config, getApiKey } from './config.js';
+import { config, configEntryForDisplay, configValueForDisplay, getApiKey, safeConfigStore } from './config.js';
 import { EchoClient, EchoApiError } from './client.js';
 import { formatOutput, printSuccess, printError, printHeader, printWarning } from './formatters.js';
 
-const VERSION = '3.4.0';
+import { PACKAGE_VERSION as VERSION } from './version.js';
 
 const program = new Command();
 program
@@ -64,19 +64,17 @@ configCmd
     }
     const castValue = key === 'verbose' ? value === 'true' : value;
     config.set(key as keyof typeof config.store, castValue as never);
-    printSuccess(`${key} = ${value}`);
+    printSuccess(`${key} = ${configValueForDisplay(key, castValue)}`);
   });
 
 configCmd
   .command('get [key]')
-  .description('Get config value(s)')
+  .description('Get config value(s); the API key is always shown masked')
   .action((key?: string) => {
     if (key) {
-      console.log(config.get(key as keyof typeof config.store));
+      console.log(configEntryForDisplay(config.store, key));
     } else {
-      const store = config.store;
-      const safeStore = { ...store, apiKey: store.apiKey ? '***' + store.apiKey.slice(-6) : '(not set)' };
-      console.log(formatOutput(safeStore, 'text'));
+      console.log(formatOutput(safeConfigStore(config.store), 'text'));
     }
   });
 

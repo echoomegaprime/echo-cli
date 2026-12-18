@@ -1,6 +1,6 @@
 # Echo CLI
 
-ECHO Code local preview: this branch adds the separate `echo-code` entry point for local model inference, bounded repository inspection, explicitly approved edits, resumable sessions and read-only MCP tools. See [the ECHO Code guide](docs/echo-code/README.md) and its acceptance report for the tested scope and model-quality limits.
+ECHO Code: the separate `echo-code` entry point for local model inference, bounded repository inspection, explicitly approved edits, resumable sessions and read-only MCP tools. See [the ECHO Code guide](docs/echo-code/README.md) and its acceptance report for the tested scope and model-quality limits.
 
 Official command-line client for Echo Prime Technologies — 45+ commands across engines,
 knowledge search, the shared-brain memory system, doctrine generation, chat, unified search,
@@ -30,7 +30,10 @@ The API key and gateway URL resolve in this order:
 
 1. `--api-key` / `--gateway` CLI flags (highest priority)
 2. `ECHO_API_KEY` / `ECHO_GATEWAY_URL` environment variables
-3. Stored config at `~/.echo-prime/config.json` (via `echo config set`)
+3. Stored config (via `echo config set`), in `config.json` under:
+   - Linux: `~/.config/echo-prime-nodejs/` (or `$XDG_CONFIG_HOME/echo-prime-nodejs/`)
+   - macOS: `~/Library/Preferences/echo-prime-nodejs/`
+   - Windows: `%APPDATA%\echo-prime-nodejs\Config\`
 
 ```powershell
 echo config set apiKey <your-key>
@@ -87,7 +90,7 @@ npm run build
 ## Security
 
 See [SECURITY.md](SECURITY.md) to report a vulnerability — never as a public issue. The API
-key is stored in plaintext at `~/.echo-prime/config.json` (standard practice for CLI tools of
+key is stored in plaintext in `config.json` (see [Configuration](#configuration) for its directory; standard practice for CLI tools of
 this kind, matching `gh`, `npm`, and similar); treat it like any other locally-stored credential.
 
 ## License
@@ -97,3 +100,9 @@ Proprietary — see [LICENSE](LICENSE). Contributions: see [CONTRIBUTING.md](CON
 ## ECHO Prime visual interface
 
 Open [ui/echo-prime/index.html](ui/echo-prime/index.html) for the responsive emerald workspace and animated multicolor orb. [Interface notes](ui/echo-prime/README.md) describe rendering, controls and validation. This frontend saves local drafts; the production ECHO host is not connected.
+
+When served by the configured Prime host, the owner bot workspace connects to the native ADK API.
+[Bot workspace setup and contracts](docs/echo-code/ECHO_BOT_WORKSPACES.md) cover per-bot browsers,
+OAuth connections and app-event watches, editable memory, portable teams, and advanced schedules.
+Provider availability and consent are reported by the service; opening the static HTML alone does
+not activate these resources or production SDK capabilities.

@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "tsc",
+    "build:hud": "npm --prefix hud ci --no-audit --no-fund && npm --prefix hud run build",
     "dev": "tsx src/index.ts",
     "lint": "eslint src/",
     "test": "vitest run"
