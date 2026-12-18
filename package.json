@@ -1,6 +1,6 @@
 {
   "name": "@echo-omega-prime/cli",
-  "version": "3.4.1",
+  "version": "3.5.0",
   "description": "Echo Prime Technologies CLI — Query engines, search knowledge, manage doctrines, deploy workers",
   "type": "module",
   "bin": {
