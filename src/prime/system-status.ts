@@ -29,8 +29,9 @@ export async function certStatus(signal?:AbortSignal):Promise<Status>{
  try{
   const data=await statusJson('https://cert-api.echosforge.com/v1/status',signal);
   if(data.service!=='echo-certification-forge'||data.customer_surface!=='LIVE')return unavailable('CertForge did not confirm a live service.');
-  const readiness=data.release_verdict==='NOT_READY'?' CertForge reports NOT_READY.':'';
-  return {configured:true,available:true,reason:'CertForge status is live.'+readiness+' This does not certify the Prime release.'};
+  if(data.release_verdict==='NOT_READY')
+   return unavailable('CertForge status is live, but its release verdict is NOT_READY. This does not certify the Prime release.');
+  return {configured:true,available:true,reason:'CertForge status is live. This does not certify the Prime release.'};
  }catch{return unavailable('Could not verify the CertForge status service.');}
 }
 export async function musicStatus(base:string|undefined, signal?:AbortSignal):Promise<Status>{

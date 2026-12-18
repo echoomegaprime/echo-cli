@@ -41,9 +41,9 @@ describe('Echo systems panel verdicts',()=>{
   expect(v.CREATIVE.state).toBe('off');
  });
  it('shows only measured readiness and keeps certification separate from availability',()=>{
-  const v=load()({...healthy,certforge:ok({configured:true,available:true,reason:'Service reachable; certification is separate'}),music:ok({configured:true,available:true})});
-  expect(v.CERTFORGE.state).toBe('connected');
-  expect(v.CERTFORGE.reason).toContain('certification is separate');
+  const v=load()({...healthy,certforge:ok({configured:true,available:false,reason:'Service reachable; release verdict is NOT_READY'}),music:ok({configured:true,available:true})});
+  expect(v.CERTFORGE.state).toBe('degraded');
+  expect(v.CERTFORGE.reason).toContain('NOT_READY');
   expect(v['MUSIC FORGE'].state).toBe('connected');
   const broken=load()({...healthy,certforge:fail('Timeout'),music:ok({configured:false,available:false,reason:'Monitor only'})});
   expect(broken.CERTFORGE.state).toBe('offline');
