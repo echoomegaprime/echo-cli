@@ -26,11 +26,17 @@ export function formatOutput(data: unknown, format?: string): string {
 
 function formatTable(data: unknown): string {
   if (Array.isArray(data) && data.length > 0 && typeof data[0] === 'object') {
-    const keys = Object.keys(data[0] as Record<string, unknown>);
+    const keys = data.reduce<string[]>((allKeys, row) => {
+      if (typeof row !== 'object' || row === null) return allKeys;
+      for (const key of Object.keys(row as Record<string, unknown>)) {
+        if (!allKeys.includes(key)) allKeys.push(key);
+      }
+      return allKeys;
+    }, []);
     const header = keys.map(k => chalk.bold.cyan(k));
     const rows = data.map(row => {
       const r = row as Record<string, unknown>;
-      return keys.map(k => truncate(String(r[k] ?? ''), 60));
+      return keys.map(k => truncate(formatTableValue(r[k]), 60));
     });
     return createTable([header, ...rows], {
       border: getBorderCharacters('norc'),
@@ -41,7 +47,7 @@ function formatTable(data: unknown): string {
     const obj = data as Record<string, unknown>;
     const rows = Object.entries(obj).map(([k, v]) => [
       chalk.cyan(k),
-      truncate(String(v ?? ''), 80),
+      truncate(formatTableValue(v, 80), 80),
     ]);
     return createTable(rows, {
       border: getBorderCharacters('void'),
@@ -52,6 +58,12 @@ function formatTable(data: unknown): string {
   return String(data);
 }
 
+function formatTableValue(value: unknown, max = 60): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return truncate(String(value), max);
+}
+
 function formatText(data: unknown): string {
   if (typeof data === 'string') return data;
   if (Array.isArray(data)) {
@@ -59,7 +71,7 @@ function formatText(data: unknown): string {
       if (typeof item === 'object' && item !== null) {
         const obj = item as Record<string, unknown>;
         const lines = Object.entries(obj)
-          .map(([k, v]) => `  ${chalk.dim(k)}: ${v}`)
+          .map(([k, v]) => `  ${chalk.dim(k)}: ${formatTextValue(v)}`)
           .join('\n');
         return `${chalk.bold(`[${i + 1}]`)}\n${lines}`;
       }
@@ -78,6 +90,13 @@ function formatText(data: unknown): string {
       .join('\n');
   }
   return String(data);
+}
+
+function formatTextValue(value: unknown): string {
+  if (typeof value === 'object' && value !== null) {
+    return JSON.stringify(value, null, 2);
+  }
+  return String(value);
 }
 
 function truncate(str: string, max: number): string {
