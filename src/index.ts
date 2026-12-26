@@ -22,7 +22,7 @@ program
 // Global options
 program
   .option('-k, --api-key <key>', 'API key (overrides config)')
-  .option('-f, --format <fmt>', 'Output format: json, table, text', 'text')
+  .option('-f, --format <fmt>', 'Output format: json, table, text')
   .option('--verbose', 'Verbose output')
   .option('--gateway <url>', 'Gateway URL override');
 
