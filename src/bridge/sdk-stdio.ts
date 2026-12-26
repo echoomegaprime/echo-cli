@@ -68,9 +68,28 @@ function redact(text: string): string {
   if (apiKey.length >= 6 && out.includes(apiKey)) out = out.split(apiKey).join('[REDACTED]');
   const signingSecret=(process.env[SDK_HMAC_SECRET_ENV]??'').trim();
   if(signingSecret.length>=6&&out.includes(signingSecret))out=out.split(signingSecret).join('[REDACTED]');
-  out = out.replace(/((?:x-echo-api-key|authorization|api[_-]?key)\s*[:=]\s*)\S+/gi, '$1[REDACTED]');
+  out = out.replace(/((?:x-echo-api-key|authorization|api[_-]?key)\s*[:=]\s*)(?:"[^"]*"|\S+)/gi, (match, prefix: string) => {
+    const value = match.slice(prefix.length);
+    return prefix + (value.startsWith('"') ? '"[REDACTED]"' : '[REDACTED]');
+  });
   out = out.replace(/\b(sk-[A-Za-z0-9]{8,})\b/g, '[REDACTED]');
   return out;
+}
+
+function redactResult(value: unknown): unknown {
+  if (typeof value === 'string') return redact(value);
+  if (Array.isArray(value)) return value.map(redactResult);
+  if (value !== null && typeof value === 'object') {
+    const result: Json = {};
+    for (const [key, entry] of Object.entries(value)) {
+      const redactedKey = redact(key);
+      const secretField = /^(?:x-echo-api-key|authorization|api[_-]?key)$/i.test(key);
+      const liveKeyField = apiKey.length >= 6 && key === apiKey;
+      result[redactedKey] = secretField || liveKeyField ? '[REDACTED]' : redactResult(entry);
+    }
+    return result;
+  }
+  return value;
 }
 
 /** Structured stderr log line; never carries the key or a full body. */
@@ -354,7 +373,7 @@ function sendError(id: unknown, code: number, message: string): void {
   write({ jsonrpc: '2.0', id, error: { code, message } });
 }
 function sendContent(id: unknown, payload: Json): void {
-  let text = redact(JSON.stringify(payload));
+  let text = JSON.stringify(redactResult(payload));
   if (Buffer.byteLength(text) > MAX_BYTES) {
     log({ event: 'result_too_large', bytes: Buffer.byteLength(text) });
     text = JSON.stringify({ ok: false, error: 'SDK result exceeds bounded limit' });
