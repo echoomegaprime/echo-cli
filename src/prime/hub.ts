@@ -78,6 +78,7 @@ function failure(v:Json):never {
  const detail=typeof v.required==='string'?'Scope required: '+v.required:typeof v.error==='string'?v.error:typeof v.reason==='string'?v.reason:'Owner refused the request';
  throw new Refused(redact(detail).slice(0,600));
 }
+function outcomeUnknown(detail:string){return /^(?:Payload exceeds bounded limit|SDK gate response exceeds bounded limit|SDK gate body exceeds bounded limit|SDK result exceeds bounded limit)$/.test(detail);}
 /** Decode known envelopes. Transport success is never proof of owner success. */
 export function unwrap(value:unknown):unknown {
  let v=object(value);
@@ -458,7 +459,7 @@ export class PrimeHub {
      if(/request limit reached/i.test(detail))return {ok:false,refused:true,notSent:true,detail:'Prime did not send '+capability+': '+detail+'. Nothing reached the gate or the provider; review and submit it again once a running request finishes.'};
      const body=raw===undefined?undefined:ownerBody(raw);
      // The bridge reports its own gate timeout as a failure text; that is an unknown outcome, not a refusal.
-     return {ok:false,refused:e instanceof Refused&&!/outcome unknown|timed out/i.test(detail),detail,...(body?{body}:{})};
+     return {ok:false,refused:e instanceof Refused&&!/outcome unknown|timed out/i.test(detail)&&!outcomeUnknown(detail),detail,...(body?{body}:{})};
     }
    }});
  }
