@@ -33,7 +33,7 @@ function formatTable(data: unknown): string {
       }
       return allKeys;
     }, []);
-    const header = keys.map(k => chalk.bold.cyan(k));
+    const header = keys.map(k => chalk.bold.cyan(sanitizeTableText(k)));
     const rows = data.map(row => {
       const r = row as Record<string, unknown>;
       return keys.map(k => truncate(formatTableValue(r[k]), 60));
@@ -46,7 +46,7 @@ function formatTable(data: unknown): string {
   if (typeof data === 'object' && data !== null) {
     const obj = data as Record<string, unknown>;
     const rows = Object.entries(obj).map(([k, v]) => [
-      chalk.cyan(k),
+      chalk.cyan(sanitizeTableText(k)),
       truncate(formatTableValue(v, 80), 80),
     ]);
     return createTable(rows, {
@@ -55,13 +55,31 @@ function formatTable(data: unknown): string {
       drawHorizontalLine: () => false,
     });
   }
-  return String(data);
+  return sanitizeTableText(String(data));
 }
 
 function formatTableValue(value: unknown, max = 60): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'object') return JSON.stringify(value);
-  return truncate(String(value), max);
+  return sanitizeTableText(truncate(String(value), max));
+}
+
+function sanitizeTableText(value: string): string {
+  let sanitized = '';
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    const isLineFeed = code === 0x0a;
+    const isCarriageReturnLineFeed = code === 0x0d && value.charCodeAt(i + 1) === 0x0a;
+
+    if (isLineFeed || isCarriageReturnLineFeed) {
+      sanitized += value[i];
+    } else if (code < 0x20 || code === 0x7f) {
+      sanitized += ' ';
+    } else {
+      sanitized += value[i];
+    }
+  }
+  return sanitized;
 }
 
 function formatText(data: unknown): string {
