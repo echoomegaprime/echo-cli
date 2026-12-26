@@ -75,7 +75,7 @@ export interface EnhancerOptions {limit?:number;windowMs?:number;timeoutMs?:numb
  /** Test-only seam: literal strings the adult classifier counts as an adult brief. Production supplies none. */
  adultMarkers?:readonly string[]}
 function extractJson(text:string):string{
- const fenced=/```(?:json)?\s*([\s\S]*?)```/i.exec(text),body=fenced?fenced[1]:text;
+ const trimmed=text.trim(),fenced=/^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed),body=fenced?fenced[1]:trimmed;
  const start=body.indexOf('{'),end=body.lastIndexOf('}');
  if(start<0||end<=start)throw new Error('no JSON');
  return body.slice(start,end+1);
