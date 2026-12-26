@@ -45,7 +45,7 @@ export class Workspace {
     if (!stat.isFile() || stat.size > MAX_FILE) throw new Error('File is not bounded text');
     const content = readFileSync(target);
     if (content.includes(0)) throw new Error('Binary file refused');
-    return new TextDecoder('utf-8', { fatal: true }).decode(content);
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(content);
   }
   read(path: string): string { return redact(this.raw(path)); }
   list(path = '.'): string[] {
