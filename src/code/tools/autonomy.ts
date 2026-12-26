@@ -29,15 +29,25 @@ export async function timed<T>(work:()=>Promise<T>,signal?:AbortSignal,ms=15000)
   abort=()=>reject(new Error('Interrupted; outcome unknown'));signal?.addEventListener('abort',abort,{once:true});timer=setTimeout(()=>reject(new Error('Owner timeout; outcome unknown')),ms);
  })]);}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
 }
+const secretKey=/^(?:api[_-]?key|access[_-]?token|secret|password|authorization)$/i;
+function redactParsed(value:unknown):unknown{
+ if(typeof value==='string')return redact(value);
+ if(Array.isArray(value))return value.map(item=>redactParsed(item));
+ if(value!==null&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([name,item])=>[
+  name,secretKey.test(name)&&typeof item==='string'?'[REDACTED]':redactParsed(item)
+ ]));
+ return value;
+}
 /** Keep owner denials intact, including tier, needs and the original audit ID. */
 export function envelope(value:unknown){
  const raw=JSON.stringify(value);if(!raw||Buffer.byteLength(raw)>1048576)throw new Error('Owner response exceeds limit');
- let v=record(JSON.parse(redact(raw))),isError=false;
+ let v=record(JSON.parse(raw)),isError=false;
  for(let i=0;i<8;i++){
   isError ||= v.isError===true;
   if(v.structuredContent){isError ||= v.ok===false;v=record(v.structuredContent);continue;}
   if(Array.isArray(v.content)){isError ||= v.ok===false;const t=v.content.find(b=>record(b).type==='text');v=record(JSON.parse(String(record(t).text)));continue;}
-  return isError?{...v,isError:true,ok:false}:v;
+  const clean=record(redactParsed(v));
+  return isError?{...clean,isError:true,ok:false}:clean;
  }
  throw new Error('Owner response nesting exceeds limit');
 }

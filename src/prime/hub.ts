@@ -596,7 +596,7 @@ export class PrimeHub {
    throwIfAborted(signal);
    const result=envelope(raw);limited(result,1048576);const body=object(result);
    if(body.ok===false||body.isError===true||['denied','gated','blocked'].includes(String(body.verdict)))return {state:'blocked',requestId:ticket.requestId,result,untrusted:true,detail:String(body.reason??'ESH owner refused the request')};
-   return {state:body.job_id&&!['completed','succeeded','done'].includes(String(body.status))?'submitted':'returned',requestId:ticket.requestId,result:JSON.parse(redact(JSON.stringify(result))),untrusted:true};
+   return {state:body.job_id&&!['completed','succeeded','done'].includes(String(body.status))?'submitted':'returned',requestId:ticket.requestId,result,untrusted:true};
   }catch(e){return {state:e instanceof Refused?'blocked':'uncertain',requestId:ticket.requestId,detail:e instanceof Refused?e.message:'Connection interrupted or timed out; outcome unknown. Inspect the owner using this request ID before retrying.'};}
  }
 }
