@@ -2,6 +2,7 @@ import {debuglog} from 'node:util';
 import {validateEndpoint} from '../code/model.js';
 import {redact} from '../code/workspace.js';
 import {WorkspaceHttpError} from './workspace.js';
+import {deadlineSignal} from '../deadline.js';
 export class VoiceError extends WorkspaceHttpError {}
 export const VOICE_MAX_AUDIO_BYTES=5*1024*1024;
 export const VOICE_TEXT_LIMITS={mp3:4000,wav:1500} as const;
@@ -41,7 +42,7 @@ export class VoiceClient {
  async status(signal?:AbortSignal):Promise<VoiceStatus>{
   if(this.health&&this.health.until>Date.now())return this.health.value;
   let value:VoiceStatus;
-  try{const response=await fetch(new URL('/health',this.origin),{redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(this.limits.healthTimeoutMs),...(signal?[signal]:[])])}),parsed=await this.json(response);
+  try{const response=await fetch(new URL('/health',this.origin),{redirect:'error',signal:deadlineSignal(this.limits.healthTimeoutMs,signal)}),parsed=await this.json(response);
    value=response.ok&&obj(obj(parsed).providers).elevenlabs&&obj(obj(obj(parsed).providers).elevenlabs).up===true?{...this.base(),available:true}:{...this.base(),available:false,reason:'Voice gateway reports ElevenLabs is not available'};
   }catch(e){const timed=e instanceof Error&&e.name==='TimeoutError';value={...this.base(),available:false,reason:timed?'Voice gateway health check timed out':'Voice gateway unreachable at '+this.origin.origin};}
   // A request the browser abandoned says nothing about the gateway: answer it, but never cache that verdict.
@@ -54,7 +55,7 @@ export class VoiceClient {
  }
  private mapped(error:unknown,signal:AbortSignal|undefined,ms:number):VoiceError{if(error instanceof VoiceError)return error;if(signal?.aborted)return new VoiceError(499,'Interrupted');if(error instanceof Error&&error.name==='TimeoutError')return new VoiceError(504,'Voice gateway timed out after '+Math.round(ms/1000)+' s; outcome unknown');return new VoiceError(502,'Voice gateway unreachable at '+this.origin.origin);}
  private async synthesis(text:string,signal?:AbortSignal){
-  let response:Response;try{response=await fetch(new URL('/speak',this.origin),{method:'POST',redirect:'error',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify({text,persona:this.config.persona,provider:'elevenlabs',format:this.config.format,model:this.config.model,provider_opts:{allow_fallback:false,voice_settings:{stability:0.5,similarity_boost:0.75,style:0.6,use_speaker_boost:true}}}),signal:AbortSignal.any([AbortSignal.timeout(this.config.timeoutMs),...(signal?[signal]:[])])});}catch(e){throw this.mapped(e,signal,this.config.timeoutMs);}
+  let response:Response;try{response=await fetch(new URL('/speak',this.origin),{method:'POST',redirect:'error',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify({text,persona:this.config.persona,provider:'elevenlabs',format:this.config.format,model:this.config.model,provider_opts:{allow_fallback:false,voice_settings:{stability:0.5,similarity_boost:0.75,style:0.6,use_speaker_boost:true}}}),signal:deadlineSignal(this.config.timeoutMs,signal)});}catch(e){throw this.mapped(e,signal,this.config.timeoutMs);}
   let parsed:unknown;try{parsed=await this.json(response);}catch(e){throw this.mapped(e,signal,this.config.timeoutMs);}const body=obj(parsed);
   if(!response.ok){if(response.status===429)throw new VoiceError(429,'ElevenLabs quota or rate limit reached (voice gateway HTTP 429)');const detail=typeof body.error==='string'?': '+redact(body.error).slice(0,120):'';throw new VoiceError(502,'Voice gateway answered HTTP '+response.status+detail);}
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new VoiceError(502,'Voice gateway returned an unrecognized response');
@@ -65,7 +66,7 @@ export class VoiceClient {
  }
  private async audio(id:string,signal?:AbortSignal):Promise<Buffer>{
   const url=new URL('/public/audio/'+id,this.origin);if(url.origin!==this.origin.origin)throw new VoiceError(502,'Voice gateway returned no loopback audio artifact');
-  const ms=Math.min(this.config.timeoutMs,30000);let response:Response;try{response=await fetch(url,{redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(ms),...(signal?[signal]:[])])});}catch(e){throw this.mapped(e,signal,ms);}
+  const ms=Math.min(this.config.timeoutMs,30000);let response:Response;try{response=await fetch(url,{redirect:'error',signal:deadlineSignal(ms,signal)});}catch(e){throw this.mapped(e,signal,ms);}
   if(!response.ok)throw new VoiceError(502,'Voice gateway audio artifact HTTP '+response.status);
   const declared=Number(response.headers.get('content-length'));if(Number.isFinite(declared)&&declared>VOICE_MAX_AUDIO_BYTES)throw new VoiceError(502,'Speech audio exceeds the 5 MiB limit');
   const reader=response.body?.getReader(),chunks:Uint8Array[]=[];let size=0;
