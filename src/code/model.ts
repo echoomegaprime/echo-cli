@@ -40,6 +40,15 @@ export function parseAction(value: unknown): Action {
   }
   throw new Error('Model returned an unsupported action');
 }
+const redactModelText = (text: string): string => text
+  .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(["'])([\s\S]*?)\2/gi, '$1$2[REDACTED]$2');
+const redactModelValue = (text: string): string => redact(redactModelText(text));
+function redactParsed(value: unknown): unknown {
+  if (typeof value === 'string') return redactModelValue(value);
+  if (Array.isArray(value)) return value.map(redactParsed);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, redactParsed(entry)]));
+  return value;
+}
 export interface LocalAnswered { requested: string; model: string | null; reported: boolean }
 export class LocalModel implements Model {
   /** What the endpoint said answered the most recent step; null model means it did not say. */
@@ -102,7 +111,7 @@ export class LocalModel implements Model {
     }, signal) as { message?: { content?: string }; done?: boolean; model?: unknown };
     if (!response.done || typeof response.message?.content !== 'string') throw new Error('Local model response is incomplete');
     try {
-      const action = parseAction(JSON.parse(redact(response.message.content)));
+      const action = parseAction(redactParsed(JSON.parse(response.message.content)));
       const reported = typeof response.model === 'string' && response.model.length > 0 && response.model.length <= 150 ? response.model : null;
       this.last = { requested: this.model, model: reported, reported: reported !== null };
       return action;
