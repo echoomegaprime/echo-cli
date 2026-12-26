@@ -227,11 +227,9 @@ export class EchoClient {
 
   // Tool Discovery endpoints (via Worker proxy)
   async toolSearch(query: string, category?: string, limit = 10) {
-    return this.workerCall('echo-tool-discovery', '/search', 'GET', undefined)
-      .catch(() => this.request('/worker/call', {
-        method: 'POST',
-        body: { worker: 'echo-tool-discovery', path: `/search?q=${encodeURIComponent(query)}&limit=${limit}${category ? `&category=${category}` : ''}`, method: 'GET' },
-      }));
+    const params = new URLSearchParams({ q: query, limit: String(limit) });
+    if (category !== undefined) params.set('category', category);
+    return this.workerCall('echo-tool-discovery', `/search?${params.toString()}`, 'GET');
   }
 
   async toolList(category?: string) {
