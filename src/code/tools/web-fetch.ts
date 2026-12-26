@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { promises as dns } from 'node:dns';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { TextDecoder } from 'node:util';
 import type { FetchResponse, FetchTransport, Lookup, ToolModule } from './types.js';
 import { ToolRefused } from './types.js';
 import { clip, isGlobalIp, stamp } from './util.js';
@@ -60,6 +61,26 @@ export const nodeTransport: FetchTransport = (url, address, signal, maxBytes) =>
   req.end();
 });
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+const charsetFrom = (value: string): string | undefined => {
+  const match = /\bcharset\s*=\s*(?:"([^"]+)"|'([^']+)'|([^;\s>]+))/i.exec(value);
+  return (match?.[1] ?? match?.[2] ?? match?.[3])?.trim();
+};
+const supportedCharset = (label: string | undefined): string | undefined => {
+  if (!label) return undefined;
+  try { new TextDecoder(label); return label; } catch { return undefined; }
+};
+const htmlCharset = (body: Buffer): string | undefined => {
+  const start = body.subarray(0, 8192).toString('latin1');
+  const direct = /<meta\b[^>]*\bcharset\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'/>]+))/i.exec(start);
+  if (direct) return direct[1] ?? direct[2] ?? direct[3];
+  for (const meta of start.matchAll(/<meta\b[^>]*>/gi)) {
+    if (/\bhttp-equiv\s*=\s*(?:"content-type"|'content-type'|content-type)/i.test(meta[0])) {
+      const charset = charsetFrom(meta[0]);
+      if (charset) return charset;
+    }
+  }
+  return undefined;
+};
 const decode = (text: string) => text.replace(/&(#x?[0-9a-f]+|[a-z]+\d*);/gi, (m, name: string) => {
   const lower = name.toLowerCase();
   if (Object.prototype.hasOwnProperty.call(ENTITIES, lower)) return ENTITIES[lower];
@@ -121,7 +142,9 @@ export const webFetch: ToolModule = {
       const contentType = response.headers['content-type'] ?? 'application/octet-stream';
       if (!TEXT_TYPES.test(contentType)) throw new ToolRefused(`This page is a binary download (${contentType.split(';')[0].slice(0, 80)}); only text, HTML, JSON and XML can be read`);
       if (response.body.includes(0)) throw new ToolRefused('This page is binary content; only text can be read');
-      const raw = response.body.toString('utf8'), html = /html/i.test(contentType) || /^\s*<(?:!doctype|html)/i.test(raw);
+      const html = /html/i.test(contentType) || /^\s*<(?:!doctype|html)/i.test(response.body.toString('latin1'));
+      const charset = supportedCharset(charsetFrom(contentType) ?? (html ? htmlCharset(response.body) : undefined));
+      const raw = new TextDecoder(charset ?? 'utf-8').decode(response.body);
       const page = html ? pageText(raw) : { title: null, text: raw.replace(/\r\n?/g, '\n') };
       return {
         ok: true, url: url.toString(), requested_url: requested, redirects: hop, http_status: 200, content_type: contentType.split(';')[0].trim().slice(0, 80),
