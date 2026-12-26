@@ -62,9 +62,9 @@ export const nodeTransport: FetchTransport = (url, address, signal, maxBytes) =>
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
 const decode = (text: string) => text.replace(/&(#x?[0-9a-f]+|[a-z]+\d*);/gi, (m, name: string) => {
   const lower = name.toLowerCase();
-  if (lower in ENTITIES) return ENTITIES[lower];
-  if (lower.startsWith('#x')) { const code = parseInt(lower.slice(2), 16); return Number.isFinite(code) && code > 31 && code < 0x10ffff ? String.fromCodePoint(code) : ''; }
-  if (lower.startsWith('#')) { const code = parseInt(lower.slice(1), 10); return Number.isFinite(code) && code > 31 && code < 0x10ffff ? String.fromCodePoint(code) : ''; }
+  if (Object.prototype.hasOwnProperty.call(ENTITIES, lower)) return ENTITIES[lower];
+  if (lower.startsWith('#x')) { const code = parseInt(lower.slice(2), 16); return Number.isFinite(code) && (code === 9 || code === 10 || code === 13 || code > 31) && code < 0x10ffff ? String.fromCodePoint(code) : ''; }
+  if (lower.startsWith('#')) { const code = parseInt(lower.slice(1), 10); return Number.isFinite(code) && (code === 9 || code === 10 || code === 13 || code > 31) && code < 0x10ffff ? String.fromCodePoint(code) : ''; }
   return m;
 });
 /** Readable text: scripts, styles, templates and comments removed; block tags become line breaks. */
