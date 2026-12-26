@@ -50,7 +50,10 @@ export function parseSwarmConfig(value:unknown):SwarmConfig{
 }
 /** Recursively redacts every string and bounds depth, breadth and string length before anything reaches the browser. */
 export function sanitize(value:unknown,depth=0):unknown{
- if(typeof value==='string')return redact(value.length>50000?value.slice(0,50000)+'…':value);
+ if(typeof value==='string'){
+  const clean=redact(value);
+  return clean.length>50000?clean.slice(0,50000)+'…':clean;
+ }
  if(value===null||typeof value==='number'||typeof value==='boolean')return value;
  if(depth>=12)return null;
  if(Array.isArray(value))return value.slice(0,500).map(v=>sanitize(v,depth+1));
