@@ -102,8 +102,11 @@ export function parseBotSchedule(value:unknown):BotSchedule|null{
  const missed=schedule.missed===undefined?'skip':schedule.missed as 'skip'|'once',tz=schedule.tz;
  if('once_at' in schedule){
   onlyKeys(schedule,['once_at','tz','missed'],'bot schedule');
-  if(typeof schedule.once_at!=='string'||!/^\d{4}-\d\d-\d\dT([01]\d|2[0-3]):[0-5]\d$/.test(schedule.once_at)||!Number.isFinite(Date.parse(schedule.once_at+'Z')))throw new BotsError(400,'Invalid one-time local date and time');
-  return {once_at:schedule.once_at,tz,missed};
+  const onceAt=typeof schedule.once_at==='string'&&/^(\d{4})-(\d\d)-(\d\d)T([01]\d|2[0-3]):[0-5]\d$/.exec(schedule.once_at);
+  const year=onceAt?Number(onceAt[1]):0,month=onceAt?Number(onceAt[2]):0,day=onceAt?Number(onceAt[3]):0;
+  const leap=year%4===0&&(year%100!==0||year%400===0),daysInMonth=month===2?(leap?29:28):[4,6,9,11].includes(month)?30:31;
+  if(!onceAt||month<1||month>12||day<1||day>daysInMonth)throw new BotsError(400,'Invalid one-time local date and time');
+  return {once_at:onceAt[0],tz,missed};
  }
  if('cron' in schedule){
   onlyKeys(schedule,['cron','tz','missed'],'bot schedule');
