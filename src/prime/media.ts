@@ -75,7 +75,7 @@ const ASPECT_RULES:[Aspect,RegExp][]=[
 ];
 const NUMBER_WORDS:Record<string,number>={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,fifteen:15,twenty:20,thirty:30,forty:40,'forty-five':45,fifty:50,sixty:60,ninety:90};
 function duration(text:string):number|undefined{
- const m=/\b(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|forty-five|fifty|sixty|ninety)[- ]?(s|sec|secs|second|seconds|m|min|mins|minute|minutes)\b/i.exec(text);
+ const m=/\b(\d{1,3}(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|forty-five|fifty|sixty|ninety)[- ]?(s|sec|secs|second|seconds|m|min|mins|minute|minutes)\b/i.exec(text);
  if(!m)return undefined;
  const n=/^\d/.test(m[1])?Number(m[1]):NUMBER_WORDS[m[1].toLowerCase()],unit=m[2].toLowerCase(),seconds=unit.startsWith('m')?n*60:n;
  return seconds>=1&&seconds<=600?seconds:undefined;
