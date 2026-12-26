@@ -2,6 +2,7 @@ import {createReadStream,statSync,accessSync,constants as fsConstants} from 'nod
 import {realpath,stat} from 'node:fs/promises';
 import {extname,isAbsolute,join,parse as parsePath,resolve,sep} from 'node:path';
 import {redact} from '../code/workspace.js';
+import {deadlineSignal} from '../deadline.js';
 /**
  * Turns a generator's answer into a media file Prime can serve. Providers answer in four shapes: inline base64 (ElevenLabs
  * `audio_base64`, Together `b64_json`, Gemini `inlineData`, Imagen `bytesBase64Encoded`, data URLs such as OpenRouter's
@@ -299,7 +300,7 @@ export class MediaCollector {
  }
  private async openUrl(capability:string,source:Extract<MediaSource,{kind:'url'}>,signal?:AbortSignal):Promise<Opened>{
   let url=this.allowed(capability,source.url);
-  const timeout=AbortSignal.timeout(this.options.config.fetchTimeoutMs),both=signal?AbortSignal.any([signal,timeout]):timeout;
+  const both=deadlineSignal(this.options.config.fetchTimeoutMs,signal);
   for(let hop=0;;hop++){
    const response=await this.fetchImpl(url,{redirect:'manual',signal:both,headers:{accept:'image/*,video/*,audio/*'}});
    if(response.status>=300&&response.status<400){

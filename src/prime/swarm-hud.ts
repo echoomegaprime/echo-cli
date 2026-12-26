@@ -6,6 +6,7 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import {isAbsolute,join} from 'node:path';
 import {object,unwrap,type SdkBroker} from './hub.js';
 import {WorkspaceHttpError,type WorkspaceBridge} from './workspace.js';
+import {deadlineSignal} from '../deadline.js';
 
 type Member=Awaited<ReturnType<WorkspaceBridge['requireApproved']>>;
 export interface HudConfig {
@@ -78,7 +79,7 @@ async function readJson(response:Response,limit:number){
  }finally{await reader.cancel().catch(()=>{});}
 }
 async function certificate(signal:AbortSignal){
- const data=await readJson(await fetch('http://127.0.0.1:8365/api/certificate',{redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(4000)])}),65536);
+ const data=await readJson(await fetch('http://127.0.0.1:8365/api/certificate',{redirect:'error',signal:deadlineSignal(4000,signal)}),65536);
  const status=typeof data.status==='string'&&/^[\w -]{1,64}$/.test(data.status)?data.status:'unknown';
  const releaseSha=typeof data.releaseSha==='string'&&/^[0-9a-f]{7,64}$/.test(data.releaseSha)?data.releaseSha:null;
  const verificationUrl=typeof data.verificationUrl==='string'&&/^https:\/\/(?:cert|tracker-cp)\.echo-op\.com\/(?:\?certification=|v1\/certifications\/)cert_[a-f0-9]+(?:\/verdict\/verify)?$/.test(data.verificationUrl)?data.verificationUrl:null;
@@ -219,7 +220,7 @@ class SwarmHud{
  private trace(path:string,signal:AbortSignal,events=false){
   return fetch(this.config.traceUrl+path,{redirect:'error',cache:'no-store',credentials:'omit',
    headers:{authorization:'Bearer '+this.config.traceToken,accept:events?'text/event-stream':'application/json'},
-   signal:AbortSignal.any([signal,AbortSignal.timeout(events?910000:10000)])});
+   signal:deadlineSignal(events?910000:10000,signal)});
  }
  private async stream(run:string,req:IncomingMessage,res:ServerResponse,workspace:WorkspaceBridge,uid:string,signal:AbortSignal){
   const response=await this.trace('/runs/'+run+'/events',signal,true);

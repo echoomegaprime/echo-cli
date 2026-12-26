@@ -5,6 +5,7 @@ import {redact} from '../code/workspace.js';
 import {WorkspaceHttpError} from './workspace.js';
 import {sanitize} from './swarm.js';
 import {botWorkspaceRequest} from './bot-workspace.js';
+import {deadlineSignal} from '../deadline.js';
 /**
  * Client for echoBots: always-on governed agents served by the loopback `echo-adk-api` service (contract
  * docs/echo-code/ECHO_ADK_API_CONTRACT.md, frozen 2026-11-04). Consumed exactly the way swarm.ts consumes the
@@ -254,7 +255,7 @@ export class BotsClient {
   let response:Response;
   try{
    response=await fetch(url,{method,redirect:'error',headers:init.body===undefined?{accept:'application/json'}:{accept:'application/json','content-type':'application/json'},
-    body:init.body===undefined?undefined:JSON.stringify(init.body),signal:AbortSignal.any([AbortSignal.timeout(ms),...(signal?[signal]:[])])});
+    body:init.body===undefined?undefined:JSON.stringify(init.body),signal:deadlineSignal(ms,signal)});
   }catch(error){
    if(signal?.aborted)throw new BotsError(499,'Interrupted'+unknownNote,'cancelled',uncertain);
    if(error instanceof Error&&error.name==='TimeoutError')throw new BotsError(504,'echoBots service timed out after '+Math.round(ms/1000)+' s; outcome unknown','timeout',uncertain);

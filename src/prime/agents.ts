@@ -3,6 +3,7 @@ import {validateEndpoint} from '../code/model.js';
 import {redact} from '../code/workspace.js';
 import {sanitize} from './swarm.js';
 import {WorkspaceHttpError} from './workspace.js';
+import {deadlineSignal} from '../deadline.js';
 /**
  * Client for the loopback `echo-adk-api` service (Echo ADK agent definitions and governed runs), consumed exactly the way
  * swarm.ts consumes the Maximalist worker: plain fetch with `redirect:'error'`, one reviewed loopback origin, fixed routes,
@@ -152,7 +153,7 @@ export class AdkClient {
   let response:Response;
   try{
    response=await fetch(url,{method,redirect:'error',headers:body===undefined?{accept:'application/json'}:{accept:'application/json','content-type':'application/json'},
-    body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.any([AbortSignal.timeout(ms),...(signal?[signal]:[])])});
+    body:body===undefined?undefined:JSON.stringify(body),signal:deadlineSignal(ms,signal)});
   }catch(error){
    if(signal?.aborted)throw new AdkError(499,'Interrupted');
    if(error instanceof Error&&error.name==='TimeoutError')throw new AdkError(504,'Echo ADK timed out after '+Math.round(ms/1000)+' s; outcome unknown');

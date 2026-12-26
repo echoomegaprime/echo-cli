@@ -2,6 +2,7 @@ import {debuglog} from 'node:util';
 import {validateEndpoint} from '../code/model.js';
 import {redact} from '../code/workspace.js';
 import {WorkspaceHttpError} from './workspace.js';
+import {deadlineSignal} from '../deadline.js';
 /**
  * Client for the ShadowGlass control relay — the Commander's OWN signed-in Chrome, driven through the
  * browser extension's loopback relay (POST <relay>/rpc, `{type, ...}` → `{ok, data?, error?}`). Prime runs on
@@ -98,7 +99,7 @@ export class BrowserClient {
   let response:Response;
   try{
    response=await fetch(url,{method:'POST',redirect:'error',headers:{accept:'application/json','content-type':'application/json'},
-    body:JSON.stringify({type,...args}),signal:AbortSignal.any([AbortSignal.timeout(ms),...(signal?[signal]:[])])});
+    body:JSON.stringify({type,...args}),signal:deadlineSignal(ms,signal)});
   }catch(error){
    if(signal?.aborted)throw new BrowserError(499,'Interrupted');
    if(error instanceof Error&&error.name==='TimeoutError')throw new BrowserError(504,'ShadowGlass relay timed out after '+Math.round(ms/1000)+' s; outcome unknown');
@@ -121,8 +122,7 @@ export class BrowserClient {
   // Two 5 s attempts fit the systems panel's 12 s budget. Only the read-only probe may retry.
   for(let attempt=0;attempt<2;attempt++){
    if(signal?.aborted)throw new BrowserError(499,'Interrupted');
-   const deadline=AbortSignal.timeout(5000);
-   const probe=signal?AbortSignal.any([deadline,signal]):deadline;
+   const probe=deadlineSignal(5000,signal);
    try{
     const response=await fetch(url,{method:'GET',redirect:'error',headers:{accept:'application/json'},signal:probe});
     if(!response.ok){
@@ -137,7 +137,7 @@ export class BrowserClient {
    }catch(error){
     if(signal?.aborted)throw new BrowserError(499,'Interrupted');
     if(error instanceof BrowserError&&error.status!==504)throw error;
-    if(deadline.aborted)continue;
+    if(probe.aborted)continue;
     if(error instanceof BrowserError)throw error;
     throw new BrowserError(502,'ShadowGlass relay unreachable at '+this.origin.origin);
    }

@@ -1,9 +1,9 @@
 /** Read-only owner diagnostics. Never relay incoming headers, redirects, or raw upstream data. */
+import {deadlineSignal} from '../deadline.js';
 type Status = {configured:boolean;available:boolean;reason:string};
 const unavailable = (reason:string, configured=true):Status => ({configured,available:false,reason});
 async function statusJson(url:string, parent?:AbortSignal):Promise<Record<string,unknown>> {
- const deadline=AbortSignal.timeout(4000);
- const signal=parent?AbortSignal.any([parent,deadline]):deadline;
+ const signal=deadlineSignal(4000,parent);
  const response=await fetch(url,{signal,redirect:'error',credentials:'omit',cache:'no-store',headers:{accept:'application/json'}});
  if(response.status!==200||!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type')??'')||!response.body){
   await response.body?.cancel();

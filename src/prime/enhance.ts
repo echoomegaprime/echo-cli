@@ -6,6 +6,7 @@ import {redactBuild} from './build.js';
 import {classifyPrompt,type MediaKind} from './media.js';
 import {classifyAdult} from './adult.js';
 import {WorkspaceHttpError} from './workspace.js';
+import {deadlineSignal} from '../deadline.js';
 /**
  * "Enhance prompt": one turn on exactly the provider the user chose (claude | gpt | grok | argon | qwen), through the
  * same ModelRouter the chat uses, with a mode-specific system prompt. The provider rewrites the prompt as a craft
@@ -181,16 +182,16 @@ export class PromptEnhancer {
   this.admit(sessionKey);
   const started=this.now(),turn=this.router.turn(provider),label=modelLabel(provider,this.router.config);
   debug('%j',{event:'prime_enhance_started',mode,provider,inputChars:text.length});
-  const timeout=AbortSignal.timeout(this.timeoutMs),combined=signal?AbortSignal.any([signal,timeout]):timeout;
+  const combined=deadlineSignal(this.timeoutMs,signal);
   let action;
   try{action=await turn.model.next([{role:'system',content:ENHANCE_SYSTEM[mode]+'\n'+(forBuild?OUTPUT_CONTRACT_BUILD:OUTPUT_CONTRACT)},{role:'user',content:'PROMPT TO ENHANCE:\n'+text}],combined);}
   catch(error){
    const reason=error instanceof Error?redact(error.message).slice(0,300):'provider failed';
    debug('%j',{event:'prime_enhance_refused',mode,provider,reason,durationMs:this.now()-started});
    if(signal?.aborted)throw new EnhanceError(499,'Interrupted');
-   this.failed.set(provider,{category:AUTH_FAILURE.test(reason)?'auth':error instanceof ProviderUnavailableError?'unavailable':timeout.aborted?'timeout':'error',reason:reason.slice(0,200),at:new Date(this.now()).toISOString()});
+   this.failed.set(provider,{category:AUTH_FAILURE.test(reason)?'auth':error instanceof ProviderUnavailableError?'unavailable':combined.aborted?'timeout':'error',reason:reason.slice(0,200),at:new Date(this.now()).toISOString()});
    if(error instanceof ProviderUnavailableError)throw new EnhanceError(503,reason);
-   if(timeout.aborted)throw new EnhanceError(504,label+' did not answer within '+Math.round(this.timeoutMs/1000)+' s; no other provider was used');
+   if(combined.aborted)throw new EnhanceError(504,label+' did not answer within '+Math.round(this.timeoutMs/1000)+' s; no other provider was used');
    throw new EnhanceError(502,label+' failed: '+reason+'; no other provider was used');
   }
   turn.answered();this.failed.delete(provider);

@@ -6,6 +6,7 @@ import {WorkspaceHttpError} from './workspace.js';
 import type {MediaOutcomes} from './media-outcomes.js';
 import {DEFAULT_GATE_CALL_KINDS} from './media-collect.js';
 import {ADULT_STYLES,ROUTER_CAP_IDS,adultFields,adultPolicy,classifyAdult,isRouterCap,type AdultRefusalCode,type AdultStyle} from './adult.js';
+import {deadlineSignal} from '../deadline.js';
 /**
  * Auto media routing: the user types a prompt, Prime classifies it (image / video / music / sfx / voice / image-edit,
  * or chat when nothing creative is asked), asks the live SDK catalog (kind-scoped searches through the SDK broker) which
@@ -132,8 +133,8 @@ function parseModelClassification(content:string):{kind:MediaKind;styles:StyleCu
  * result; a failed or malformed answer leaves the rules result and says why. The prompt text never leaves this process
  * unredacted. */
 export async function classifyWithModel(router:ModelRouter,text:string,rules:Classification,options:{timeoutMs?:number;signal?:AbortSignal;provider?:'qwen'}={}):Promise<Classification>{
- const turn=router.turn(options.provider??'qwen'),timeout=AbortSignal.timeout(options.timeoutMs??15000);
- const signal=options.signal?AbortSignal.any([options.signal,timeout]):timeout;
+ const turn=router.turn(options.provider??'qwen');
+ const signal=deadlineSignal(options.timeoutMs??15000,options.signal);
  try{
   const action=await turn.model.next([{role:'system',content:CLASSIFY_SYSTEM},{role:'user',content:redact(text).slice(0,MEDIA_MAX_TEXT)}],signal);
   turn.answered();

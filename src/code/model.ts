@@ -1,5 +1,6 @@
 import { redact } from './workspace.js';
 import type { Message } from './sessions.js';
+import { deadlineSignal } from '../deadline.js';
 export type Action = { action: 'list' | 'read'; path: string } | { action: 'search'; query: string } | { action: 'propose'; path: string; content: string } | { action: 'final'; content: string }
   | { action: 'tool'; tool: string; args: Record<string, unknown> } | { action: 'tools'; calls: { tool: string; args: Record<string, unknown> }[] };
 export interface Model { next(messages: Message[], signal?: AbortSignal): Promise<Action> }
@@ -61,7 +62,7 @@ export class LocalModel implements Model {
       const response = await fetch(new URL(path, this.endpoint), {
         method: body ? 'POST' : 'GET', redirect: 'error',
         headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.any([AbortSignal.timeout(this.timeoutMs), ...(signal ? [signal] : [])]),
+        signal: deadlineSignal(this.timeoutMs, signal),
       });
       if (!response.ok) { await response.body?.cancel(); throw new Error(`Local model HTTP ${response.status}`); }
       const reader = response.body?.getReader(); if (!reader) throw new Error('Empty local model response');

@@ -8,6 +8,7 @@ import {debuglog} from 'node:util';
 import {childEnv} from '../code/providers.js';
 import {redact} from '../code/workspace.js';
 import {validateEndpoint} from '../code/model.js';
+import {deadlineSignal} from '../deadline.js';
 import {WorkspaceHttpError} from './workspace.js';
 
 export const BUILD_ENGINES = ['gpt', 'grok', 'gemini', 'claude'] as const;
@@ -328,13 +329,13 @@ export class BuildRunner {
   const until=Date.now()+(this.options.readyMs??BUILD_LIMITS.readyMs);
   while(Date.now()<until){
    if(signal.aborted)throw new BuildError(409,'Build interrupted or wall budget exceeded');
-   try{const r=await fetch('http://127.0.0.1:'+e.build.preview.port+'/',{redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(1500)])});await r.body?.cancel();if(r.ok)return;}catch{ /* The supervised server may still be starting. */ }
+   try{const r=await fetch('http://127.0.0.1:'+e.build.preview.port+'/',{redirect:'error',signal:deadlineSignal(1500,signal)});await r.body?.cancel();if(r.ok)return;}catch{ /* The supervised server may still be starting. */ }
    await delay(100,signal);
   }
   throw new BuildError(502,'App did not answer successfully on its assigned port');
  }
  private async execute(e:Entry,external:AbortSignal) {
-  const signal=AbortSignal.any([external,AbortSignal.timeout(this.options.wallMs??BUILD_LIMITS.wallMs)]);
+  const signal=deadlineSignal(this.options.wallMs??BUILD_LIMITS.wallMs,external);
   await this.allocate(e);this.safe(e.build.workspace,true);
   if(e.mode==='build') {
    this.status(e,'scaffolding','Preparing the Echo sandbox contract');
@@ -433,7 +434,7 @@ export class BuildRunner {
   }
   if(d.target!=='vercel'||!this.config.deploy?.vercel)throw new BuildError(400,'Deployment target is not enabled');
   const plan=this.deploymentPlan(id,'vercel');if(d.targetRef!==plan.targetRef)throw new BuildError(409,'Review and confirm the current exact Vercel organization and project');
-  const controller=new AbortController();e.controller=controller;const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(300000)]);
+  const controller=new AbortController();e.controller=controller;const signal=deadlineSignal(300000,controller.signal);
   let result:unknown;
   e.task=(async()=>{
    await this.command(e,{cmd:'vercel',args:['whoami']},signal);
@@ -451,7 +452,7 @@ export class BuildRunner {
   if(d.confirm!==true)throw new BuildError(400,'Confirm private repository creation');
   if(e.task||e.stopping||!['running','hibernated'].includes(e.build.status))throw new BuildError(409,'An idle build is required');
   if(e.build.repo)return structuredClone(e.build.repo);
-  const controller=new AbortController();e.controller=controller;const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(120000)]);
+  const controller=new AbortController();e.controller=controller;const signal=deadlineSignal(120000,controller.signal);
   e.task=(async()=>{
    const login=(await this.command(e,{cmd:'gh',args:['api','user','--jq','.login']},signal)).trim();
    if(login!=='echoomegaprime')throw new BuildError(403,'gh must be logged in as echoomegaprime');
@@ -488,7 +489,7 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
  const origin='http://127.0.0.1:'+port,url=new URL('/'+path,origin);
  if(url.origin!==origin)throw new BuildError(400,'Preview origin refused');
  let r:Response;
- try{r=await fetch(url,{redirect:'error',headers:{accept:'*/*','accept-encoding':'identity'},signal:AbortSignal.any([AbortSignal.timeout(10000),...(signal?[signal]:[])])});}
+ try{r=await fetch(url,{redirect:'error',headers:{accept:'*/*','accept-encoding':'identity'},signal:deadlineSignal(10000,signal)});}
  catch{throw new BuildError(502,'Preview unavailable or redirect refused');}
  const reader=r.body?.getReader(),chunks:Uint8Array[]=[];let size=0;
  try {

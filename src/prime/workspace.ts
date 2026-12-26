@@ -2,6 +2,7 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import {debuglog} from 'node:util';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import type {UploadStore} from './uploads.js';
+import {deadlineSignal} from '../deadline.js';
 const UPLOAD_ATTACHMENT_ID=/^upl_[0-9a-f]{32}$/;
 
 const debug=debuglog('echo-prime-workspace');
@@ -104,8 +105,7 @@ export class WorkspaceBridge {
   // ESH first checks status, then dispatches once. Each connector call may
   // initialize for20s and wait90s; local preferences retain the20s budget.
   const actionBudget=typeof action==='string'&&!tenantSafeActions.has(action)?(action==='esh'?220000:115000):undefined;
-  const deadline=AbortSignal.timeout(actionBudget??operationBudgets[path]??20000);
-  const combined=signal?AbortSignal.any([deadline,signal]):deadline;
+  const combined=deadlineSignal(actionBudget??operationBudgets[path]??20000,signal);
   try{
    const response=await fetch(this.origin+path,{method:body===undefined?'GET':'POST',headers,body,signal:combined,redirect:'manual'});
    if(response.status>=300&&response.status<400){await response.body?.cancel();throw new WorkspaceHttpError(502,'Workspace redirect refused');}

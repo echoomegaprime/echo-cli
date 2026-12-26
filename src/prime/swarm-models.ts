@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {object,unwrap,type SdkBroker} from './hub.js';
 import {WorkspaceHttpError} from './workspace.js';
+import {deadlineSignal} from '../deadline.js';
 
 const allowed=/^[a-z0-9][a-z0-9_-]{0,48}$/;
 const modelId=/^[@a-zA-Z0-9][a-zA-Z0-9@._/-]{0,159}$/;
@@ -34,7 +35,7 @@ export function inventory(roster:unknown,health:unknown,now=Date.now(),enabled=f
 export async function swarmModels(signal:AbortSignal,enabled=false){
  const [roster,health]=await Promise.all([
   readFile('/var/lib/echo/maximalist-fleet/roster.json','utf8').then(s=>s.length<=1048576?JSON.parse(s):{}).catch(()=>({})),
-  fetch('http://127.0.0.1:8358/health',{redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(3000)])})
+  fetch('http://127.0.0.1:8358/health',{redirect:'error',signal:deadlineSignal(3000,signal)})
    .then(async r=>r.ok&&r.headers.get('content-type')?.includes('application/json')?await r.json():{}).catch(()=>({}))
  ]);
  return inventory(roster,health,Date.now(),enabled);

@@ -3,6 +3,7 @@ import {debuglog} from 'node:util';
 import {validateEndpoint} from '../code/model.js';
 import {redact} from '../code/workspace.js';
 import {WorkspaceHttpError} from './workspace.js';
+import {deadlineSignal} from '../deadline.js';
 /**
  * Client for the 40-seat "Maximalist Swarm Fusion Brain" worker (a reconstruction; its results always say
  * profile MAXIMALIST_RECONSTRUCTED, historical_parity false). The worker is a loopback FastAPI service with no auth, so this
@@ -74,7 +75,7 @@ export class SwarmClient {
   let response:Response;
   try{
    response=await fetch(url,{method:body===undefined?'GET':'POST',redirect:'error',headers:body===undefined?{accept:'application/json'}:{accept:'application/json','content-type':'application/json'},
-    body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.any([AbortSignal.timeout(ms),...(signal?[signal]:[])])});
+    body:body===undefined?undefined:JSON.stringify(body),signal:deadlineSignal(ms,signal)});
   }catch(error){
    if(signal?.aborted)throw new SwarmError(499,'Interrupted');
    if(error instanceof Error&&error.name==='TimeoutError')throw new SwarmError(504,'Swarm worker timed out after '+Math.round(ms/1000)+' s; outcome unknown');

@@ -6,6 +6,7 @@ import {BOTS_LIMITS,BotsClient,BotsError,parseBotSchedule,parseBotUpdate,type Bo
 import {object,unwrap,type Capability,type SdkBroker} from '../../prime/hub.js';
 import {WorkspaceHttpError} from '../../prime/workspace.js';
 import {redact} from '../workspace.js';
+import {deadlineSignal} from '../../deadline.js';
 /**
  * Owner-admitted agent/bot management and bounded delegation. Definitions and leases use exact live catalog ids; an empty
  * capability list is an explicit reasoning-only worker, never a fallback for a missing tool. Delegated tasks use stable keys
@@ -521,7 +522,7 @@ export class AutoAgents {
     return admitted;
    });
    if(!accepted.runId||accepted.status==='unavailable')return accepted;
-   const deadline=Date.now()+wait,readSignal=AbortSignal.any([AbortSignal.timeout(wait||1000),...(ctx.signal?[ctx.signal]:[])]);
+   const deadline=Date.now()+wait,readSignal=deadlineSignal(wait||1000,ctx.signal);
    try{
     for(;;){
      const run=this.snapshot(await adk.status(accepted.runId,readSignal));
