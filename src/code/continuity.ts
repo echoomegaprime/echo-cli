@@ -76,6 +76,14 @@ export function prepareCheckpoint(store: SessionStore, workspace: Workspace, ses
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
+function redactRecall(value: unknown): unknown {
+  if (typeof value === 'string') return redact(value);
+  if (Array.isArray(value)) return value.map(redactRecall);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactRecall(item)]));
+  }
+  return value;
+}
 function response(value: unknown) {
   let root=record(value),error=false;
   for(let i=0;i<4;i++){
@@ -209,7 +217,7 @@ export class ContinuityClient {
  async recall(query:string,signal?:AbortSignal){
   if(typeof query!=='string'||!query.trim()||query.length>500||redact(query)!==query)throw new Error('Invalid continuity query');
   const data=await this.call('echo.continuity.recall',{query},signal);
-  const text=redact(JSON.stringify(data));
+  const text=JSON.stringify(redactRecall(data));
   debugContinuity('%j',{event:'ecf_recall',chars:Math.min(text.length,8000)});
   return {untrusted:true,context:text.slice(0,8000),truncated:text.length>8000};
  }
