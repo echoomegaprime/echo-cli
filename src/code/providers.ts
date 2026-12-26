@@ -273,9 +273,29 @@ export class CliModel implements Model {
   }
 }
 function extractJson(text: string): string {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
-  const body = fenced ? fenced[1] : text;
-  const start = body.indexOf('{'), end = body.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('no JSON');
-  return body.slice(start, end + 1);
+  for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
+    let depth = 0;
+    let quoted = false;
+    let escaped = false;
+    for (let index = start; index < text.length; index++) {
+      const character = text[index];
+      if (quoted) {
+        if (escaped) escaped = false;
+        else if (character === '\\') escaped = true;
+        else if (character === '"') quoted = false;
+        continue;
+      }
+      if (character === '"') { quoted = true; continue; }
+      if (character === '{') depth++;
+      else if (character === '}' && --depth === 0) {
+        const candidate = text.slice(start, index + 1);
+        try {
+          const value: unknown = JSON.parse(candidate);
+          if (value && typeof value === 'object' && !Array.isArray(value) && 'action' in value) return candidate;
+        } catch { /* Keep looking for the next balanced JSON object. */ }
+        break;
+      }
+    }
+  }
+  throw new Error('no JSON');
 }
