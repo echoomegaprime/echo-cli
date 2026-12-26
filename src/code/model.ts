@@ -41,7 +41,7 @@ export function parseAction(value: unknown): Action {
   throw new Error('Model returned an unsupported action');
 }
 const redactModelText = (text: string): string => text
-  .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(["'])([\s\S]*?)\2/gi, '$1$2[REDACTED]$2');
+  .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2/gi, '$1$2[REDACTED]$2');
 const redactModelValue = (text: string): string => redact(redactModelText(text));
 function redactParsed(value: unknown): unknown {
   if (typeof value === 'string') return redactModelValue(value);

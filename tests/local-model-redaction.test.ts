@@ -19,6 +19,15 @@ describe('LocalModel redaction', () => {
     });
   });
 
+  it('redacts the whole quoted secret when it contains an escaped quote', async () => {
+    const content = String.raw`before password = "first\"second" and secret: 'third\'fourth\\' after "kept"`;
+    vi.stubGlobal('fetch', vi.fn(async () => reply(modelReply({ action: 'final', content }))));
+
+    await expect(new LocalModel('http://127.0.0.1:11434', 'local').next(messages)).resolves.toEqual({
+      action: 'final', content: `before password = "[REDACTED]" and secret: '[REDACTED]' after "kept"`,
+    });
+  });
+
   it('redacts nested string arguments without changing tool names or surrounding words', async () => {
     const fakeKey = 'sk-' + 'y'.repeat(16);
     vi.stubGlobal('fetch', vi.fn(async () => reply(modelReply({
