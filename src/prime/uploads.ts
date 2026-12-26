@@ -796,7 +796,47 @@ function decodePdfHexString(hex:string):string{
 
 function extractTextFromPdfContentStream(content:string):string[]{
  const lines:string[]=[];
- const btBlocks=content.match(/BT[\s\S]*?ET/g)??[content];
+ const btBlocks:string[]=[];
+ let blockStart=-1;
+ let i=0;
+ while(i<content.length){
+  const c=content[i];
+  if(c==='%'){
+   const end=content.indexOf('\n',i+1);
+   i=end<0?content.length:end+1;
+   continue;
+  }
+  if(c==='('){
+   i++;
+   let depth=1;
+   while(i<content.length&&depth>0){
+    if(content[i]==='\\')i+=Math.min(2,content.length-i);
+    else if(content[i++]==='(')depth++;
+    else if(content[i-1]===')')depth--;
+   }
+   continue;
+  }
+  if(c==='<'){
+   if(content[i+1]==='<')i+=2;
+   else{
+    const end=content.indexOf('>',i+1);
+    i=end<0?content.length:end+1;
+   }
+   continue;
+  }
+  if(/[A-Za-z*'"]/.test(c)){
+   const start=i;
+   while(i<content.length&&/[A-Za-z0-9*'"]/.test(content[i]))i++;
+   const op=content.slice(start,i);
+   if(op==='BT'&&blockStart<0)blockStart=start;
+   else if(op==='ET'&&blockStart>=0){
+    btBlocks.push(content.slice(blockStart,i));
+    blockStart=-1;
+   }
+   continue;
+  }
+  i++;
+ }
  for(const block of btBlocks){
   let line='';
   // Scan tokens: (...) literal strings, <...> hex strings, [...] TJ arrays, Tj/'/"/Td/TD/T*
