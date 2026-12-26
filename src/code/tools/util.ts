@@ -87,7 +87,13 @@ export function compact(value: unknown, budgetChars: number): unknown {
 }
 /** Deep-redacts every string in a result (API keys, bearer tokens, private keys) before it is stored, shown or sent. */
 export function redactDeep(value: unknown): unknown {
-  return JSON.parse(redact(JSON.stringify(value ?? null)));
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'string') return redact(value);
+  if (Array.isArray(value)) return value.map(redactDeep);
+  if (typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactDeep(item)]));
+  }
+  return value;
 }
 export const errorText = (error: unknown): string => redact(error instanceof Error ? error.message : 'Tool failed').slice(0, 600);
 /** Collects every `url`/`source` string in a result (for the honest end-of-turn summary). */
