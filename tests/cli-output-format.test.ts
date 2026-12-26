@@ -3,13 +3,13 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
 
 function runCli(root: string, args: string[], preload?: string): string {
   const imports = ['--import', import.meta.resolve('tsx')];
-  if (preload) imports.push('--import', preload);
+  if (preload) imports.push('--import', pathToFileURL(preload).href);
   return execFileSync(process.execPath, [...imports, entry, ...args], {
     cwd: root,
     encoding: 'utf8',
