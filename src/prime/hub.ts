@@ -477,8 +477,13 @@ export class PrimeHub {
   if(typeof query!=='string'||!query.trim()||query.length>150)throw new Refused('Enter a bounded search');
   const rows=await bounded(()=>this.options.sdk!.search(query));
   if(!Array.isArray(rows)||rows.length>100)throw new Refused('Invalid SDK catalog');
-  for(const c of rows)if(/^echo\.[A-Za-z0-9_.-]+$/.test(c.id))this.catalog.set(c.id,{...c});
-  return rows;
+  const result:Capability[]=[];
+  for(const c of rows)if(/^echo\.[A-Za-z0-9_.-]+$/.test(c.id)){
+   const old=this.catalog.get(c.id);
+   const merged=old?{...old,registered:c.registered,health:c.health==='unknown'&&old.health?old.health:c.health}:{...c};
+   this.catalog.set(c.id,merged);result.push(merged);
+  }
+  return result;
  }
  async status(signal?:AbortSignal){
   throwIfAborted(signal);
