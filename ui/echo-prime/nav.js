@@ -28,6 +28,7 @@
    {id:'studio',label:'Creative studio',icon:'i-spark',match:{view:'studio'}},
    {id:'code-review',label:'Code review',icon:'i-code',workspace:true,match:{workspaceView:'library',primeView:'review',label:'Code review'}},
    {id:'build',label:'Echo Build',icon:'i-code',ownerOnly:true,match:{id:['open-build']}},
+   {id:'ide',label:'Echo IDE',icon:'i-code',match:{id:['open-ide']}},
   ]},
   {id:'agents',label:'Agents',items:[
    {id:'agents',label:'Agents (Echo ADK)',icon:'i-agents',match:{id:['open-agents','agents-open'],view:'agents',label:/^Agents\b/i}},

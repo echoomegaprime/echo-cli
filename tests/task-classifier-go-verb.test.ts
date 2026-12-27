@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { classifyTask } from '../src/code/task-classifier.js';
 
 describe('the verb go is not a Go-language cue by itself', () => {
+  it('does not treat a separate freshness cue as programming', () => {
+    expect(classifyTask('We are in go mode today').scores.coding).toBe(0);
+  });
+
   it.each([
     'I want to go to Paris',
     'Where should I go for dinner?',
@@ -9,6 +13,10 @@ describe('the verb go is not a Go-language cue by itself', () => {
     'How did the interview go?',
     'Did the meeting go well?',
     'Go ahead and tell me a story',
+    'Are we ready for go-live?',
+    'How do I count captured stones in go?',
+    'Are there age limits for go-karts?',
+    'We are in go mode',
   ])('classifies %s as general', (prompt) => {
     expect(classifyTask(prompt).task).toBe('general');
   });
@@ -16,6 +24,10 @@ describe('the verb go is not a Go-language cue by itself', () => {
   it.each([
     'How do I read a file in Go?',
     'How do I sort a slice in go?',
+    'Show me goroutines using go',
+    'What is a go module?',
+    'Explain go programming',
+    'How can I read a file in go?',
     'How do I sort a slice in golang?',
     'Write a function in Go that reverses a string',
     'Fix the bug in cmd/main.go',

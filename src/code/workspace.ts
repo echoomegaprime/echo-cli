@@ -63,6 +63,15 @@ function originalLineNumber(redactedLine: number, spans: RedactionSpan[]): numbe
   }
   return originalLine;
 }
+const MAX_EXCERPT = 400;
+/** The start of the line, or a window around the first match when it ends beyond that start. */
+function excerpt(line: string, query: string): string {
+  const at = line.indexOf(query);
+  if (at + query.length <= MAX_EXCERPT) return line.slice(0, MAX_EXCERPT);
+  const centered = at - Math.floor((MAX_EXCERPT - query.length) / 2);
+  const start = Math.min(centered, line.length - MAX_EXCERPT);
+  return line.slice(start, start + MAX_EXCERPT);
+}
 export interface Proposal {
   id: string; path: string; before: string | null; beforeHash: string | null;
   after: string; afterHash: string; status: 'pending' | 'applying' | 'applied' | 'reverting' | 'reverted' | 'rejected';
@@ -86,10 +95,13 @@ export class Workspace {
     let current = this.root;
     for (const part of relative(this.root, target).split(sep).filter(Boolean)) {
       current = join(current, part);
-      if (existsSync(current)) {
-        const stat = lstatSync(current);
-        if (stat.isSymbolicLink() || stat.isFile() && stat.nlink > 1) throw new Error('Linked paths are not allowed');
+      // existsSync follows links, so it would miss a link whose destination does not exist.
+      const stat = lstatSync(current, { throwIfNoEntry: false });
+      if (stat?.isSymbolicLink() || stat?.isFile() && stat.nlink > 1) {
+        throw new Error('Linked paths are not allowed');
       }
+      // Nothing can exist below a missing entry or a file.
+      if (!stat?.isDirectory()) break;
     }
     return target;
   }
@@ -111,7 +123,9 @@ export class Workspace {
     return this.names(path).slice(0, 150);
   }
   search(query: string): { path: string; line: number; text: string }[] {
-    if (!query || query.length > 200) throw new Error('Search query must contain 1-200 literal characters');
+    if (typeof query !== 'string' || !query || query.length > 200) {
+      throw new Error('Search query must contain 1-200 literal characters');
+    }
     const hits: { path: string; line: number; text: string }[] = []; let visited = 0;
     const walk = (dir: string, depth: number) => {
       if (depth > 6 || visited >= 500 || hits.length >= 40) return;
@@ -125,7 +139,9 @@ export class Workspace {
             const redacted = redact(raw);
             const spans = redactionSpans(raw);
             redacted.split('\n').forEach((line, i) => {
-              if (hits.length < 40 && line.includes(query)) hits.push({ path, line: originalLineNumber(i + 1, spans), text: line.slice(0, 400) });
+              if (hits.length >= 40 || !line.includes(query)) return;
+              const text = excerpt(line, query);
+              hits.push({ path, line: originalLineNumber(i + 1, spans), text });
             });
           }
         } catch { /* Protected, binary and oversized entries are omitted. */ }

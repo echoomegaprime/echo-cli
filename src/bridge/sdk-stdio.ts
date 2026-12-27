@@ -77,6 +77,8 @@ function redact(text: string): string {
   return out;
 }
 
+const SECRET_FIELD_RE = /^(?:x-echo-api-key|authorization|api[_-]?key)$/i;
+
 function redactResult(value: unknown): unknown {
   if (typeof value === 'string') return redact(value);
   if (Array.isArray(value)) return value.map(redactResult);
@@ -84,7 +86,7 @@ function redactResult(value: unknown): unknown {
     const result: Json = {};
     for (const [key, entry] of Object.entries(value)) {
       const redactedKey = redact(key);
-      const secretField = /^(?:x-echo-api-key|authorization|api[_-]?key)$/i.test(key);
+      const secretField = SECRET_FIELD_RE.test(key);
       const liveKeyField = apiKey.length >= 6 && key === apiKey;
       result[redactedKey] = secretField || liveKeyField ? '[REDACTED]' : redactResult(entry);
     }
@@ -102,11 +104,28 @@ interface GateOk { ok: true; body: Json; receipt: Json }
 interface GateErr { ok: false; error: string; required?: string; receipt?: Json; code?: string; hmacRequired?: true }
 type GateResult = GateOk | GateErr;
 
+/** Mask the credentials an error object holds in its own fields where the reply's text repeats them. */
+function maskHeld(text: string, error: Json): string {
+  let out = text;
+  for (const [key, value] of Object.entries(error)) {
+    if (!SECRET_FIELD_RE.test(key)) continue;
+    const held = asString(value).trim().replace(/^(?:bearer|basic)\s+/i, '');
+    if (held.length >= 6) out = out.split(held).join('[REDACTED]');
+  }
+  return out;
+}
+
 function detailOf(obj: Json): string {
+  const error = asObject(obj.error);
+  const message = asString(error.message).trim();
   const direct = asString(obj.error) || asString(obj.detail) || asString(obj.reason) || asString(obj.message);
-  if (direct) return redact(direct).slice(0, 600);
-  if (obj.detail !== undefined) return redact(JSON.stringify(redactResult(obj.detail))).slice(0, 600);
-  return '';
+  // Next to an error message, an empty detail (null, '') adds nothing.
+  const detail = message ? obj.detail || undefined : obj.detail;
+  const other = direct || (detail !== undefined ? JSON.stringify(redactResult(detail)) : '');
+  const reason = redact(maskHeld(message, error)), rest = redact(maskHeld(other, error));
+  if (!reason || !rest || reason === rest) return (reason || rest).slice(0, 600);
+  // Both are shown: a long message gives way to the other text, but keeps about half of the limit.
+  return `${reason.slice(0, Math.max(298, 598 - rest.length))}; ${rest}`.slice(0, 600);
 }
 
 /** Routing references returned by the gate, kept separate from capability-owned run IDs. These are not signed proof. */

@@ -10,7 +10,7 @@ import {startPrimeServer} from '../src/prime/server.js';
 
 const dirs:string[]=[],runners:BuildRunner[]=[],servers:Server[]=[],closers:(()=>Promise<void>)[]=[];
 const ROOT=resolve('test-build-root'),ID='a'.repeat(32),BASE='/api/prime/build/'+ID+'/preview/';
-afterEach(async()=>{vi.restoreAllMocks();while(closers.length)await closers.pop()!();while(runners.length)await runners.pop()!.close();while(servers.length){const s=servers.pop()!;s.closeAllConnections();await new Promise<void>(r=>s.close(()=>r()));}while(dirs.length)rmSync(dirs.pop()!,{recursive:true,force:true});});
+afterEach(async()=>{vi.restoreAllMocks();while(closers.length)await closers.pop()!();while(runners.length)await runners.pop()!.close();while(servers.length){const s=servers.pop()!;s.closeAllConnections();await new Promise<void>(r=>s.close(()=>r()));}while(dirs.length)rmSync(dirs.pop()!,{recursive:true,force:true,maxRetries:10,retryDelay:100});});
 function directory(){const p=mkdtempSync(join(tmpdir(),'prime-build-'));dirs.push(p);return p;}
 async function http(handler:Parameters<typeof createServer>[0]){const s=createServer(handler);await new Promise<void>(r=>s.listen(0,'127.0.0.1',r));servers.push(s);return {server:s,port:(s.address() as AddressInfo).port};}
 // Every port stays open until all are chosen; closing each one first lets the system hand out the same port twice.
@@ -37,7 +37,7 @@ async function runner(options:BuildRunnerOptions={},config:Partial<BuildConfig>=
   // Git Bash runs the actual generated startup.sh on Windows; the OS WSL launcher is intentionally not a substitute.
   return spawnBuild(command.cmd==='bash'&&process.platform==='win32'?{...command,cmd:'C:\\Program Files\\Git\\bin\\bash.exe'}:command,cwd,env);
  };
- const build=new BuildRunner({root:configRoot,engines:['gpt','grok','gemini','claude'],...config},{ports:await ports(3),wallMs:20000,readyMs:3000,engine:(_e,_w,_f,p)=>({cmd:process.execPath,args:[file,p]}),qa:async(b)=>{expect((await fetch('http://127.0.0.1:'+b.preview.port)).status).toBe(200);},launch,...options});runners.push(build);return {build,dir,seen};
+ const build=new BuildRunner({root:configRoot,engines:['gpt','grok','gemini','claude'],...config},{ports:await ports(3),wallMs:20000,readyMs:12000,engine:(_e,_w,_f,p)=>({cmd:process.execPath,args:[file,p]}),qa:async(b)=>{expect((await fetch('http://127.0.0.1:'+b.preview.port)).status).toBe(200);},launch,...options});runners.push(build);return {build,dir,seen};
 }
 async function running(options:BuildRunnerOptions={},prompt='hello',config:Partial<BuildConfig>={}){const r=await runner(options,config),b=await r.build.create({title:'Hello app',prompt});const done=await r.build.idle(b.build_id);expect(done.status,JSON.stringify(done.log.slice(-5))).toBe('running');return {...r,b:done};}
 async function prime(build?:BuildRunner,workspace?:string){

@@ -33,12 +33,38 @@ function getClient(opts: { apiKey?: string; gateway?: string } = {}): EchoClient
   );
 }
 
-async function run<T>(label: string, fn: () => Promise<T>, opts: { format?: string } = {}): Promise<void> {
+function parsePositiveInteger(value: string, optionName: string): number {
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
+    throw new Error(`${optionName} must be a whole number of at least 1`);
+  }
+  return Number(value);
+}
+
+function parseImportance(value: string): number {
+  const importance = parsePositiveInteger(value, 'Importance');
+  if (importance > 10) {
+    throw new Error('Importance must be a whole number from 1 to 10');
+  }
+  return importance;
+}
+
+function validateNumericOption(parse: () => number): number | undefined {
+  try {
+    return parse();
+  } catch (err) {
+    printError(err instanceof Error ? err.message : String(err));
+    process.exitCode = 1;
+    return undefined;
+  }
+}
+
+async function run<T>(label: string, fn: () => Promise<T>, opts: { format?: string } = {}): Promise<boolean> {
   const spinner = ora(label).start();
   try {
     const result = await fn();
     spinner.stop();
     console.log(formatOutput(result, opts.format || program.opts().format));
+    return true;
   } catch (err) {
     spinner.fail();
     if (err instanceof EchoApiError) {
@@ -46,7 +72,8 @@ async function run<T>(label: string, fn: () => Promise<T>, opts: { format?: stri
     } else {
       printError(err instanceof Error ? err.message : String(err));
     }
-    process.exit(1);
+    process.exitCode = 1;
+    return false;
   }
 }
 
@@ -99,7 +126,7 @@ program
     }
     const spinner = ora('Verifying API key...').start();
     try {
-      const client = new EchoClient(undefined, apiKey);
+      const client = new EchoClient(program.opts().gateway, apiKey);
       const health = await client.health() as Record<string, unknown>;
       config.set('apiKey', apiKey);
       spinner.succeed('Connected to Echo Prime Gateway');
@@ -134,7 +161,7 @@ program
     const checks: Array<{ name: string; status: 'ok' | 'warn' | 'fail'; detail: string }> = [];
 
     // Check API key
-    const key = opts.apiKey || getApiKey();
+    const key = getApiKey(opts.apiKey);
     if (key) {
       checks.push({ name: 'API Key', status: 'ok', detail: 'Configured' });
     } else {
@@ -142,7 +169,7 @@ program
     }
 
     // Check gateway
-    const gwUrl = opts.gateway || getGatewayUrl();
+    const gwUrl = getGatewayUrl(opts.gateway);
     checks.push({ name: 'Gateway URL', status: 'ok', detail: gwUrl });
 
     // Check connectivity
@@ -228,10 +255,12 @@ engineCmd
   .description('Search engines by keyword')
   .option('-l, --limit <n>', 'Max results', '10')
   .action(async (query: string, cmdOpts: { limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     await run(`Searching engines: "${query}"`, async () => {
-      return client.engineSearch(query, parseInt(cmdOpts.limit));
+      return client.engineSearch(query, limit);
     }, opts);
   });
 
@@ -265,10 +294,12 @@ knowledgeCmd
   .description('Search knowledge base')
   .option('-l, --limit <n>', 'Max results', '5')
   .action(async (query: string, cmdOpts: { limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     await run(`Searching knowledge: "${query}"`, async () => {
-      return client.knowledgeSearch(query, parseInt(cmdOpts.limit));
+      return client.knowledgeSearch(query, limit);
     }, opts);
   });
 
@@ -291,10 +322,12 @@ brainCmd
   .description('Search brain memories')
   .option('-l, --limit <n>', 'Max results', '10')
   .action(async (query: string, cmdOpts: { limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     await run(`Searching brain: "${query}"`, async () => {
-      return client.brainSearch(query, parseInt(cmdOpts.limit));
+      return client.brainSearch(query, limit);
     }, opts);
   });
 
@@ -304,13 +337,15 @@ brainCmd
   .option('-i, --importance <n>', 'Importance level (1-10)', '5')
   .option('-t, --tags <tags>', 'Comma-separated tags', '')
   .action(async (content: string, cmdOpts: { importance: string; tags: string }) => {
+    const importance = validateNumericOption(() => parseImportance(cmdOpts.importance));
+    if (importance === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     const tags = cmdOpts.tags ? cmdOpts.tags.split(',').map(t => t.trim()) : [];
-    await run('Storing to brain...', async () => {
-      return client.brainIngest(content, parseInt(cmdOpts.importance), tags);
+    const stored = await run('Storing to brain...', async () => {
+      return client.brainIngest(content, importance, tags);
     }, opts);
-    printSuccess('Memory stored.');
+    if (stored) printSuccess('Memory stored.');
   });
 
 brainCmd
@@ -394,11 +429,13 @@ program
   .option('-s, --sources <sources>', 'Comma-separated sources: engines,knowledge,brain', 'engines,knowledge,brain')
   .option('-l, --limit <n>', 'Max results per source', '5')
   .action(async (query: string, cmdOpts: { sources: string; limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     const sources = cmdOpts.sources.split(',').map(s => s.trim());
     await run(`Searching: "${query}"`, async () => {
-      return client.search(query, sources, parseInt(cmdOpts.limit));
+      return client.search(query, sources, limit);
     }, opts);
   });
 
@@ -411,10 +448,12 @@ toolsCmd
   .option('-c, --category <cat>', 'Filter by category')
   .option('-l, --limit <n>', 'Max results', '10')
   .action(async (query: string, cmdOpts: { category?: string; limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     await run(`Searching tools: "${query}"`, async () => {
-      return client.toolSearch(query, cmdOpts.category, parseInt(cmdOpts.limit));
+      return client.toolSearch(query, cmdOpts.category, limit);
     }, opts);
   });
 
@@ -599,10 +638,12 @@ dashCmd
   .description('View audit log')
   .option('-l, --limit <n>', 'Max entries', '50')
   .action(async (cmdOpts: { limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     await run('Fetching audit log...', async () => {
-      return client.dashboardAudit(parseInt(cmdOpts.limit));
+      return client.dashboardAudit(limit);
     }, opts);
   });
 
@@ -774,10 +815,12 @@ agiCmd
   .description('Show AGI learning history')
   .option('-l, --limit <n>', 'Max entries', '20')
   .action(async (cmdOpts: { limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     await run('Fetching learning history...', async () => {
-      return client.agiLearningHistory(parseInt(cmdOpts.limit));
+      return client.agiLearningHistory(limit);
     }, opts);
   });
 
@@ -876,7 +919,7 @@ program
   .action(async (email: string, opts: { name?: string }) => {
     const spinner = ora('Creating your account...').start();
     try {
-      const baseUrl = program.opts().gateway || 'https://echo-sdk-gateway.bmcii1976.workers.dev';
+      const baseUrl = getGatewayUrl(program.opts().gateway);
       const resp = await fetch(`${baseUrl}/auth/signup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -932,7 +975,7 @@ program
     const spinner = ora('Verifying API key...').start();
 
     try {
-      const client = getClient({ apiKey });
+      const client = getClient({ apiKey, gateway: program.opts().gateway });
       const whoami = await client.authWhoami() as { type: string; tenant_id: string; tenant?: { name: string; plan: string } };
       spinner.stop();
       printSuccess(`Logged in as ${whoami.tenant?.name || whoami.tenant_id} (${whoami.tenant?.plan || 'unknown'} plan)`);
@@ -957,12 +1000,25 @@ program
   .command('plans')
   .description('Show available SDK plans and pricing')
   .action(async () => {
-    const baseUrl = program.opts().gateway || 'https://echo-sdk-gateway.bmcii1976.workers.dev';
+    const baseUrl = getGatewayUrl(program.opts().gateway);
     const spinner = ora('Loading plans...').start();
     try {
       const resp = await fetch(`${baseUrl}/auth/plans`, { headers: { 'Content-Type': 'application/json' } });
-      const json = await resp.json() as { data: { plans: Array<{ id: string; name: string; price_monthly: number; daily_limit: number; features: string[] }> } };
+      const json = await resp.json() as {
+        success: boolean;
+        data: {
+          plans: Array<{
+            id: string; name: string; price_monthly: number; daily_limit: number; features: string[];
+          }>;
+        };
+        error?: { message: string };
+      };
       spinner.stop();
+      if (!json.success) {
+        printError(json.error?.message || 'Failed to load plans');
+        process.exit(1);
+      }
+
       console.log('');
       printHeader('Echo SDK Plans');
       console.log('');
@@ -980,6 +1036,7 @@ program
     } catch (err) {
       spinner.fail();
       printError(err instanceof Error ? err.message : 'Failed to load plans');
+      process.exit(1);
     }
   });
 
@@ -991,7 +1048,8 @@ program
   .option('-p, --provider <provider>', 'Payment provider: stripe or paypal', 'stripe')
   .option('-i, --interval <interval>', 'Billing interval: monthly or annual', 'monthly')
   .action(async (plan: string, opts: { provider: string; interval: string }) => {
-    const key = getApiKey();
+    const globalOpts = program.opts();
+    const key = getApiKey(globalOpts.apiKey);
     if (!key) {
       printError('Not logged in. Run: echo signup <email> or echo login <key>');
       process.exit(1);
@@ -999,10 +1057,10 @@ program
 
     const spinner = ora(`Creating ${opts.provider} checkout for ${plan} plan...`).start();
     try {
-      const client = getClient();
+      const baseUrl = getGatewayUrl(globalOpts.gateway);
+      const client = getClient({ apiKey: key, gateway: baseUrl });
       const whoami = await client.authWhoami() as { tenant_id: string };
 
-      const baseUrl = program.opts().gateway || 'https://echo-sdk-gateway.bmcii1976.workers.dev';
       const resp = await fetch(`${baseUrl}/auth/checkout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -211,7 +211,7 @@ class SwarmHud{
    if(!validId.test(run))throw new Error('Invalid run');
   }catch{
    // A timeout may still have incurred a charge. Never refund or replay an uncertain submission.
-   this.finish(request,null);
+   try{this.finish(request,null);}catch{/* The reservation stays charged either way. */}
    deny(502,'Swarm submission could not be verified. Do not resubmit automatically.');
   }
   this.accept(request,run);
