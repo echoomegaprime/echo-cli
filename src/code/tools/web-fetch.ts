@@ -102,11 +102,22 @@ const SCRIPT_END = /<\/script\s*>/.source;
 const SCRIPT_BODY = '(?:<!--(?!-?>)(?:'
   + `<script(?=[\\s/>])[\\s\\S]*?(?:${SCRIPT_END}|(?=-->)|$)|(?!-->|${SCRIPT_END})[\\s\\S]`
   + ')*|[\\s\\S])*?';
-const COMMENT_SCRIPT_STYLE = new RegExp([
+const COMMENT_SCRIPT_STYLE = [
   /<!--[\s\S]*?-->/.source,
   `<script\\b[^>]*>${SCRIPT_BODY}(?:${SCRIPT_END}|$)`,
   /<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/.source,
-].join('|'), 'gi');
+].join('|');
+// The rest of an opening tag; a > inside a quoted attribute value does not end it.
+const TAG_REST = /(?:=\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))|[^>])*(?:>|$)/.source;
+// Elements whose content is plain text, so a tag or comment opener shown inside them opens nothing.
+const TEXT_ELEMENT = '<(textarea|title|iframe|noembed|noframes|xmp)(?=[\\s/>])'
+  + `${TAG_REST}[\\s\\S]*?(?:</\\1\\s*>|$)`;
+// A template holds markup: its own closing tag does not count inside any of the blocks above,
+// and a script or style tag that is only text or an attribute value there must not open a block.
+const TEMPLATE = '<template\\b[^>]*>'
+  + `(?:${COMMENT_SCRIPT_STYLE}|${TEXT_ELEMENT}|<[a-z]${TAG_REST}|[\\s\\S])*?`
+  + '(?:</template\\s*>|$)';
+const HIDDEN_BLOCK = new RegExp(`${COMMENT_SCRIPT_STYLE}|${TEMPLATE}`, 'gi');
 /** Readable text: scripts, styles, templates and comments removed; block tags become line breaks. */
 export function pageText(html: string): { title: string | null; text: string } {
   // Repeat until stable: removing one block can join the text around it into a new comment or tag.
@@ -116,15 +127,8 @@ export function pageText(html: string): { title: string | null; text: string } {
     if (pass === STRIP_PASSES) return { title: null, text: '' };
     previous = body;
     // A script, style or template that never closes swallows the rest of the page, as it does in a browser.
-    // Comments, scripts and styles go in one scan, so whichever opens first decides what is inside it.
-    // They get their own until-stable loop: removing one can join the text around it into another.
-    for (let before = '', n = 0; before !== body; n++) {
-      if (n === STRIP_PASSES) return { title: null, text: '' };
-      before = body;
-      body = body.replace(COMMENT_SCRIPT_STYLE, '');
-    }
-    // Templates hold markup, so a closing tag inside their comments or scripts must be gone first.
-    body = body.replace(/<template\b[^>]*>[\s\S]*?(?:<\/template\s*>|$)/gi, '');
+    // All of them and comments go in one scan, so whichever opens first decides what is inside it.
+    body = body.replace(HIDDEN_BLOCK, '');
   }
   // An unterminated comment hides the rest of the page.
   const open = body.indexOf('<!--');

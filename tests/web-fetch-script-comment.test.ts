@@ -69,6 +69,28 @@ describe('web_fetch comment opener inside a script or style', () => {
     expect(pageText(html).text).toBe('After');
   });
 
+  it.each([
+    '<textarea><style>example CSS</textarea>',
+    '<textarea rows="2"><script>example code</textarea>',
+    '<textarea><!-- example</textarea>',
+    '<title><style>example</title>',
+    '<div title="<style>">example</div>',
+    "<div title='<script>'>example</div>",
+    script,
+    style,
+  ])('keeps the text after a template that shows a tag as plain text (case %#)', content => {
+    const html = `<p>Before</p><template>${content}</template><p>Between</p>${comment}<p>After</p>`;
+    expect(pageText(html)).toEqual({ title: null, text: 'Before\n\nBetween\n\nAfter' });
+    expect(pageText(`<template>${content}</template><p>After</p>`).text).toBe('After');
+  });
+
+  it('removes a whole template whose script or text area mentions its closing tag', () => {
+    for (const tag of ['script', 'style', 'textarea']) {
+      const html = `<template><${tag}></template></${tag}> SECRET</template><p>After</p>`;
+      expect(pageText(html).text).toBe('After');
+    }
+  });
+
   it('removes a whole template whose comment mentions its closing tag', () => {
     const html = '<template><!-- </template> --> SECRET</template><p>After</p>';
     expect(pageText(html).text).toBe('After');
