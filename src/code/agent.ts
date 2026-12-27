@@ -95,7 +95,10 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
       if (options.stepBudget) options.stepBudget.remaining--;
       const action = await abortable(() => model.next(messages, signal), signal);
       if (signal?.aborted) { status = 'interrupted'; break; }
-      store.append(sessionId, { role: 'assistant', content: JSON.stringify(action) });
+      const storedAction = action.action === 'propose'
+        ? { ...action, path: redact(action.path), content: redact(action.content) === action.content ? action.content : '[REDACTED]' }
+        : action;
+      store.append(sessionId, { role: 'assistant', content: JSON.stringify(storedAction) });
       if (action.action === 'final') { answer = redact(action.content); status = 'completed'; break; }
       let result: unknown, label: string = action.action, stop = false;
       try {
