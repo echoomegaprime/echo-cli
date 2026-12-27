@@ -177,7 +177,6 @@ const SIGNED_OUT = /\b(?:authenticat\w*|oauth|unauthori[sz]ed|not (?:logged|sign
 export const SIGNED_OUT_MS = 10 * 60 * 1000;
 
 export class ModelRouter {
-  private instances = new Map<string, Model>();
   private history = new Map<ModelId, AnswerInfo>();
   private probes = new Map<ModelId, { at: number; probe: Promise<Probe> }>();
   private failures = new Map<ModelId, FailureInfo & { atMs: number }>();
@@ -233,12 +232,6 @@ export class ModelRouter {
     return sessionModelName(id, variant === undefined || id === 'qwen' ? this.config : withVariant(this.config, id, variant));
   }
   private requested(id: ModelId, variant?: string): string | null { return variant ?? (id === 'qwen' ? this.config.model : this.config.cli[id]?.model ?? null); }
-  private instance(id: ModelId, variant?: string): Model {
-    const key = variant === undefined ? id : `${id}:${variant}`;
-    let model = this.instances.get(key);
-    if (!model) { model = buildModel(id, variant === undefined || id === 'qwen' ? this.config : withVariant(this.config, id, variant), { runner: this.runner }); this.instances.set(key, model); }
-    return model;
-  }
   /** Checks a requested Argon model against what agy lists right now. Unknown or unverifiable ids are refused; the default is never substituted. */
   async variant(id: ModelId, model: string, signal?: AbortSignal): Promise<string> {
     throwIfAborted(signal);
@@ -254,12 +247,11 @@ export class ModelRouter {
     debug('%j', { event: 'prime_argon_variant_rejected', reason: 'unknown' });
     throw new Error(`Unknown Argon model "${model}"; agy lists: ${listed.map(v => v.id).join(', ')}`);
   }
-  /** One turn on exactly the named provider. `info()` is what answered this turn; a failed turn never inherits an older answer. */
+  /** One turn on exactly the named provider. Each turn owns its model so overlapping calls cannot share answer state. */
   turn(id: ModelId, variant?: string): { model: Model; answered(): AnswerInfo | null; info(): AnswerInfo } {
     if (!isModelId(id)) throw new Error('Unknown model provider');
     if (variant !== undefined && id !== 'argon') throw new Error('A model variant is only for Argon (Gemini); other providers use their configured model');
-    const raw = this.instance(id, variant) as Model & { last?: unknown };
-    raw.last = undefined;
+    const raw = buildModel(id, variant === undefined || id === 'qwen' ? this.config : withVariant(this.config, id, variant), { runner: this.runner }) as Model & { last?: unknown };
     const label = modelLabel(id, this.config), requested = this.requested(id, variant);
     const read = (): AnswerInfo | null => {
       const last = raw.last as { requested?: string | null; model: string | null; reported: boolean } | undefined;
