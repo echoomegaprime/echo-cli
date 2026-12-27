@@ -5,7 +5,8 @@ import {WorkspaceHttpError} from './workspace.js';
 import {deadlineSignal} from '../deadline.js';
 
 const allowed=/^[a-z0-9][a-z0-9_-]{0,48}$/;
-const modelId=/^[@a-zA-Z0-9][a-zA-Z0-9@._/-]{0,159}$/;
+/** At most 160 characters, with at most one `:tag` at the end (`qwen3:8b`, `vendor/model:free`). */
+const modelId=/^(?=.{1,160}$)[@a-zA-Z0-9][a-zA-Z0-9@._/-]*(?::[a-zA-Z0-9_][a-zA-Z0-9._-]*)?$/;
 export function inventory(roster:unknown,health:unknown,now=Date.now(),enabled=false){
  const r=object(roster),h=object(health);
  const models:{id:string;label:string;model:string;provider:string;available:boolean;reason:string}[]=[];
