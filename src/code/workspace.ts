@@ -95,10 +95,13 @@ export class Workspace {
     let current = this.root;
     for (const part of relative(this.root, target).split(sep).filter(Boolean)) {
       current = join(current, part);
-      if (existsSync(current)) {
-        const stat = lstatSync(current);
-        if (stat.isSymbolicLink() || stat.isFile() && stat.nlink > 1) throw new Error('Linked paths are not allowed');
+      // existsSync follows links, so it would miss a link whose destination does not exist.
+      const stat = lstatSync(current, { throwIfNoEntry: false });
+      if (stat?.isSymbolicLink() || stat?.isFile() && stat.nlink > 1) {
+        throw new Error('Linked paths are not allowed');
       }
+      // Nothing can exist below a missing entry or a file.
+      if (!stat?.isDirectory()) break;
     }
     return target;
   }
