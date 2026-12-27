@@ -854,6 +854,8 @@ function extractTextFromPdfContentStream(content:string):string[]{
    return decodePdfLiteralString(s);
   };
   const pending:string[]=[];
+  const numericOperands:number[]=[];
+  let lastTextMatrixY:number|undefined;
   while(i<block.length){
    const c=block[i];
    if(c==='('){
@@ -881,6 +883,7 @@ function extractTextFromPdfContentStream(content:string):string[]{
    }else if(/[A-Za-z*'"']/.test(c)){
     let op='';
     while(i<block.length&&/[A-Za-z0-9*'"']/.test(block[i]))op+=block[i++];
+    const operands=numericOperands.splice(0);
     if(op==='Tj'||op==='TJ'){
      line+=pending.join('');pending.length=0;
     }else if(op==="'"||op==='"'){
@@ -889,11 +892,22 @@ function extractTextFromPdfContentStream(content:string):string[]{
     }else if(op==='T*'||op==='TD'||op==='Td'){
      if(line.trim()){lines.push(line.trim());line='';}
      pending.length=0;
+    }else if(op==='Tm'){
+     const y=operands.length>=6?operands[operands.length-1]:undefined;
+     if(y!==undefined&&lastTextMatrixY!==undefined&&y!==lastTextMatrixY&&line.trim()){
+      lines.push(line.trim());line='';
+     }
+     if(y!==undefined)lastTextMatrixY=y;
+     pending.length=0;
     }else{
      pending.length=0;
     }
    }else{
-    i++;
+    const number=/[-+]?(?:\d+\.\d*|\.\d+|\d+)/.exec(block.slice(i));
+    if(number&&number.index===0){
+     numericOperands.push(Number(number[0]));
+     i+=number[0].length;
+    }else i++;
    }
   }
   if(line.trim())lines.push(line.trim());
