@@ -21,6 +21,7 @@ assets['/browser.js']='browser.js';assets['/browser.css']='browser.css';
 assets['/build.js']='build.js';assets['/build.css']='build.css';
 const debug=debuglog('echo-prime-server');
 assets['/privacy']='privacy.html';assets['/privacy.css']='privacy.css';
+assets['/ide']='ide.html';assets['/ide.html']='ide.html';
 Object.assign(assets,{'/fleet.js':'fleet.js','/logs.js':'logs.js','/fleet.css':'fleet.css'});
 for(const name of ['composer.js','voicebar.js','plugins.js','composer.css','speech.js','speech.css'])assets['/'+name]=name;
 Object.assign(assets,{'/views.js':'views.js','/views.css':'views.css','/library.js':'library.js','/library.css':'library.css'});
