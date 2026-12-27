@@ -60,10 +60,10 @@ function sorted(value: unknown, preserveStrings = false): unknown {
 }
 /**
  * Tools, or single `tool.argument` entries, whose strings change meaning with letter case
- * (URLs, plugin input, units: MW / mW, exact document ids).
+ * (URLs, plugin input, units: MW / mW, exact document ids, skill reference file names).
  */
 const EXACT_ARGS: ReadonlySet<string> = new Set([
-  'web_fetch', 'mcp_plugins', 'wolfram', 'echo_knowledge.doc_id',
+  'web_fetch', 'mcp_plugins', 'wolfram', 'echo_knowledge.doc_id', 'skills.file',
 ]);
 /** Cache / dedupe key: EXACT_ARGS strings are kept verbatim; all other strings are folded. */
 export const argsKey = (tool: string, args: ToolArgs): string => {
