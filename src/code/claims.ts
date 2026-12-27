@@ -47,6 +47,11 @@ export function extractClaims(text: string): Claim[] {
 const norm = (s: string) => s.toLowerCase().replace(/\\/g, '/').replace(/[.,;:!?)]+$/, '');
 const digits = (s: string) => s.replace(/[^\d.]/g, '').replace(/\.$/, '');
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** True when `name` is in the corpus and not only as part of a longer name; `joins` extends it to the left. */
+const hasWhole = (corpus: string, name: string, joins: string) => {
+  const before = name.startsWith('/') ? '' : `(?<!${joins})`; // a rooted path may follow a host name
+  return new RegExp(`${before}${escapeRegExp(name)}(?!\\w)`).test(corpus);
+};
 const normalizeGroupedNumbers = (s: string) =>
   s.replace(/(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(?!\d)/g, value => value.replace(/,/g, ''));
 
@@ -55,9 +60,9 @@ export function supported(claim: Claim, corpus: string): boolean {
   if (!corpus) return false;
   const value = norm(claim.value);
   if (claim.kind === 'path') {
-    if (corpus.includes(value)) return true;
+    if (hasWhole(corpus, value, '[\\w-]')) return true;
     const base = value.split('/').filter(Boolean).at(-1);
-    return !!base && base.includes('.') && corpus.includes(base);
+    return !!base && base.includes('.') && hasWhole(corpus, base, '[\\w-]');
   }
   if (claim.kind === 'quantity') {
     const n = digits(claim.value.replace(/,/g, ''));
@@ -66,20 +71,27 @@ export function supported(claim: Claim, corpus: string): boolean {
     return re.test(normalizeGroupedNumbers(corpus));
   }
   if (claim.kind === 'id' && value.startsWith('#')) return new RegExp(`(?<![\\w])${escapeRegExp(value.slice(1))}(?![\\w])`).test(corpus);
-  if (corpus.includes(value)) return true;
-  return false;
+  if (claim.kind === 'id') return hasWhole(corpus, value, '\\w');
+  return corpus.includes(value);
 }
 
 /** Checks every claim in `answer` against the texts the model was given this turn. Counts are safe to log; `unverified` carries the values for the UI only. */
 export function checkClaims(answer: string, context: readonly string[]): ClaimReport {
-  const corpus = context.filter(c => typeof c === 'string').join('\n').toLowerCase().replace(/\\/g, '/').replace(CONTROL, ' ');
+  const given = context.filter(c => typeof c === 'string').join('\n').toLowerCase();
+  const plain = (s: string) => s.replace(/\\/g, '/').replace(CONTROL, ' ');
+  const corpus = plain(given);
+  // `\n` is a line break in JSON text but a separator plus a letter in a Windows path, so names are
+  // looked up in both readings. Ticket numbers keep the first reading only.
+  const unescaped = plain(given.replace(/\\[ntr]/g, ' '));
   const claims = extractClaims(answer);
   const byKind: ClaimReport['byKind'] = {};
   const unverified: Claim[] = [];
   for (const claim of claims) {
     const entry = (byKind[claim.kind] ??= { total: 0, unverified: 0 });
     entry.total++;
-    if (!supported(claim, corpus)) { entry.unverified++; unverified.push(claim); }
+    const found = supported(claim, corpus)
+      || (!claim.value.startsWith('#') && supported(claim, unescaped));
+    if (!found) { entry.unverified++; unverified.push(claim); }
   }
   return { total: claims.length, verified: claims.length - unverified.length, unverified, byKind };
 }
