@@ -351,9 +351,12 @@ function providerOf(id:string):string{
 function costOf(c:Capability,ranking:Ranking|undefined):{cost:CostTier;note:string}{
  const d=c.description||'';
  if(ranking?.cost)return {cost:ranking.cost,note:ranking.cost==='free'?'$0 on-prem':ranking.cost==='quota'?'uses provider quota':'provider charges apply'};
- if(/\$0|on-prem|free/i.test(d))return {cost:'free',note:'$0 on-prem'};
- if(/COSTS QUOTA|quota/i.test(d))return {cost:'quota',note:'uses provider quota'};
- if(/COSTS \$/i.test(d))return {cost:'paid-low',note:'provider charges apply'};
+ // A nonzero dollar amount, or COSTS $ without an amount, is a price: $0.04 is not $0. The word free proves nothing
+ // (royalty-free, the free default of another tool).
+ const priced=/\$\s?\d*(?:\.\d*)?[1-9]|COSTS \$(?!\s?\d)/i.test(d);
+ if(!priced&&/\$\s?0|on-prem/i.test(d))return {cost:'free',note:'$0 on-prem'};
+ if(/COSTS QUOTA/i.test(d)||(!priced&&/quota/i.test(d)))return {cost:'quota',note:'uses provider quota'};
+ if(priced)return {cost:'paid-low',note:'provider charges apply'};
  if(/\b(?:max|ultra|master|pro)\b/i.test(c.id))return {cost:'paid-mid',note:'premium tier; provider charges apply'};
  return {cost:'paid-low',note:'provider charges apply'};
 }
