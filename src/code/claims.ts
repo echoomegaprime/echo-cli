@@ -28,7 +28,7 @@ export function extractClaims(text: string): Claim[] {
   for (const { kind, re } of PATTERNS) {
     re.lastIndex = 0;
     for (let m = re.exec(text); m; m = re.exec(text)) {
-      const value = m[0].replace(/[.,;:!?)]+$/, '');
+      const value = m[0].replace(/[.,;:!?)*]+$/, ''); // `*` closes Markdown emphasis
       if (!value || value.length < 2) continue;
       const start = m.index, end = start + value.length;
       if (kind === 'quantity' && /^\d{4}$/.test(value.trim())) continue; // bare years are not quantities
