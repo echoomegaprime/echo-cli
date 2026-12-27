@@ -164,6 +164,8 @@ const delay=(ms:number,signal?:AbortSignal)=>new Promise<void>((resolve,reject)=
 });
 interface ProcessResult {code: number|null; output: string}
 interface Entry {build: Build; seq: number; bytes: number; children: Set<ChildProcess>; controller?: AbortController; task?: Promise<void>; mode: 'build'|'revive'; nextPrompt: string; dirty?: ReturnType<typeof setTimeout>; transient?: boolean; stopping?: boolean; heldPort?: boolean; recovered?: boolean}
+/** Creation time in ms; a saved record without a readable created_at counts as the oldest. */
+const createdAt=(entry?:Entry)=>Date.parse(entry?.build.created_at??'')||0;
 export interface BuildRunnerOptions {
  /** Host/test injection only; never configurable by HTTP or JSON. */
  engine?: (engine:BuildEngine,workspace:string,file:string,prompt:string)=>BuildCommand;
@@ -223,6 +225,10 @@ export class BuildRunner {
     this.entries.set(b.build_id,entry);
     if(b.status!=='failed'&&b.status!=='hibernated'){b.status='hibernated';this.event(entry,'recovered','Host restarted; process ownership is unknown. Revive checks the port before launch.');}
    }
+   // File names are random ids. Keep entries oldest first, as create() adds them; ids settle ties.
+   const oldestFirst=([x,a]:[string,Entry],[y,b]:[string,Entry])=>
+    createdAt(a)-createdAt(b)||(x<y?-1:1);
+   this.entries=new Map([...this.entries].sort(oldestFirst));
   }catch{this.closed=true;this.initialized=false;for(const e of this.entries.values())clearTimeout(e.dirty);unlinkSync(lock);throw new BuildError(503,'Build state is invalid; inspect the private state directory before recovery');}
   trace('initialized',{builds:this.entries.size,maxConcurrent:this.config.maxConcurrent});
  }
@@ -258,7 +264,11 @@ export class BuildRunner {
   const title=inputText(d.title,120,'title'),prompt=inputText(d.prompt,BUILD_LIMITS.promptChars,'prompt'),engine=d.engine??this.config.engines[0];
   if(!this.config.engines.includes(engine as BuildEngine))throw new BuildError(400,'Build engine is not enabled');
   if(this.entries.size>=BUILD_LIMITS.builds)throw new BuildError(429,'Build record limit reached; archive this root before creating more builds');
-  const id=randomBytes(16).toString('hex'),now=stamp(),workspace=join(this.root,id);mkdirSync(workspace,{mode:0o700});
+  const id=randomBytes(16).toString('hex'),workspace=join(this.root,id);
+  // Stay later than the newest build, so builds from one millisecond keep their order after a restart.
+  const newest=createdAt([...this.entries.values()].at(-1));
+  const now=new Date(Math.max(Date.now(),newest+1)).toISOString();
+  mkdirSync(workspace,{mode:0o700});
   const build:Build={build_id:id,title,prompt,engine:engine as BuildEngine,status:'queued',workspace,preview:{port:0,url:'/api/prime/build/'+id+'/preview/'},log:[],created_at:now,updated_at:now};
   const e:Entry={build,seq:0,bytes:0,children:new Set(),mode:'build',nextPrompt:prompt};this.entries.set(id,e);
   this.event(e,'queued','Build queued for '+engine);this.save(e);this.pump();return this.get(id);
