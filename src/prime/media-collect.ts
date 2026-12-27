@@ -197,6 +197,9 @@ export interface CollectedFile {data:Buffer;type:MediaType;source:MediaSource['k
 export interface MediaStream {type:MediaType;source:MediaSource['kind'];from:string;chunks:AsyncIterable<Buffer>}
 export class MediaCollectError extends Error {}
 const within=(root:string,full:string)=>full===root||full.startsWith(root.endsWith(sep)?root:root+sep);
+/** A configured origin as a parsed URL spells it: `http://anvil:80` is `http://anvil`. The config check accepts some
+ * addresses URL refuses (an octet over 255); those keep their text, so they match no link and break no other entry. */
+const parsedOrigin=(origin:string)=>{try{return new URL(origin).origin;}catch{return origin;}};
 const CHUNK=1024*1024;
 interface Opened {declared?:MediaType;from:string;source:MediaSource['kind'];next:()=>Promise<Buffer|undefined>;close:()=>Promise<void>}
 export interface CollectorOptions {config:MediaConfig;fetch?:typeof fetch;maxBytes?:number}
@@ -282,12 +285,13 @@ export class MediaCollector {
   if(raw.startsWith('/')&&!raw.startsWith('//')){
    if(!mapped)throw new MediaCollectError('the result link '+raw.slice(0,120)+' is relative to the service that made it, and media.origins maps no origin for '+capability);
    const resolved=new URL(raw,mapped.origin);
-   if(resolved.origin!==mapped.origin)throw new MediaCollectError('the result link leaves its mapped origin');
+   if(resolved.origin!==parsedOrigin(mapped.origin))
+    throw new MediaCollectError('the result link leaves its mapped origin');
    return resolved;
   }
   let url:URL;try{url=new URL(raw);}catch{throw new MediaCollectError('the result link is not a URL');}
   if(url.username||url.password)throw new MediaCollectError('the result link carries credentials');
-  if(config.origins.some(o=>o.origin===url.origin))return url;
+  if(config.origins.some(o=>parsedOrigin(o.origin)===url.origin))return url;
   if(mapped&&url.port){
    const home=new URL(mapped.origin);
    if(url.protocol===home.protocol&&url.port===home.port&&INTERNAL_IP.test(url.hostname))return new URL(url.pathname+url.search,mapped.origin);
