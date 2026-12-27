@@ -29,9 +29,10 @@ describe('Echo IDE page at /ide',()=>{
   const html=readFileSync(new URL('../ui/echo-prime/index.html',import.meta.url),'utf8');
   // Attribute order does not matter; nav.js placement is covered by prime-nav-ui.test.ts.
   const links=[...html.matchAll(/<a\b[^>]*>/g)].map(m=>m[0]);
-  const ide=links.filter(tag=>/\bid="open-ide"/.test(tag));
+  // Each attribute must follow whitespace, so data-id, data-class or data-href never stand in for it.
+  const ide=links.filter(tag=>/\sid="open-ide"/.test(tag));
   expect(ide).toHaveLength(1);
-  expect(ide[0]).toMatch(/\bclass="[^"]*\bnav-item\b[^"]*"/);
-  expect(ide[0]).toMatch(/\bhref="\/ide"/);
+  expect(ide[0]).toMatch(/\sclass="(?:[^"]*\s)?nav-item(?:\s[^"]*)?"/);
+  expect(ide[0]).toMatch(/\shref="\/ide"/);
  });
 });
