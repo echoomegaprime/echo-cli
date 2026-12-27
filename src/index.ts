@@ -961,8 +961,21 @@ program
     const spinner = ora('Loading plans...').start();
     try {
       const resp = await fetch(`${baseUrl}/auth/plans`, { headers: { 'Content-Type': 'application/json' } });
-      const json = await resp.json() as { data: { plans: Array<{ id: string; name: string; price_monthly: number; daily_limit: number; features: string[] }> } };
+      const json = await resp.json() as {
+        success: boolean;
+        data: {
+          plans: Array<{
+            id: string; name: string; price_monthly: number; daily_limit: number; features: string[];
+          }>;
+        };
+        error?: { message: string };
+      };
       spinner.stop();
+      if (!json.success) {
+        printError(json.error?.message || 'Failed to load plans');
+        process.exit(1);
+      }
+
       console.log('');
       printHeader('Echo SDK Plans');
       console.log('');
@@ -980,6 +993,7 @@ program
     } catch (err) {
       spinner.fail();
       printError(err instanceof Error ? err.message : 'Failed to load plans');
+      process.exit(1);
     }
   });
 
