@@ -13,6 +13,94 @@ export interface Session {
   messages: Message[]; proposals: Proposal[]; checkpoints?: MemoryCheckpoint[];
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** The credential names that redact knows. */
+const CREDENTIAL = '(?:api[_-]?key|access[_-]?token|secret|password|authorization)';
+const CREDENTIAL_FIELD = new RegExp(`${CREDENTIAL}$`, 'i');
+const OPERATOR = String.raw`\s*[=:]+>?\s*`;
+/** The end of a name in quotes, as in config["name"] = or 'name' =>, escaped quotes included. */
+const NAME_END = String.raw`\\*["']\]?`;
+/** An assignment up to and including the quote after it: name, backslashes, quote. */
+const ASSIGNED = new RegExp(
+  String.raw`(${CREDENTIAL}(?:${NAME_END})?${OPERATOR})(\\*)("""|'''|["']|\x60(?!\x60))`, 'gi');
+/** A number after a quoted name, as in JSON text; redact knows only quoted values there. */
+const NUMBER = new RegExp(
+  String.raw`(${CREDENTIAL}${NAME_END}${OPERATOR})-?\d[^\s"'\\,;}\]]*`, 'gi');
+/** Every quote with its backslashes, except an apostrophe inside a word. */
+const QUOTE = /(?<!\\)(\\*)("""|'''|`{3}|["`]|(?<!\w)'|'(?!\w)|(?<=\b[bfru]{1,2})')/gi;
+const STRING_PREFIX = /(?:^|\W)[bfru]{1,2}$/i;
+const WORD_START = /^[\w#$%&@^~]/;
+const WORD_END = /[\p{L}\p{N}_!?.)#$%&@^~]$/u;
+/** What may follow a label without looking like a value: closing marks only. */
+const AFTER_LABEL = /^[)\]>/.:?!*]*(?=[\s"'`,;}]|$)(?!\s*(?:basic|bearer)\b)/i;
+const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
+interface Quote { at: number; escapes: number; mark: string; opens: boolean; closes: boolean }
+function quotesIn(text: string): Quote[] {
+  return [...text.matchAll(QUOTE)].map(match => {
+    const start = match.index ?? 0, end = start + match[0].length;
+    const before = text.slice(Math.max(0, start - 3), start);
+    return {
+      at: start + match[1].length, escapes: match[1].length, mark: match[2],
+      opens: STRING_PREFIX.test(before) || !WORD_END.test(before),
+      closes: !WORD_START.test(text.slice(end, end + 1)),
+    };
+  });
+}
+/** Pairs the quotes: one right after a word opens nothing, one right before a word closes nothing. */
+function endsOpen(quotes: Quote[]): boolean {
+  return quotes.reduce<boolean>((open, quote) => open ? !quote.closes : quote.opens, false);
+}
+const redactPart = (text: string): string => redact(text).replace(NUMBER, '$1[REDACTED]');
+/**
+ * In decoded text redact stops at the first space of a quoted value, so whole values go before it.
+ * The quote after an assignment may also close a label such as "Password: ". That is assumed only
+ * when the quotes on both sides pair up that way. redact then still sees the text after the label,
+ * as part of the assignment, unless only closing marks follow. In doubt the text is a value.
+ */
+function redactText(text: string): string {
+  const source = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
+  const quotes = quotesIn(source);
+  let safe = '', part = '', at = 0, closed = -1;
+  for (const match of source.matchAll(ASSIGNED)) {
+    const depth = match[2].length, mark = match[3];
+    const start = (match.index ?? 0) + match[1].length, from = start + depth + mark.length;
+    if (start < closed) continue;
+    // Backslashes double with each level of quoting, so a deeper quote has more left over.
+    const level = (quote: Quote) => quote.escapes % (2 * depth + 2);
+    const same = quotes.filter(quote => quote.mark === mark && level(quote) === depth);
+    const after = same.filter(quote => quote.at >= from);
+    // A quote that ended the previous value and follows an assignment opens a value as well.
+    if (start !== closed && endsOpen(same.filter(quote => quote.at < start)) &&
+        !WORD_START.test(source.slice(from, from + 1)) &&
+        after[0]?.opens !== false && !endsOpen(after)) {
+      if (AFTER_LABEL.test(source.slice(from))) {
+        safe += redactPart(part + source.slice(at, start));
+        part = ''; at = start;
+      }
+      continue;
+    }
+    const end = quotes.find(quote =>
+      quote.at >= from && quote.mark.startsWith(mark) && level(quote) <= depth);
+    // A value without a closing quote ends with its line.
+    const line = source.indexOf('\n', from);
+    const stop = end ? end.at - level(end) : line < 0 ? source.length : line;
+    if (stop === from) continue;
+    const next = end ? end.at + mark.length : stop;
+    part += source.slice(at, start) + source.slice(start, from) + '[REDACTED]'
+      + source.slice(stop, next);
+    at = next; closed = stop;
+  }
+  return safe + redactPart(part + source.slice(at));
+}
+/** Redacts parsed JSON per field, so it stays valid JSON; empty and boolean values stay. */
+function redactFields(value: unknown): unknown {
+  if (typeof value === 'string') return redactText(value);
+  if (Array.isArray(value)) return value.map(redactFields);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+    redactText(key),
+    CREDENTIAL_FIELD.test(key) && item && item !== true ? '[REDACTED]' : redactFields(item),
+  ]));
+}
 export class SessionStore {
   readonly directory: string;
   constructor(directory: string) {
@@ -64,8 +152,7 @@ export class SessionStore {
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
           typeof (parsed as Record<string, unknown>).action === 'string' &&
           typeof (parsed as Record<string, unknown>).content === 'string') {
-        (parsed as Record<string, unknown>).content = redact((parsed as Record<string, unknown>).content as string);
-        content = JSON.stringify(parsed);
+        content = JSON.stringify(redactFields(parsed));
       } else {
         content = redact(content);
       }
