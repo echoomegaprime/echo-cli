@@ -17,6 +17,12 @@ describe('the verb go is not a Go-language cue by itself', () => {
     'How do I count captured stones in go?',
     'Are there age limits for go-karts?',
     'We are in go mode',
+    'Any pointers for go fish?',
+    'Any pointers for go kart racing?',
+    'Any pointers for go live tomorrow?',
+    'Give me pointers on capturing stones in go.',
+    'How many slices should I bring for go night?',
+    'Any pointers for go lessons?',
   ])('classifies %s as general', (prompt) => {
     expect(classifyTask(prompt).task).toBe('general');
   });

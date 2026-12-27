@@ -29,7 +29,8 @@ const RULES: Record<TaskClass, Rule[]> = {
       /(?<!\w)c\+\+(?!\w)|(?<!\w)c#(?!\w)/i,
       // Keep lowercase "go" local unless the surrounding text identifies programming.
       /\bgo\s+(?:language|code|programming|module)\b/i,
-      /\b(?:slices?|goroutines?|structs?|pointers?|read a file|write a file|web server)\b[^.!?\n]{0,80}\b(?:in|using|with|for)\s+go\b(?!-)/i,
+      /\b(?:goroutines?|structs?|web server|(?:read|write) a file)\s+(?:in|using|with)\s+go\b(?!-)/i,
+      /\b(?:sort|append to|iterate over|reverse|declare|initialize|create)\s+(?:a |an )?slices?\s+(?:in|using|with)\s+go\b(?!-)/i,
       // The Go language: capital G, and not the verb opening a sentence ("Go home").
       /\bGo\b(?<!(?:^|[.!?\n"'“‘])[\s*-]*Go)/,
     ] },
