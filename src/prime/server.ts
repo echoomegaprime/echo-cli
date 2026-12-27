@@ -92,7 +92,9 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
   const send=(status:number,value:unknown)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};
   const expectedOrigin=externalOrigin??url;
   if(req.headers.host!==new URL(expectedOrigin).host){send(403,{error:'Unrecognized host'});return;}
-  const path=new URL(req.url??'/',url).pathname;
+  // A target such as // or //[ has no usable host, so it does not parse; a throw here would end the process.
+  let path:string;
+  try{path=new URL(req.url??'/',url).pathname;}catch{send(400,{error:'Invalid request target'});return;}
   if(path==='/bots-oauth-callback.html')res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'");
   if(path.startsWith('/api/')){
    const started=Date.now(),requestId=randomUUID();
