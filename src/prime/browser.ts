@@ -35,6 +35,7 @@ export const DEFAULT_BROWSER:BrowserConfig={relayUrl:BROWSER_DEFAULT_RELAY};
 export class BrowserError extends WorkspaceHttpError {}
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const isTab=(v:unknown):v is number=>Number.isSafeInteger(v)&&(v as number)>0;
+const isClickCoordinate=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
 /** Strict, like parseSwarmConfig: unknown fields and any non-loopback origin are refused; absent section = off. */
 export function parseBrowserConfig(value:unknown):BrowserConfig{
  if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid browser configuration: browser must be an object');
@@ -189,8 +190,8 @@ export class BrowserClient {
    const text=boundedText(target.text);if(!text.trim())throw new BrowserError(400,'Click text is required');
    await this.rpc('click_text',{tabId:tab,text:text.slice(0,2000)},{},signal);this.log('click',tab);return {tab,clicked:'text'};
   }
-  const x=Number(target.x),y=Number(target.y);
-  if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>20000||y>20000)throw new BrowserError(400,'Click coordinates out of range');
+  const {x,y}=target;
+  if(!isClickCoordinate(x)||!isClickCoordinate(y)||x<0||y<0||x>20000||y>20000)throw new BrowserError(400,'Click coordinates out of range');
   await this.rpc('cdp_click_at',{tabId:tab,x:Math.round(x),y:Math.round(y)},{},signal);this.log('click',tab);return {tab,clicked:'point'};
  }
  /** Raw keystrokes into the focused element (after a click). A fixed CDP probe first confirms the focused field is not
