@@ -379,12 +379,12 @@ function paramsFor(shot:VideoShot,plan:VideoPlan):string{
  if(shot.generation.image_job_id)p.push('image_job_id '+shot.generation.image_job_id);
  return p.join(', ');
 }
-/** The agent instruction carries the whole storyboard. When the prompts do not fit the 12000-character limit each is shortened evenly
- *  and the plan says which shots were shortened; nothing else is cut. */
-export function videoInstruction(plan:VideoPlan):{instruction:string;shortened:string[]}{
+/** The agent instruction carries the whole storyboard. Prompts and voice-overs are shortened before the brief, and the plan says
+ * which shots or, only as a last resort, the brief were shortened; nothing else is cut. */
+export function videoInstruction(plan:VideoPlan):{instruction:string;shortened:string[];briefShortened:boolean}{
  const head=['You are '+plan.name+', an Echo video producer. Produce the storyboard below, shot by shot, in order.',
   'Rules: pass library, upload and artifact ids only. Never request or handle credentials, tokens, leases, raw bytes or base64 (never set return_b64 or force_video). If a capability is unavailable or refuses, stop that step, name the capability and its reason, and continue with the next shot. Never substitute another provider or capability.',
-  'Brief: '+plan.brief.replace(/\s+/g,' ').slice(0,1500),'Style: '+(plan.style||'(none)')+'. Aspect '+plan.aspect+' at '+plan.resolution.width+'x'+plan.resolution.height+', '+plan.fps+' fps.',
+  'Brief: ','Style: '+(plan.style||'(none)')+'. Aspect '+plan.aspect+' at '+plan.resolution.width+'x'+plan.resolution.height+', '+plan.fps+' fps.',
   'Inputs: '+(plan.inputs.map(i=>i.id+' ('+i.kind+(i.name?', '+i.name.replace(/\s+/g,' ').slice(0,60):'')+')').join('; ')||'(none)')+'.'];
  const tail:string[]=[];
  const poller=plan.steps.find(s=>s.kind==='poll'&&s.capability)?.capability??null;
@@ -405,24 +405,47 @@ export function videoInstruction(plan:VideoPlan):{instruction:string;shortened:s
   const how=s.generation.mode==='clip'?'use clip '+s.generation.clip+' as-is (no generation)':(s.generation.capability??'(no capability)')+' ('+s.generation.mode+'; '+paramsFor(s,plan)+')';
   return s.id+' ('+s.duration_s+' s, '+s.frames+' frames, camera '+s.camera+', motion '+s.motion+'): '+how+'. Inputs: '+(s.inputs.join(', ')||'(none)')+'. Prompt: '+cutPrompt+(cutVoice?' Voice-over: '+cutVoice:'');
  });
- const fixed=[...head,'Shots:',...tail].join('\n').length+plan.shots.length+16;
- let shotLines=lines(null),shortened:string[]=[];
- if(fixed+shotLines.join('\n').length>VIDEO_LIMITS.instruction){
-  const overhead=lines(0).join('\n').length,room=VIDEO_LIMITS.instruction-fixed-overhead,per=Math.floor(room/Math.max(1,plan.shots.length));
-  shotLines=lines(per);
-  shortened=plan.shots.filter(s=>s.prompt.replace(/\s+/g,' ').length+(s.voiceover??'').replace(/\s+/g,' ').length>per).map(s=>s.id);
+ const normalizedBrief=plan.brief.replace(/\s+/g,' ');
+ const render=(brief:string,budget:number|null)=>[...head.slice(0,2),'Brief: '+brief,...head.slice(3),'Shots:',...lines(budget),...tail].join('\n');
+ const fits=(brief:string,budget:number|null)=>render(brief,budget).length<=VIDEO_LIMITS.instruction;
+ let briefForInstruction=normalizedBrief,shotBudget:number|null=null;
+ if(!fits(briefForInstruction,null)){
+  const minimumBudget=40;
+  if(fits(briefForInstruction,minimumBudget)){
+   let low=minimumBudget,high=VIDEO_LIMITS.prompt+VIDEO_LIMITS.voiceover;
+   while(low<high){
+    const middle=Math.ceil((low+high+1)/2);
+    if(fits(briefForInstruction,middle))low=middle;else high=middle-1;
+   }
+   shotBudget=low;
+  }else{
+   let low=0,high=normalizedBrief.length;
+   while(low<high){
+    const middle=Math.ceil((low+high+1)/2);
+    if(fits(normalizedBrief.slice(0,middle),minimumBudget))low=middle;else high=middle-1;
+   }
+   briefForInstruction=normalizedBrief.slice(0,low);
+   if(briefForInstruction.length<normalizedBrief.length)briefForInstruction=normalizedBrief.slice(0,Math.max(0,low-1))+'…';
+   if(!fits(briefForInstruction,minimumBudget))fail('This storyboard is too long for one agent instruction ('+render(briefForInstruction,minimumBudget).length+' characters, limit '+VIDEO_LIMITS.instruction+') even after shortening the brief, prompts and voice-overs. Nothing was created.');
+   shotBudget=minimumBudget;
+  }
  }
- const instruction=[...head,'Shots:',...shotLines,...tail].join('\n');
- // Never clip: a clipped instruction silently drops late shots and the QC/Deliver rules. Refuse instead.
- if(instruction.length>VIDEO_LIMITS.instruction)fail('This storyboard is too long for one agent instruction ('+instruction.length+' characters, limit '+VIDEO_LIMITS.instruction+') even after shortening every prompt and voice-over. Use fewer shots or shorter voice-overs. Nothing was created.');
- return {instruction,shortened};
+ const shortened=shotBudget===null?[]:plan.shots.filter(s=>{
+  const prompt=s.prompt.replace(/\s+/g,' '),voice=(s.voiceover??'').replace(/\s+/g,' ');
+  const voiceBudget=voice?Math.max(40,Math.floor(shotBudget!*0.4)):null;
+  const promptBudget=Math.max(40,shotBudget!-(voiceBudget===null?0:Math.min(voice.length,voiceBudget)));
+  return prompt.length>promptBudget||(!!voice&&voice.length>voiceBudget!);
+ }).map(s=>s.id);
+ const instruction=render(briefForInstruction,shotBudget);
+ return {instruction,shortened,briefShortened:briefForInstruction!==normalizedBrief};
 }
 /** The exact Echo ADK definition for a ready plan (no `source`, origin without created_at once on the wire). Refuses a plan that is not ready. */
 export function videoAgentDefinition(plan:VideoPlan):AdkAgentDefinition&{origin:{by:'echo';prompt_sha256:string;created_at:string}}{
  if(!plan.catalog.live)fail(plan.catalog.reason??'The live capability catalog is not connected; no capability id can be verified. Nothing was created.',503);
  if(!plan.ready)fail('This storyboard is not ready for an agent: '+plan.missing.join('; ')+'. Nothing was created.');
- const {instruction,shortened}=videoInstruction(plan);
+ const {instruction,shortened,briefShortened}=videoInstruction(plan);
  if(shortened.length)plan.warnings.push('Shortened in the agent instruction (12000-character limit; prompts and voice-overs): '+shortened.join(', ')+'. The full prompts stay on this storyboard.');
+ if(briefShortened)plan.warnings.push('Brief shortened in the agent instruction (12000-character limit); the full brief stays on this storyboard.');
  return {name:plan.name,role:'producer',skills:[...VIDEO_SKILLS],capabilities:[...plan.capabilities],
   lane:{node:plan.lane.node,model:plan.lane.model,budget:{max_calls:plan.budget.max_calls,max_cost_usd:plan.budget.max_cost_usd,max_wall_s:plan.budget.max_wall_s}},
   max_steps:plan.max_steps,instruction,origin:{by:'echo',prompt_sha256:plan.origin.prompt_sha256,created_at:new Date().toISOString()}};
