@@ -87,7 +87,7 @@ describe('doctor configuration overrides', () => {
       runDoctor(root, ['config', 'set', 'gatewayUrl', storedGateway]);
       const output = runDoctor(root, ['doctor'], { ECHO_GATEWAY_URL: environmentGateway, ECHO_API_KEY: key });
       expect(output).toContain(`Gateway URL: ${environmentGateway}`);
-      expect(requests(root).every(request => request.url.startsWith(environmentGateway))).toBe(true);
+      expect(requests(root).every(request => new URL(request.url).origin === environmentGateway)).toBe(true);
       expect(requests(root).every(request => request.key === key)).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -102,7 +102,7 @@ describe('doctor configuration overrides', () => {
       runDoctor(root, ['config', 'set', 'apiKey', key]);
       const output = runDoctor(root, ['doctor']);
       expect(output).toContain(`Gateway URL: ${storedGateway}`);
-      expect(requests(root).every(request => request.url.startsWith(storedGateway))).toBe(true);
+      expect(requests(root).every(request => new URL(request.url).origin === storedGateway)).toBe(true);
       expect(requests(root).every(request => request.key === key)).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });

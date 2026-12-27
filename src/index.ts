@@ -136,7 +136,7 @@ program
     // Check API key
     const key = opts.apiKey || getApiKey();
     if (key) {
-      checks.push({ name: 'API Key', status: 'ok', detail: `Configured (***${key.slice(-6)})` });
+      checks.push({ name: 'API Key', status: 'ok', detail: 'Configured' });
     } else {
       checks.push({ name: 'API Key', status: 'fail', detail: 'Not configured. Run: echo init <key>' });
     }
