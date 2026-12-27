@@ -5,7 +5,12 @@ import { isAbsolute, join, relative, resolve, sep, dirname } from 'node:path';
 const MAX_FILE = 65536;
 const BLOCKED = /^(?:\.git|\.env(?:\..*)?|\.ssh|\.aws|\.azure|\.codex|\.claude|\.echo(?:-code|-prime)?|node_modules|appdata|credentials?(?:\..*)?|secrets?(?:\..*)?|id_rsa.*|id_ed25519.*|.*\.(?:pem|key|pfx|p12)|AGENTS\.md|CLAUDE\.md)$/i;
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+/** A credential name in quotes, as in JSON: the whole quoted value goes, escaped quotes included. */
+const QUOTED_SECRET = new RegExp(
+  String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)`
+  + String.raw`["']\s*:\s*(["']))(?:\\[\s\S]|(?!\2)[^\\\r\n])+\2`, 'gi');
 export function redact(text: string): string {
+  text = text.replace(QUOTED_SECRET, '$1[REDACTED]$2');
   return text.replace(/(authorization\s*[=:])[ \t]*(["']?)[ \t]*(?:basic|bearer)\b[ \t]+[^\s"',;}]+(?=["'\s,;}]|$)/gi, '$1 $2[REDACTED]')
     .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*["']?)[^\s"',;}]+/gi, '$1[REDACTED]')
     .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[REDACTED]')
