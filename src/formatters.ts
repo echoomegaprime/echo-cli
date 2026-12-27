@@ -25,7 +25,7 @@ export function formatOutput(data: unknown, format?: string): string {
 }
 
 function formatTable(data: unknown): string {
-  if (Array.isArray(data) && data.length > 0 && typeof data[0] === 'object') {
+  if (Array.isArray(data) && (data.length === 0 || data.some(row => typeof row === 'object' && row !== null))) {
     const keys = data.reduce<string[]>((allKeys, row) => {
       if (typeof row !== 'object' || row === null) return allKeys;
       for (const key of Object.keys(row as Record<string, unknown>)) {
@@ -33,9 +33,10 @@ function formatTable(data: unknown): string {
       }
       return allKeys;
     }, []);
+    if (keys.length === 0) return '';
     const header = keys.map(k => chalk.bold.cyan(sanitizeTableText(k)));
     const rows = data.map(row => {
-      const r = row as Record<string, unknown>;
+      const r = row !== null && typeof row === 'object' ? row as Record<string, unknown> : {};
       return keys.map(k => truncate(formatTableValue(r[k]), 60));
     });
     return createTable([header, ...rows], {
@@ -49,6 +50,7 @@ function formatTable(data: unknown): string {
       chalk.cyan(sanitizeTableText(k)),
       truncate(formatTableValue(v, 80), 80),
     ]);
+    if (rows.length === 0) return '';
     return createTable(rows, {
       border: getBorderCharacters('void'),
       columnDefault: { paddingLeft: 1, paddingRight: 1 },
