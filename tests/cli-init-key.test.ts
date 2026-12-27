@@ -25,6 +25,8 @@ function runCli(root: string, args: string[], preload?: string): string {
       USERPROFILE: root,
       XDG_CONFIG_HOME: join(root, 'config'),
       XDG_CACHE_HOME: join(root, 'cache'),
+      APPDATA: join(root, 'appdata'),
+      LOCALAPPDATA: join(root, 'localappdata'),
       ECHO_API_KEY: '',
       ECHO_GATEWAY_URL: '',
     },
