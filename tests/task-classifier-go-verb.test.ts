@@ -24,6 +24,7 @@ describe('the verb go is not a Go-language cue by itself', () => {
     'How many slices should I bring for go night?',
     'Any pointers for go lessons?',
     'Did the school go code red?',
+    'What is go code blue?',
     'What does it mean when a hospital says go code blue?',
   ])('classifies %s as general', (prompt) => {
     expect(classifyTask(prompt).task).toBe('general');
