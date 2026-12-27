@@ -124,6 +124,52 @@ describe('credentials in a JSON message with action and content', () => {
     expect(save(message(`one ${hidden}`))).toEqual(message(marker));
   });
 
+  it.each([
+    ['backticks', 'Set `password:` in config.yml, then run `npm start`.'],
+    ['bold backticks', '**`api_key =`** and `secret:` come first\n\nthen run `npm start`'],
+    ['double quotes', 'const p = getpass("Password: ")\nprint("ok")'],
+    ['a string prefix', 'p = getpass(f"Password: ")\nprint("ok")'],
+    ['other quotes', `run 'ask("Password: ")' and then "go on"`],
+    ['a quoted name', `print('Enter "password": ')\nprint('ok')`],
+  ])('keeps the text after a label in %s', (_kind, text) => {
+    const { save } = setup();
+    const message = { action: 'final', content: text, note: text };
+    expect(save(message)).toEqual(message);
+  });
+
+  it.each([
+    ['a label in backticks', (value: string) => `set \`password:\` to password = "${value}" now`],
+    ['an apostrophe', (value: string) => `don't use the 'old' one, password = '${value}' now`],
+    ['a single open quote', (value: string) => `a " and password = "${value}" now`],
+    ['an outer quote', (value: string) => `run "export password='${value}'" now`],
+    ['the same outer quote', (value: string) => `run "password="${value}"" now`],
+    ['an apostrophe in the value', (value: string) => `'password = "dogs' ${value}"' now`],
+  ])('hides a whole quoted value after %s', (kind, text) => {
+    const { file, save } = setup();
+    const message = (value: string) => ({
+      action: 'create', content: text(value), note: text(value),
+    });
+    const safe = kind === 'an apostrophe in the value'
+      ? { action: 'create', content: `'password = "${marker}"' now`,
+        note: `'password = "${marker}"' now` }
+      : message(marker);
+    expect(save(message(`one ${hidden}`))).toEqual(safe);
+    expect(file()).not.toContain(hidden);
+  });
+
+  it.each([
+    ['an index', (value: string) => `config["password"] = "${value}" then go on`],
+    ['an arrow', (value: string) => `'password' => '${value}' then go on`],
+    ['a JSON text', (value: string) => `{"user":"bob","api_key":"${value}","port":1}`],
+  ])('hides a whole quoted value after a quoted name with %s', (_kind, text) => {
+    const { file, save } = setup();
+    const message = (value: string) => ({
+      action: 'create', content: text(value), note: text(value),
+    });
+    expect(save(message(`one ${hidden}`))).toEqual(message(marker));
+    expect(file()).not.toContain(hidden);
+  });
+
   it('hides a private key that is split over quoted parts', () => {
     const { save } = setup();
     const [begin, end] = ['BEGIN', 'END'].map(word => `-----${word} PRIVATE KEY-----`);

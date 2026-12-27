@@ -16,16 +16,42 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 /** The credential names that redact knows. */
 const CREDENTIAL = '(?:api[_-]?key|access[_-]?token|secret|password|authorization)';
 const CREDENTIAL_FIELD = new RegExp(`${CREDENTIAL}$`, 'i');
-const ASSIGNMENT = CREDENTIAL + String.raw`\s*[=:]+>?\s*`;
-/** A whole quoted value; one that would run into the next quoted assignment is no value. */
-const QUOTED_VALUE = new RegExp(
-  String.raw`(${ASSIGNMENT})("""|'''|["'\x60])`
-  + String.raw`(?:\\[\s\S]|(?!\2|${ASSIGNMENT}\2)[^\\])+\2`, 'gi');
+const OPERATOR = String.raw`\s*[=:]+>?\s*`;
+const ASSIGNMENT = CREDENTIAL + OPERATOR;
+/** An assignment whose name may be in quotes, as in config["name"] = or 'name' =>. */
+const NAMED = CREDENTIAL + String.raw`(?:["']\]?)?` + OPERATOR;
+/**
+ * Either an assignment with its whole quoted value (groups 1 and 2), or any other quoted text on
+ * one line (group 3). The second form pairs the quotes, so the quote that closes a label such as
+ * "Password: " does not count as the start of a value. It never spans a quoted assignment, and a
+ * quote right before a word does not close it.
+ */
+const QUOTED = new RegExp(
+  String.raw`(${NAMED})("""|'''|["'\x60])`
+  + String.raw`(?:\\[\s\S]|(?!\2|${ASSIGNMENT}\2)[^\\])+\2`
+  + String.raw`|(?<![\w\\])[bfru]{0,2}(["'\x60])(?:\\.|(?!\3|${NAMED}(?!\3)["'\x60]`
+  + String.raw`|${CREDENTIAL}\3\]?${OPERATOR}["'\x60])[^\\\r\n])*\3(?![\w#$%&@^~])`, 'gi');
+const LABEL = new RegExp(NAMED + String.raw`["'\x60]$`, 'i');
 const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
-/** In decoded text redact stops at the first space of a quoted value; key blocks go first. */
-const redactText = (text: string): string => redact(text
-  .replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]')
-  .replace(QUOTED_VALUE, '$1$2[REDACTED]$2'));
+/**
+ * In decoded text redact stops at the first space of a quoted value, so whole values go before it.
+ * It runs separately on the text before and after the end of a quoted label, which has no value.
+ */
+function redactText(text: string): string {
+  const source = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
+  let safe = '', part = '', at = 0;
+  for (const match of source.matchAll(QUOTED)) {
+    const start = match.index ?? 0, end = start + match[0].length;
+    if (match[1]) {
+      part += `${source.slice(at, start)}${match[1]}${match[2]}[REDACTED]${match[2]}`;
+      at = end;
+    } else if (LABEL.test(match[0])) {
+      safe += redact(part + source.slice(at, end - 1));
+      part = ''; at = end - 1;
+    }
+  }
+  return safe + redact(part + source.slice(at));
+}
 /** Redacts parsed JSON per field, so it stays valid JSON; empty and boolean values stay. */
 function redactFields(value: unknown): unknown {
   if (typeof value === 'string') return redactText(value);
