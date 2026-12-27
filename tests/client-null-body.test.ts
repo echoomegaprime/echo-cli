@@ -50,5 +50,23 @@ describe('EchoClient JSON null bodies', () => {
 
       await expect(client[method]('/health')).resolves.toBeNull();
     });
+
+    it(`${method} keeps the message, code and status of a JSON error envelope`, async () => {
+      const error = { message: 'Key was revoked', code: 'KEY_REVOKED' };
+      fetchSpy.mockResolvedValue(jsonResponse({ success: false, data: null, error, meta: {} }, 401));
+      const client = new EchoClient('https://gateway.example.com', 'my-key');
+
+      await expect(client[method]('/health')).rejects.toMatchObject({ ...error, status: 401 });
+    });
+
+    it(`${method} still reports a failed fetch as a network error`, async () => {
+      fetchSpy.mockRejectedValue(new TypeError('fetch failed'));
+      const client = new EchoClient('https://gateway.example.com', 'my-key');
+
+      await expect(client[method]('/health')).rejects.toMatchObject({
+        code: 'NETWORK_ERROR',
+        status: 0,
+      });
+    });
   }
 });
