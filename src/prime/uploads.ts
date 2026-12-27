@@ -761,39 +761,31 @@ function decodeWinAnsi(bytes:string):string{
  return bytes.replace(/[\x80-\x9f]/g,ch=>WIN_ANSI_80_9F[ch.charCodeAt(0)-0x80]);
 }
 
-function decodePdfLiteralString(raw:string):string{
- let out='';
+function decodePdfLiteralBytes(raw:string):Buffer{
+ const out:number[]=[];
  for(let i=0;i<raw.length;i++){
-  const ch=raw[i];
-  if(ch!=='\\'){out+=ch;continue;}
+  if(raw[i]!=='\\'){out.push(raw.charCodeAt(i));continue;}
   i++;if(i>=raw.length)break;
   const esc=raw[i];
-  if(esc==='n')out+='\n';
-  else if(esc==='r')out+='\r';
-  else if(esc==='t')out+='\t';
-  else if(esc==='b')out+='\b';
-  else if(esc==='f')out+='\f';
-  else if(esc==='\r'){if(raw[i+1]==='\n')i++;}
-  else if(esc==='\n'){/* line continuation */}
+  if(esc==='n')out.push(0x0a);else if(esc==='r')out.push(0x0d);else if(esc==='t')out.push(0x09);
+  else if(esc==='b')out.push(0x08);else if(esc==='f')out.push(0x0c);
+  else if(esc==='\r'){if(raw[i+1]==='\n')i++;}else if(esc==='\n')continue;
   else if(esc>='0'&&esc<='7'){
    let oct=esc;
    if(raw[i+1]>='0'&&raw[i+1]<='7'){oct+=raw[++i];if(raw[i+1]>='0'&&raw[i+1]<='7')oct+=raw[++i];}
-   out+=String.fromCharCode(parseInt(oct,8));
-  }else out+=esc;
+   out.push(parseInt(oct,8));
+  }else out.push(raw.charCodeAt(i));
  }
- // Handle UTF-16BE BOM (\xFE\xFF)
- if(out.length>=2&&out.charCodeAt(0)===0xfe&&out.charCodeAt(1)===0xff){
-  let u16='';
-  for(let j=2;j+1<out.length;j+=2)u16+=String.fromCharCode((out.charCodeAt(j)<<8)|out.charCodeAt(j+1));
-  return u16;
- }
- return decodeWinAnsi(out);
+ return Buffer.from(out);
 }
 
-function decodePdfHexString(hex:string):string{
+function decodePdfHexBytes(hex:string):Buffer{
  const clean=hex.replace(/\s+/g,'');
  const padded=clean.length%2===1?clean+'0':clean;
- const bytes=Buffer.from(padded,'hex');
+ return Buffer.from(padded,'hex');
+}
+
+function decodePdfBytesDefault(bytes:Buffer):string{
  if(bytes.length>=2&&bytes[0]===0xfe&&bytes[1]===0xff){
   let out='';
   for(let i=2;i+1<bytes.length;i+=2)out+=String.fromCharCode((bytes[i]<<8)|bytes[i+1]);
@@ -802,9 +794,37 @@ function decodePdfHexString(hex:string):string{
  return decodeWinAnsi(bytes.toString('latin1'));
 }
 
-function extractTextFromPdfContentStream(content:string):string[]{
+type PdfFontDecoder=(bytes:Buffer)=>string|undefined;
+
+function makeType0Decoder(objectBody:string,objects:Map<string,string>):PdfFontDecoder|null|undefined{
+ if(!/\/Type\s*\/Font\b/.test(objectBody)||!/\/Subtype\s*\/Type0\b/.test(objectBody)||!/\/Encoding\s*\/Identity-H\b/.test(objectBody))return null;
+ const cmapRef=/\/ToUnicode\s+(\d+)\s+(\d+)\s+R/.exec(objectBody);
+ if(!cmapRef)return undefined;
+ const cmap=objects.get(`${cmapRef[1]} ${cmapRef[2]}`);
+ if(!cmap)return undefined;
+ const mappings=new Map<number,string>();
+ const section=/beginbfchar([\s\S]*?)endbfchar/g;
+ let match:RegExpExecArray|null;
+ while((match=section.exec(cmap))){
+  for(const pair of match[1].matchAll(/<([0-9a-f]{4})>\s*<([0-9a-f]+)>/gi)){
+   const target=Buffer.from(pair[2].length%2===1?`${pair[2]}0`:pair[2],'hex');
+   let value='';
+   for(let i=0;i+1<target.length;i+=2)value+=String.fromCharCode((target[i]<<8)|target[i+1]);
+   mappings.set(Number.parseInt(pair[1],16),value);
+  }
+ }
+ if(!mappings.size)return undefined;
+ return bytes=>{
+  let text='';
+  for(let i=0;i+1<bytes.length;i+=2)text+=mappings.get((bytes[i]<<8)|bytes[i+1])??'';
+  return text;
+ };
+}
+
+function extractTextFromPdfContentStream(content:string,fontDecoders:Map<string,PdfFontDecoder>):{lines:string[];unsupported:boolean}{
  const lines:string[]=[];
  const btBlocks:string[]=[];
+ let unsupported=false;
  let blockStart=-1;
  let i=0;
  while(i<content.length){
@@ -847,6 +867,13 @@ function extractTextFromPdfContentStream(content:string):string[]{
  }
  for(const block of btBlocks){
   let line='';
+  let currentFont:PdfFontDecoder|null=null;
+  const decodeBytes=(bytes:Buffer):string=>{
+   if(!currentFont)return decodePdfBytesDefault(bytes);
+   const decoded=currentFont(bytes);
+   if(decoded===undefined){unsupported=true;return '';}
+   return decoded;
+  };
   // Scan tokens: (...) literal strings, <...> hex strings, [...] TJ arrays, Tj/'/"/Td/TD/T*
   let i=0;
   const readLiteral=():string=>{
@@ -859,9 +886,10 @@ function extractTextFromPdfContentStream(content:string):string[]{
     if(c===')'){depth--;if(depth>0)s+=c;continue;}
     s+=c;
    }
-   return decodePdfLiteralString(s);
+   return decodeBytes(decodePdfLiteralBytes(s));
   };
   const pending:string[]=[];
+  const pendingNames:string[]=[];
   const numericOperands:number[]=[];
   let lastTextMatrixY:number|undefined;
   while(i<block.length){
@@ -871,7 +899,7 @@ function extractTextFromPdfContentStream(content:string):string[]{
    }else if(c==='<'&&block[i+1]!=='<'){
     const end=block.indexOf('>',i+1);
     if(end<0)break;
-    pending.push(decodePdfHexString(block.slice(i+1,end)));
+    pending.push(decodeBytes(decodePdfHexBytes(block.slice(i+1,end))));
     i=end+1;
    }else if(c==='['){
     i++;
@@ -880,7 +908,7 @@ function extractTextFromPdfContentStream(content:string):string[]{
      if(block[i]==='(')arrParts.push(readLiteral());
      else if(block[i]==='<'&&block[i+1]!=='<'){
       const end=block.indexOf('>',i+1);if(end<0)break;
-      arrParts.push(decodePdfHexString(block.slice(i+1,end)));i=end+1;
+      arrParts.push(decodeBytes(decodePdfHexBytes(block.slice(i+1,end))));i=end+1;
      }else if(block[i]==='-'){
       let num='-';i++;while(i<block.length&&/[0-9.]/.test(block[i]))num+=block[i++];
       if(Number(num)<-120)arrParts.push(' ');
@@ -892,6 +920,7 @@ function extractTextFromPdfContentStream(content:string):string[]{
     let op='';
     while(i<block.length&&/[A-Za-z0-9*'"']/.test(block[i]))op+=block[i++];
     const operands=numericOperands.splice(0);
+    if(op==='Tf')currentFont=fontDecoders.get(pendingNames.pop()??'')??null;
     if(op==='Tj'||op==='TJ'){
      line+=pending.join('');pending.length=0;
     }else if(op==="'"||op==='"'){
@@ -910,6 +939,9 @@ function extractTextFromPdfContentStream(content:string):string[]{
     }else{
      pending.length=0;
     }
+   }else if(c==='/'){
+    i++;let name='';while(i<block.length&&/[A-Za-z0-9_.-]/.test(block[i]))name+=block[i++];
+    pendingNames.push(name);
    }else{
     const number=/[-+]?(?:\d+\.\d*|\.\d+|\d+)/.exec(block.slice(i));
     if(number&&number.index===0){
@@ -920,7 +952,7 @@ function extractTextFromPdfContentStream(content:string):string[]{
   }
   if(line.trim())lines.push(line.trim());
  }
- return lines.filter(Boolean);
+ return {lines:lines.filter(Boolean),unsupported};
 }
 
 /**
@@ -935,7 +967,21 @@ export function extractPdfText(
  if(/\/Encrypt\b/.test(raw)){
   return {extracted:false,text:'',reason:'text not extracted: encrypted PDF'};
  }
+ const objects=new Map<string,string>();
+ for(const match of raw.matchAll(/(\d+)\s+(\d+)\s+obj\s*([\s\S]*?)endobj/g))objects.set(`${match[1]} ${match[2]}`,match[3]);
+ const fontDecoders=new Map<string,PdfFontDecoder>();
+ for(const body of objects.values()){
+  const fontDictionary=/\/Font\s*<<([\s\S]*?)>>/.exec(body)?.[1];
+  if(!fontDictionary)continue;
+  for(const ref of fontDictionary.matchAll(/\/(\w+)\s+(\d+)\s+(\d+)\s+R/g)){
+   const fontBody=objects.get(`${ref[2]} ${ref[3]}`);
+   if(!fontBody)continue;
+   const decoder=makeType0Decoder(fontBody,objects);
+   if(decoder!==null)fontDecoders.set(ref[1],decoder??(()=>undefined));
+  }
+ }
  let text='';
+ let unsupportedFont=false;
  let pos=0;
  while(pos<raw.length){
   const streamIdx=raw.indexOf('stream',pos);
@@ -980,7 +1026,9 @@ export function extractPdfText(
    decoded=slice.toString('latin1');
   }
   if(decoded&&/\bBT\b/.test(decoded)){
-   for(const line of extractTextFromPdfContentStream(decoded)){
+   const extracted=extractTextFromPdfContentStream(decoded,fontDecoders);
+   unsupportedFont ||= extracted.unsupported;
+   for(const line of extracted.lines){
     const clean=[...line].filter(ch=>{
      const code=ch.charCodeAt(0);
      return code===9||code===10||code===13||(code>=32&&code!==127);
@@ -994,6 +1042,7 @@ export function extractPdfText(
    }
   }
  }
+ if(unsupportedFont)return {extracted:false,text:'',reason:'text not extracted: Type0 Identity-H font has no usable ToUnicode map'};
  const joined=text.trimEnd();
  if(!joined){
   return {extracted:false,text:'',reason:'text not extracted: PDF contains no extractable text streams (scanned or custom font map)'};
