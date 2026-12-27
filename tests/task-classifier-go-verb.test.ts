@@ -23,6 +23,8 @@ describe('the verb go is not a Go-language cue by itself', () => {
     'Give me pointers on capturing stones in go.',
     'How many slices should I bring for go night?',
     'Any pointers for go lessons?',
+    'Did the school go code red?',
+    'What does it mean when a hospital says go code blue?',
   ])('classifies %s as general', (prompt) => {
     expect(classifyTask(prompt).task).toBe('general');
   });
@@ -33,6 +35,8 @@ describe('the verb go is not a Go-language cue by itself', () => {
     'Show me goroutines using go',
     'What is a go module?',
     'Explain go programming',
+    'What is go code?',
+    'How can I compile go code?',
     'How can I read a file in go?',
     'How do I sort a slice in golang?',
     'Write a function in Go that reverses a string',
