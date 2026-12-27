@@ -95,6 +95,29 @@ const ATTRIBUTE_VALUE = /=\s*(?:"[^">]*"|'[^'>]*'|[^\s"'<>]+(?=[\s>]))/.source;
 const REMAINING_TAG = new RegExp(
   `</?[a-z][^>]{0,2000}>|<![^>]{0,2000}>|<\\?[^>]{0,2000}>|<[a-z](?:[^<>"'=]|${ATTRIBUTE_VALUE}){0,1000}(?:=\\s*["'][^>]{0,1000})?>`, 'gi',
 );
+const SCRIPT_END = /<\/script\s*>/.source;
+// After a comment opener a script may write a whole nested script (old document.write pages);
+// as in a browser, the closing tag of that nested script does not end the outer one.
+// Only whitespace, / or > completes the nested tag name, and <!--> or <!---> closes at once.
+const SCRIPT_BODY = '(?:<!--(?!-?>)(?:'
+  + `<script(?=[\\s/>])[\\s\\S]*?(?:${SCRIPT_END}|(?=-->)|$)|(?!-->|${SCRIPT_END})[\\s\\S]`
+  + ')*|[\\s\\S])*?';
+const COMMENT_SCRIPT_STYLE = [
+  /<!--[\s\S]*?-->/.source,
+  `<script\\b[^>]*>${SCRIPT_BODY}(?:${SCRIPT_END}|$)`,
+  /<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/.source,
+].join('|');
+// The rest of an opening tag; a > inside a quoted attribute value does not end it.
+const TAG_REST = /(?:=\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))|[^>])*(?:>|$)/.source;
+// Elements whose content is plain text, so a tag or comment opener shown inside them opens nothing.
+const TEXT_ELEMENT = '<(textarea|title|iframe|noembed|noframes|xmp)(?=[\\s/>])'
+  + `${TAG_REST}[\\s\\S]*?(?:</\\1\\s*>|$)`;
+// A template holds markup: its own closing tag does not count inside any of the blocks above,
+// and a script or style tag that is only text or an attribute value there must not open a block.
+const TEMPLATE = '<template\\b[^>]*>'
+  + `(?:${COMMENT_SCRIPT_STYLE}|${TEXT_ELEMENT}|<[a-z]${TAG_REST}|[\\s\\S])*?`
+  + '(?:</template\\s*>|$)';
+const HIDDEN_BLOCK = new RegExp(`${COMMENT_SCRIPT_STYLE}|${TEMPLATE}`, 'gi');
 /** Readable text: scripts, styles, templates and comments removed; block tags become line breaks. */
 export function pageText(html: string): { title: string | null; text: string } {
   // Repeat until stable: removing one block can join the text around it into a new comment or tag.
@@ -104,13 +127,8 @@ export function pageText(html: string): { title: string | null; text: string } {
     if (pass === STRIP_PASSES) return { title: null, text: '' };
     previous = body;
     // A script, style or template that never closes swallows the rest of the page, as it does in a browser.
-    // Comments get their own until-stable loop: removing one can join the text around it into another.
-    for (let before = '', n = 0; before !== body; n++) {
-      if (n === STRIP_PASSES) return { title: null, text: '' };
-      before = body;
-      body = body.replace(/<!--[\s\S]*?-->/g, '');
-    }
-    body = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+    // All of them and comments go in one scan, so whichever opens first decides what is inside it.
+    body = body.replace(HIDDEN_BLOCK, '');
   }
   // An unterminated comment hides the rest of the page.
   const open = body.indexOf('<!--');
