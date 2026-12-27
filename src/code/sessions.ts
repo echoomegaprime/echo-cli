@@ -128,7 +128,10 @@ export class SessionStore {
         else if (actual === p.beforeHash) p.status = wasReverting ? 'reverted' : 'pending';
         else throw new Error('Interrupted edit conflicts with current file; manual review required');
       }
-      if (s.status === 'running') s.status = 'interrupted'; this.save(s); return s;
+      if (s.status === 'running') s.status = 'interrupted';
+      else if (s.status === 'pending_approval' &&
+          !s.proposals.some(proposal => proposal.status === 'pending')) s.status = 'completed';
+      this.save(s); return s;
     } finally { release(); }
   }
 }
