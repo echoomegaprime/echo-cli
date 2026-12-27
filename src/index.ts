@@ -97,18 +97,17 @@ program
       console.log('Then run: ' + chalk.cyan('echo init <your-api-key>'));
       return;
     }
-    config.set('apiKey', apiKey);
     const spinner = ora('Verifying API key...').start();
     try {
       const client = new EchoClient(undefined, apiKey);
       const health = await client.health() as Record<string, unknown>;
+      config.set('apiKey', apiKey);
       spinner.succeed('Connected to Echo Prime Gateway');
       console.log(`  Version: ${health.version || 'unknown'}`);
       console.log(`  Services: ${(health.services as string[])?.length || 'unknown'}`);
       printSuccess('CLI configured. Try: echo engine query "What is MACRS depreciation?"');
     } catch {
       spinner.fail('Failed to connect — check your API key');
-      config.set('apiKey', '');
     }
   });
 
