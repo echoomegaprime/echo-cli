@@ -399,7 +399,7 @@ describe('index.html items land in their declared groups',()=>{
   ['button',{class:'nav-item',id:'open-swarm','data-owner-only':''},'Swarm brain'],['button',{class:'nav-item',id:'open-fleet','data-owner-only':''},'Fleet nodes'],
   ['a',{class:'nav-item',id:'open-ide',href:'/ide'},'Echo IDE']];
  const inboxExtra:Spec[]=[['button',{class:'nav-item','data-prime-view':'library'},'Library'],['button',{class:'nav-item',id:'open-artifacts'},'Artifact Center']];
- it('puts Library & Artifacts under Talk once, Echo Build under Create, and Swarm brain and Fleet nodes in their groups',()=>{
+ it('places sidebar items in their declared groups: Library & Artifacts once under Talk, Echo Build and Echo IDE under Create, Swarm brain and Fleet nodes in theirs',()=>{
   const h=boot({loose,inboxExtra});
   expect(h.groupOf(h.byLabel('Library & Artifacts'))).toBe('talk');expect(h.groupOf(h.byLabel('Echo Build'))).toBe('create');
   expect(h.groupOf(h.byLabel('Swarm brain'))).toBe('agents');expect(h.groupOf(h.byLabel('Fleet nodes'))).toBe('echo');

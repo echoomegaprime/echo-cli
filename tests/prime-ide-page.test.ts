@@ -25,9 +25,13 @@ describe('Echo IDE page at /ide',()=>{
  it('is listed in the sitemap',()=>{
   expect(readFileSync(new URL('../ui/echo-prime/sitemap.xml',import.meta.url),'utf8')).toContain('<loc>https://echoomegaprime.com/ide</loc>');
  });
- it('is linked from the sidebar with a hook nav.js knows',()=>{
+ it('is linked from the sidebar as a nav item',()=>{
   const html=readFileSync(new URL('../ui/echo-prime/index.html',import.meta.url),'utf8');
-  expect(html).toMatch(/<a class="nav-item" id="open-ide" href="\/ide">/);
-  expect(readFileSync(new URL('../ui/echo-prime/nav.js',import.meta.url),'utf8')).toMatch(/id:'ide',label:'Echo IDE'[^}]*match:\{id:\['open-ide'\]\}/);
+  // Attribute order does not matter; nav.js placement is covered by prime-nav-ui.test.ts.
+  const links=[...html.matchAll(/<a\b[^>]*>/g)].map(m=>m[0]);
+  const ide=links.filter(tag=>/\bid="open-ide"/.test(tag));
+  expect(ide).toHaveLength(1);
+  expect(ide[0]).toMatch(/\bclass="[^"]*\bnav-item\b[^"]*"/);
+  expect(ide[0]).toMatch(/\bhref="\/ide"/);
  });
 });
