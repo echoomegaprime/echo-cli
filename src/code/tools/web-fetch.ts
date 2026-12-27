@@ -88,6 +88,13 @@ const decode = (text: string) => text.replace(/&(#x?[0-9a-f]+|[a-z]+\d*);/gi, (m
   if (lower.startsWith('#')) { const code = parseInt(lower.slice(1), 10); return Number.isFinite(code) && (code === 9 || code === 10 || code === 13 || code > 31) && code < 0x10ffff ? String.fromCodePoint(code) : ''; }
   return m;
 });
+const ATTRIBUTE_VALUE = /=\s*(?:"[^">]*"|'[^'>]*'|[^\s"'<>]+(?=[\s>]))/.source;
+// Past 2000 characters a tag must owe its length to attribute values, such as an inline data address;
+// other text after a less-than sign is prose and stays. The last value may be cut by a > inside it.
+// Outside a value the long form stops at the next <, so many unclosed tags are not each read to the end.
+const REMAINING_TAG = new RegExp(
+  `<[^>]{0,2000}>|<[a-z](?:[^<>"'=]|${ATTRIBUTE_VALUE}){0,1000}(?:=\\s*["'][^>]{0,1000})?>`, 'gi',
+);
 /** Readable text: scripts, styles, templates and comments removed; block tags become line breaks. */
 export function pageText(html: string): { title: string | null; text: string } {
   // Repeat until stable: removing one block can join the text around it into a new comment or tag.
@@ -113,7 +120,7 @@ export function pageText(html: string): { title: string | null; text: string } {
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
   body = body.replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, ' ');
   body = body.replace(/<(?:br|hr)\b[^>]*\/?>/gi, '\n').replace(/<\/?(?:p|div|li|ul|ol|h[1-6]|tr|td|th|table|section|article|header|footer|nav|blockquote|pre|dd|dt|dl|figure|figcaption|main|aside)\b[^>]*>/gi, '\n');
-  body = body.replace(/<[^>]{0,2000}>/g, ' ');
+  body = body.replace(REMAINING_TAG, ' ');
   const text = decode(body).replace(/[ \t\r\f\v]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   return { title: title ? decode(title[1]).replace(/\s+/g, ' ').trim().slice(0, 300) || null : null, text };
 }
