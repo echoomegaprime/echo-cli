@@ -55,8 +55,8 @@ export class EchoClient {
 
     try {
       const resp = await fetch(url.toString(), fetchOpts);
-      clearTimeout(timer);
       const json = await parseResponse<T>(resp);
+      clearTimeout(timer);
 
       if (!resp.ok || !json.success) {
         const msg = json.error?.message || `HTTP ${resp.status}`;
@@ -431,8 +431,8 @@ export class EchoClient {
 
     try {
       const resp = await fetch(url.toString(), fetchOpts);
-      clearTimeout(timer);
       const json = await parseResponse<T>(resp);
+      clearTimeout(timer);
       if (!resp.ok || !json.success) {
         throw new EchoApiError(json.error?.message || `HTTP ${resp.status}`, json.error?.code || `HTTP_${resp.status}`, resp.status);
       }
@@ -440,6 +440,9 @@ export class EchoClient {
     } catch (err) {
       clearTimeout(timer);
       if (err instanceof EchoApiError) throw err;
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new EchoApiError('Request timed out', 'TIMEOUT', 408);
+      }
       throw new EchoApiError(err instanceof Error ? err.message : 'Unknown error', 'NETWORK_ERROR', 0);
     }
   }
@@ -448,7 +451,8 @@ export class EchoClient {
 async function parseResponse<T>(resp: Response): Promise<ApiResponse<T>> {
   try {
     return await resp.json() as ApiResponse<T>;
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') throw err;
     if (!resp.ok) {
       throw new EchoApiError(`HTTP ${resp.status}`, `HTTP_${resp.status}`, resp.status);
     }
