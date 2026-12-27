@@ -41,6 +41,7 @@ export class Workspace {
     }
     return target;
   }
+  canonicalPath(path: string): string { return this.target(path); }
   private raw(path: string): string {
     const target = this.target(path), stat = lstatSync(target);
     if (!stat.isFile() || stat.size > MAX_FILE) throw new Error('File is not bounded text');
