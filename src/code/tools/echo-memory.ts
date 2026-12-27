@@ -1,5 +1,5 @@
 import type { ToolModule } from './types.js';
-import { errorText, record, stamp, str } from './util.js';
+import { errorText, record, redactedStr, stamp, str } from './util.js';
 
 export const RECALL_CAP = 'echo.context.recall', CRYSTAL_CAP = 'echo.crystal.search';
 
@@ -21,13 +21,13 @@ export const echoMemory: ToolModule = {
     const rows = Array.isArray(body.data) ? body.data : Array.isArray(body.results) ? body.results : Array.isArray(body.memories) ? body.memories : [];
     const memories = rows.slice(0, limit).map(row => { const r = record(row); return {
       id: str(r.id, 80) || null, kind: str(r.kind, 40) || null, importance: typeof r.importance === 'number' ? r.importance : undefined,
-      content: str(r.content ?? r.text ?? r.summary, 1200) || null, created_at: str(r.created_at ?? r.ts, 60) || null, tags: Array.isArray(r.tags) ? r.tags.slice(0, 8).map(t => str(t, 40)) : undefined,
+      content: redactedStr(r.content ?? r.text ?? r.summary, 1200) || null, created_at: str(r.created_at ?? r.ts, 60) || null, tags: Array.isArray(r.tags) ? r.tags.slice(0, 8).map(t => str(t, 40)) : undefined,
     }; });
     const out: Record<string, unknown> = { ok: true, source: RECALL_CAP, retrieved_at: stamp(env.now), query: args.query, count: memories.length, memories, notice: 'Historical, unverified reference data' };
     if (env.crystal) {
       try {
         const crystal = record(await env.sdk(CRYSTAL_CAP, 'search', { query: args.query, limit }, signal));
-        out.crystal = (Array.isArray(crystal.hits) ? crystal.hits : []).slice(0, limit).map(row => { const r = record(row); return { id: str(r.id, 80) || null, kind: str(r.kind, 40) || null, summary: str(r.summary, 800) || null, created_at: str(r.created_at, 60) || null }; });
+        out.crystal = (Array.isArray(crystal.hits) ? crystal.hits : []).slice(0, limit).map(row => { const r = record(row); return { id: str(r.id, 80) || null, kind: str(r.kind, 40) || null, summary: redactedStr(r.summary, 800) || null, created_at: str(r.created_at, 60) || null }; });
       } catch (error) { out.crystal_error = errorText(error); }
     }
     return out;

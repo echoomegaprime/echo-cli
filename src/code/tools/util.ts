@@ -6,6 +6,7 @@ import { ToolRefused } from './types.js';
 export const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 export const str = (value: unknown, max = 2000): string => typeof value === 'string' ? clip(value, max) : typeof value === 'number' ? String(value) : '';
+export const redactedStr = (value: unknown, max = 2000): string => typeof value === 'string' ? clip(redact(value), max) : typeof value === 'number' ? String(value) : '';
 export function clip(text: string, max: number): string {
   if (text.length <= max) return text;
   const over = text.length - max;
