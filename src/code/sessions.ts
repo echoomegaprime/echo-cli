@@ -17,40 +17,79 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const CREDENTIAL = '(?:api[_-]?key|access[_-]?token|secret|password|authorization)';
 const CREDENTIAL_FIELD = new RegExp(`${CREDENTIAL}$`, 'i');
 const OPERATOR = String.raw`\s*[=:]+>?\s*`;
-const ASSIGNMENT = CREDENTIAL + OPERATOR;
-/** An assignment whose name may be in quotes, as in config["name"] = or 'name' =>. */
-const NAMED = CREDENTIAL + String.raw`(?:["']\]?)?` + OPERATOR;
-/**
- * Either an assignment with its whole quoted value (groups 1 and 2), or any other quoted text on
- * one line (group 3). The second form pairs the quotes, so the quote that closes a label such as
- * "Password: " does not count as the start of a value. It never spans a quoted assignment, and a
- * quote right before a word does not close it.
- */
-const QUOTED = new RegExp(
-  String.raw`(${NAMED})("""|'''|["'\x60])`
-  + String.raw`(?:\\[\s\S]|(?!\2|${ASSIGNMENT}\2)[^\\])+\2`
-  + String.raw`|(?<![\w\\])[bfru]{0,2}(["'\x60])(?:\\.|(?!\3|${NAMED}(?!\3)["'\x60]`
-  + String.raw`|${CREDENTIAL}\3\]?${OPERATOR}["'\x60])[^\\\r\n])*\3(?![\w#$%&@^~])`, 'gi');
-const LABEL = new RegExp(NAMED + String.raw`["'\x60]$`, 'i');
+/** The end of a name in quotes, as in config["name"] = or 'name' =>, escaped quotes included. */
+const NAME_END = String.raw`\\*["']\]?`;
+/** An assignment up to and including the quote after it: name, backslashes, quote. */
+const ASSIGNED = new RegExp(
+  String.raw`(${CREDENTIAL}(?:${NAME_END})?${OPERATOR})(\\*)("""|'''|["']|\x60(?!\x60))`, 'gi');
+/** A number after a quoted name, as in JSON text; redact knows only quoted values there. */
+const NUMBER = new RegExp(
+  String.raw`(${CREDENTIAL}${NAME_END}${OPERATOR})-?\d[^\s"'\\,;}\]]*`, 'gi');
+/** Every quote with its backslashes, except an apostrophe inside a word. */
+const QUOTE = /(?<!\\)(\\*)("""|'''|`{3}|["`]|(?<!\w)'|'(?!\w)|(?<=\b[bfru]{1,2})')/gi;
+const STRING_PREFIX = /(?:^|\W)[bfru]{1,2}$/i;
+const WORD_START = /^[\w#$%&@^~]/;
+const WORD_END = /[\p{L}\p{N}_!?.)#$%&@^~]$/u;
+/** What may follow a label without looking like a value: closing marks only. */
+const AFTER_LABEL = /^[)\]>/.:?!*]*(?=[\s"'`,;}]|$)(?!\s*(?:basic|bearer)\b)/i;
 const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
+interface Quote { at: number; escapes: number; mark: string; opens: boolean; closes: boolean }
+function quotesIn(text: string): Quote[] {
+  return [...text.matchAll(QUOTE)].map(match => {
+    const start = match.index ?? 0, end = start + match[0].length;
+    const before = text.slice(Math.max(0, start - 3), start);
+    return {
+      at: start + match[1].length, escapes: match[1].length, mark: match[2],
+      opens: STRING_PREFIX.test(before) || !WORD_END.test(before),
+      closes: !WORD_START.test(text.slice(end, end + 1)),
+    };
+  });
+}
+/** Pairs the quotes: one right after a word opens nothing, one right before a word closes nothing. */
+function endsOpen(quotes: Quote[]): boolean {
+  return quotes.reduce<boolean>((open, quote) => open ? !quote.closes : quote.opens, false);
+}
+const redactPart = (text: string): string => redact(text).replace(NUMBER, '$1[REDACTED]');
 /**
  * In decoded text redact stops at the first space of a quoted value, so whole values go before it.
- * It runs separately on the text before and after the end of a quoted label, which has no value.
+ * The quote after an assignment may also close a label such as "Password: ". That is assumed only
+ * when the quotes on both sides pair up that way. redact then still sees the text after the label,
+ * as part of the assignment, unless only closing marks follow. In doubt the text is a value.
  */
 function redactText(text: string): string {
   const source = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
-  let safe = '', part = '', at = 0;
-  for (const match of source.matchAll(QUOTED)) {
-    const start = match.index ?? 0, end = start + match[0].length;
-    if (match[1]) {
-      part += `${source.slice(at, start)}${match[1]}${match[2]}[REDACTED]${match[2]}`;
-      at = end;
-    } else if (LABEL.test(match[0])) {
-      safe += redact(part + source.slice(at, end - 1));
-      part = ''; at = end - 1;
+  const quotes = quotesIn(source);
+  let safe = '', part = '', at = 0, closed = -1;
+  for (const match of source.matchAll(ASSIGNED)) {
+    const depth = match[2].length, mark = match[3];
+    const start = (match.index ?? 0) + match[1].length, from = start + depth + mark.length;
+    if (start < closed) continue;
+    // Backslashes double with each level of quoting, so a deeper quote has more left over.
+    const level = (quote: Quote) => quote.escapes % (2 * depth + 2);
+    const same = quotes.filter(quote => quote.mark === mark && level(quote) === depth);
+    const after = same.filter(quote => quote.at >= from);
+    // A quote that ended the previous value and follows an assignment opens a value as well.
+    if (start !== closed && endsOpen(same.filter(quote => quote.at < start)) &&
+        !WORD_START.test(source.slice(from, from + 1)) &&
+        after[0]?.opens !== false && !endsOpen(after)) {
+      if (AFTER_LABEL.test(source.slice(from))) {
+        safe += redactPart(part + source.slice(at, start));
+        part = ''; at = start;
+      }
+      continue;
     }
+    const end = quotes.find(quote =>
+      quote.at >= from && quote.mark.startsWith(mark) && level(quote) <= depth);
+    // A value without a closing quote ends with its line.
+    const line = source.indexOf('\n', from);
+    const stop = end ? end.at - level(end) : line < 0 ? source.length : line;
+    if (stop === from) continue;
+    const next = end ? end.at + mark.length : stop;
+    part += source.slice(at, start) + source.slice(start, from) + '[REDACTED]'
+      + source.slice(stop, next);
+    at = next; closed = stop;
   }
-  return safe + redact(part + source.slice(at));
+  return safe + redactPart(part + source.slice(at));
 }
 /** Redacts parsed JSON per field, so it stays valid JSON; empty and boolean values stay. */
 function redactFields(value: unknown): unknown {

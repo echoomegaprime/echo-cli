@@ -130,6 +130,12 @@ describe('credentials in a JSON message with action and content', () => {
     ['double quotes', 'const p = getpass("Password: ")\nprint("ok")'],
     ['a string prefix', 'p = getpass(f"Password: ")\nprint("ok")'],
     ['other quotes', `run 'ask("Password: ")' and then "go on"`],
+    ['three quotes', '"""Login\nPassword: """\nrun("go")\nx = """doc"""'],
+    ['three quotes on their own line', 'x = """\nPassword: """\nrun(1)\ny = """doc"""'],
+    ['backticks over two lines', 'p = ask(`Login\nPassword: `);\nrun(`ok`)'],
+    ['a code block', '```js\nask(`Password: `)\n```\nthen run `npm start`'],
+    ['quotes after an inch mark', 'a 5" pipe, getpass("Password: ")\nprint("ok")'],
+    ['escaped quotes', 'run "ask(\\"Password: \\") and say(\\"ok\\")"'],
     ['a quoted name', `print('Enter "password": ')\nprint('ok')`],
   ])('keeps the text after a label in %s', (_kind, text) => {
     const { save } = setup();
@@ -160,6 +166,7 @@ describe('credentials in a JSON message with action and content', () => {
   it.each([
     ['an index', (value: string) => `config["password"] = "${value}" then go on`],
     ['an arrow', (value: string) => `'password' => '${value}' then go on`],
+    ['escaped quotes', (value: string) => `curl -d "{\\"password\\":\\"${value}\\"}" now`],
     ['a JSON text', (value: string) => `{"user":"bob","api_key":"${value}","port":1}`],
   ])('hides a whole quoted value after a quoted name with %s', (_kind, text) => {
     const { file, save } = setup();
@@ -168,6 +175,41 @@ describe('credentials in a JSON message with action and content', () => {
     });
     expect(save(message(`one ${hidden}`))).toEqual(message(marker));
     expect(file()).not.toContain(hidden);
+  });
+
+  it.each([
+    '', '!', '*', '/', '+', '-', '.', '(', ')', 'é',
+  ])('hides a whole value that starts with "%s" after an earlier quote', first => {
+    const { file, save } = setup();
+    const texts = [
+      (value: string) => `run("""\nselect 1;\n""", password="${value}")`,
+      (value: string) => `a " and password = "${value}" now`,
+      (value: string) => `run "password="${value}"" now`,
+      (value: string) => `user = "a:"; password = "${value}" now`,
+    ];
+    for (const text of texts) {
+      const message = (value: string) => ({
+        action: 'create', content: text(value), note: text(value),
+      });
+      expect(save(message(`${first}one ${hidden}`))).toEqual(message(marker));
+    }
+    expect(file()).not.toContain(hidden);
+  });
+
+  it.each([
+    ['an escaped quote inside escaped quotes',
+      String.raw`"{\"password\":\"one \\\" ${hidden}\"}" now`,
+      String.raw`"{\"password\":\"${marker}\"}" now`],
+    ['no closing quote', `password = "one ${hidden}\nthen go on`,
+      `password = "${marker}\nthen go on`],
+    ['a stray quote after an earlier name', `a password: " x, password = "one ${hidden}" now`,
+      `a password: "${marker}""${marker}" now`],
+    ['a number after a quoted name', `{"password":${'7'.repeat(9)},"port":1}`,
+      `{"password":${marker},"port":1}`],
+  ])('hides a value with %s', (_kind, text, safe) => {
+    const { save } = setup();
+    expect(save({ action: 'create', content: text, note: text }))
+      .toEqual({ action: 'create', content: safe, note: safe });
   });
 
   it('hides a private key that is split over quoted parts', () => {
