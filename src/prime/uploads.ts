@@ -796,6 +796,13 @@ function decodePdfBytesDefault(bytes:Buffer):string{
 
 type PdfFontDecoder=(bytes:Buffer)=>string|undefined;
 
+function decodeCmapTarget(hex:string):string{
+ const target=decodePdfHexBytes(hex);
+ let value='';
+ for(let i=0;i+1<target.length;i+=2)value+=String.fromCharCode((target[i]<<8)|target[i+1]);
+ return value;
+}
+
 function makeType0Decoder(objectBody:string,objects:Map<string,string>):PdfFontDecoder|null|undefined{
  if(!/\/Type\s*\/Font\b/.test(objectBody)||!/\/Subtype\s*\/Type0\b/.test(objectBody)||!/\/Encoding\s*\/Identity-H\b/.test(objectBody))return null;
  const cmapRef=/\/ToUnicode\s+(\d+)\s+(\d+)\s+R/.exec(objectBody);
@@ -803,14 +810,37 @@ function makeType0Decoder(objectBody:string,objects:Map<string,string>):PdfFontD
  const cmap=objects.get(`${cmapRef[1]} ${cmapRef[2]}`);
  if(!cmap)return undefined;
  const mappings=new Map<number,string>();
- const section=/beginbfchar([\s\S]*?)endbfchar/g;
+ const section=/beginbf(char|range)([\s\S]*?)endbf\1/g;
+ const rangeEntry=/<([0-9a-f]{4})>\s*<([0-9a-f]{4})>\s*(?:<([0-9a-f\s]+)>|\[([^\]]*)\])/gi;
+ let rangeCodes=0;
  let match:RegExpExecArray|null;
  while((match=section.exec(cmap))){
-  for(const pair of match[1].matchAll(/<([0-9a-f]{4})>\s*<([0-9a-f]+)>/gi)){
-   const target=Buffer.from(pair[2].length%2===1?`${pair[2]}0`:pair[2],'hex');
-   let value='';
-   for(let i=0;i+1<target.length;i+=2)value+=String.fromCharCode((target[i]<<8)|target[i+1]);
-   mappings.set(Number.parseInt(pair[1],16),value);
+  if(match[1]==='char'){
+   for(const pair of match[2].matchAll(/<([0-9a-f]{4})>\s*<([0-9a-f]+)>/gi)){
+    mappings.set(Number.parseInt(pair[1],16),decodeCmapTarget(pair[2]));
+   }
+   continue;
+  }
+  for(const range of match[2].matchAll(rangeEntry)){
+   const first=Number.parseInt(range[1],16),last=Number.parseInt(range[2],16);
+   if(range[4]!==undefined){
+    let code=first;
+    for(const item of range[4].matchAll(/<([^>]*)>/g)){
+     if(code>last)break;
+     mappings.set(code++,decodeCmapTarget(item[1]));
+    }
+    continue;
+   }
+   // Only the last character of the start value advances through the range.
+   const chars=[...decodeCmapTarget(range[3])];
+   let point=chars.pop()?.codePointAt(0);
+   if(point===undefined)continue;
+   const prefix=chars.join('');
+   for(let code=first;code<=last&&point<=0x10ffff;code++,point++){
+    // Two-byte codes fill at most 65536 slots; a map that expands past that is malformed.
+    if(++rangeCodes>0x10000)return undefined;
+    mappings.set(code,prefix+String.fromCodePoint(point));
+   }
   }
  }
  if(!mappings.size)return undefined;
