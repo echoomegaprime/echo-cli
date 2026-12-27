@@ -298,7 +298,7 @@ export class BuildRunner {
   // Git Bash otherwise converts this URL path to C:/Program Files/Git/ when launching native Node/Python.
   return {...childEnv(),PORT:String(e.build.preview.port),HOST:'0.0.0.0',ECHO_BUILD_BASE:'/',CI:'1',BROWSER:'none',...(process.platform==='win32'?{MSYS2_ENV_CONV_EXCL:'ECHO_BUILD_BASE'}:{})};
  }
- private start(e:Entry,command:BuildCommand,signal?:AbortSignal):{child:ChildProcess;done:Promise<ProcessResult>} {
+ private start(e:Entry,command:BuildCommand,signal?:AbortSignal,rawOutput=false):{child:ChildProcess;done:Promise<ProcessResult>} {
   if(signal?.aborted)throw new BuildError(409,'Build interrupted');this.safe(e.build.workspace,true);
   const child=(this.options.launch??spawnBuild)(command,e.build.workspace,{...this.env(e),...command.projectEnv});e.children.add(child);
   let output='';
@@ -312,11 +312,18 @@ export class BuildRunner {
     this.event(e,name,clean);
    };
    stream?.on('data',(chunk:Buffer)=>{
+    if(rawOutput){
+     if(output.length<1024*1024)output+=(decoder.write(chunk)).slice(0,1024*1024-output.length);
+     return;
+    }
     pending+=decoder.write(chunk);let newline:number;
     while((newline=pending.indexOf('\n'))>=0){const line=pending.slice(0,newline);pending=pending.slice(newline+1);if(!discard)emit(line);discard=false;}
     if(pending.length>BUILD_LIMITS.lineChars){if(/-----BEGIN .*PRIVATE KEY-----/.test(pending))privateKey=true;pending='';discard=true;}
    });
-   stream?.on('end',()=>{pending+=decoder.end();if(discard)emit('[oversized log line omitted]');else if(pending)emit(pending);});
+   stream?.on('end',()=>{
+    if(rawOutput){if(output.length<1024*1024)output+=decoder.end().slice(0,1024*1024-output.length);return;}
+    pending+=decoder.end();if(discard)emit('[oversized log line omitted]');else if(pending)emit(pending);
+   });
   };
   stream('stdout',child.stdout);stream('stderr',child.stderr);
   const done=new Promise<ProcessResult>((resolve,reject)=>{
@@ -330,8 +337,8 @@ export class BuildRunner {
   trace('spawn',{buildId:e.build.build_id,command:command.cmd,engine:e.build.engine});
   return {child,done};
  }
- private async command(e:Entry,command:BuildCommand,signal:AbortSignal):Promise<string> {
-  const run=this.start(e,command,signal),result=await run.done;
+ private async command(e:Entry,command:BuildCommand,signal:AbortSignal,rawOutput=false):Promise<string> {
+  const run=this.start(e,command,signal,rawOutput),result=await run.done;
   if(result.code!==0)throw new BuildError(502,command.cmd+' exited with code '+result.code+'; inspect the redacted build log');
   return result.output;
  }
@@ -469,9 +476,10 @@ export class BuildRunner {
    this.safe(join(e.build.workspace,'.git'),true);
    const slug=e.build.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'app',name='echo-build-'+slug+'-'+e.build.build_id.slice(0,8),full='echoomegaprime/'+name;
    // New files must be explicitly reviewed/staged by the owner; never blindly add generated files.
-   const staged=await this.command(e,{cmd:'git',args:['diff','--cached','--name-only']},signal);
-   if(!staged.trim())throw new BuildError(409,'Review and stage explicit app paths in this workspace before creating its repository');
-   if(staged.split(/\r?\n/).some(p=>/(^|\/)(\.env[^/]*|credentials?[^/]*|secrets?[^/]*|id_rsa[^/]*|\.echo-build-prompt.txt)$|\.(pem|key|pfx|p12)$/i.test(p)))throw new BuildError(400,'Protected files are staged; repository creation refused');
+   const staged=await this.command(e,{cmd:'git',args:['diff','--cached','--name-only','-z']},signal,true);
+   const stagedNames=staged.split('\0').filter(Boolean);
+   if(!stagedNames.length)throw new BuildError(409,'Review and stage explicit app paths in this workspace before creating its repository');
+   if(stagedNames.some(p=>/(^|\/)(\.env[^/]*|credentials?[^/]*|secrets?[^/]*|id_rsa[^/]*|\.echo-build-prompt.txt)$|\.(pem|key|pfx|p12)$/i.test(p)))throw new BuildError(400,'Protected files are staged; repository creation refused');
    const branch=(await this.command(e,{cmd:'git',args:['branch','--show-current']},signal)).trim();
    if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(branch))throw new BuildError(400,'Invalid repository branch');
    await this.command(e,{cmd:'git',args:['-c','user.name=ECHO OMEGA PRIME','-c','user.email=bobbymcwilliams@echo-op.com','commit','-m','Initial Echo Build']},signal);
