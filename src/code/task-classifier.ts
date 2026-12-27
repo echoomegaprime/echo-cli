@@ -27,6 +27,11 @@ const RULES: Record<TaskClass, Rule[]> = {
       /\b(?:integration test|dependency|package\.json|tsconfig|pyproject|requirements\.txt)\b/i,
       /\b(?:makefile|cmake|middleware|diff|patch|snippet)\b/i,
       /(?<!\w)c\+\+(?!\w)|(?<!\w)c#(?!\w)/i,
+      // Keep lowercase "go" local unless the surrounding text identifies programming.
+      /\bgo\s+(?:language|programming|module)\b/i,
+      /\b(?:what is|write|read|compile|review|debug|run)\s+go code\b(?=\s*(?:[.!?,;:]|$))/i,
+      /\b(?:goroutines?|structs?|web server|(?:read|write) a file)\s+(?:in|using|with)\s+go\b(?!-)/i,
+      /\b(?:sort|append to|iterate over|reverse|declare|initialize|create)\s+(?:a |an )?slices?\s+(?:in|using|with)\s+go\b(?!-)/i,
       // The Go language: capital G, and not the verb opening a sentence ("Go home").
       /\bGo\b(?<!(?:^|[.!?\n"'“‘])[\s*-]*Go)/,
     ] },
