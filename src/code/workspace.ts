@@ -6,7 +6,8 @@ const MAX_FILE = 65536;
 const BLOCKED = /^(?:\.git|\.env(?:\..*)?|\.ssh|\.aws|\.azure|\.codex|\.claude|\.echo(?:-code|-prime)?|node_modules|appdata|credentials?(?:\..*)?|secrets?(?:\..*)?|id_rsa.*|id_ed25519.*|.*\.(?:pem|key|pfx|p12)|AGENTS\.md|CLAUDE\.md)$/i;
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 export function redact(text: string): string {
-  return text.replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*["']?)[^\s"',;}]+/gi, '$1[REDACTED]')
+  return text.replace(/(authorization\s*[=:])[ \t]*(["']?)[ \t]*(?:basic|bearer)\b[ \t]+[^\s"',;}]+(?=["'\s,;}]|$)/gi, '$1 $2[REDACTED]')
+    .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*["']?)[^\s"',;}]+/gi, '$1[REDACTED]')
     .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[REDACTED]')
     .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, '[REDACTED PRIVATE KEY]');
 }
