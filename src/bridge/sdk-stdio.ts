@@ -68,7 +68,7 @@ function redact(text: string): string {
   if (apiKey.length >= 6 && out.includes(apiKey)) out = out.split(apiKey).join('[REDACTED]');
   const signingSecret=(process.env[SDK_HMAC_SECRET_ENV]??'').trim();
   if(signingSecret.length>=6&&out.includes(signingSecret))out=out.split(signingSecret).join('[REDACTED]');
-  out = out.replace(/((?:x-echo-api-key|authorization|api[_-]?key)\s*[:=]\s*)(?:"[^"]*"|\S+)/gi, (match, prefix: string) => {
+  out = out.replace(/((?:x-echo-api-key|authorization|api[_-]?key)\s*[:=]\s*)(?:"[^"]*"|(?:bearer|basic)\s+\S+|\S+)/gi, (match, prefix: string) => {
     const value = match.slice(prefix.length);
     return prefix + (value.startsWith('"') ? '"[REDACTED]"' : '[REDACTED]');
   });
