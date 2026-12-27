@@ -90,6 +90,12 @@ function compact(value:unknown,depth=0,marks={changed:false}):unknown{
  if(entries.length>200){marks.changed=true;out['[not shown]']=(entries.length-200)+' more keys not shown';}
  return out;
 }
+function redactJson(value:unknown):unknown{
+ if(typeof value==='string')return redact(value);
+ if(Array.isArray(value))return value.map(redactJson);
+ if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([key,item])=>[redact(key),redactJson(item)]));
+ return value;
+}
 const seconds=(ms:number)=>Math.round(ms/1000);
 export class MediaJobs {
  private jobs=new Map<string,Job>();private now:()=>number;private sleep:(ms:number)=>Promise<void>;
@@ -224,7 +230,7 @@ export class MediaJobs {
   return {state:job.state,requestId:job.requestId,capability:job.capability,kind:job.describe.kind,untrusted:true,
    ...(used?{used}:{}),
    ...(job.detail?{detail:job.detail}:{}),
-   ...(result!==undefined?{result:JSON.parse(redact(JSON.stringify(result)))}:{}),
+   ...(result!==undefined?{result:redactJson(result) as Json}:{}),
    ...(job.trimmed||marks.changed?{truncated:true}:{}),
    job:{phase:job.phase,label:job.describe.label,provider:job.describe.provider,startedAt:new Date(job.startedAt).toISOString(),deadline:new Date(job.deadline).toISOString(),elapsedMs:(job.phase==='done'?job.updatedAt:now)-job.startedAt,followable:job.followable,polls:job.polls,
     ...(job.providerJobId?{providerJobId:job.providerJobId}:{}),...(job.providerStatus?{providerStatus:job.providerStatus}:{}),...(job.statusCapability?{statusCapability:job.statusCapability}:{}),...(job.howToCheck?{howToCheck:job.howToCheck}:{})},
