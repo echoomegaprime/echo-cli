@@ -95,6 +95,17 @@ const ATTRIBUTE_VALUE = /=\s*(?:"[^">]*"|'[^'>]*'|[^\s"'<>]+(?=[\s>]))/.source;
 const REMAINING_TAG = new RegExp(
   `</?[a-z][^>]{0,2000}>|<![^>]{0,2000}>|<\\?[^>]{0,2000}>|<[a-z](?:[^<>"'=]|${ATTRIBUTE_VALUE}){0,1000}(?:=\\s*["'][^>]{0,1000})?>`, 'gi',
 );
+const SCRIPT_END = /<\/script\s*>/.source;
+// After a comment opener a script may write a whole nested script (old document.write pages);
+// as in a browser, the closing tag of that nested script does not end the outer one.
+const SCRIPT_BODY = '(?:<!--(?:'
+  + `<script\\b[\\s\\S]*?(?:${SCRIPT_END}|(?=-->)|$)|(?!-->|${SCRIPT_END})[\\s\\S]`
+  + ')*|[\\s\\S])*?';
+const COMMENT_SCRIPT_STYLE = new RegExp([
+  /<!--[\s\S]*?-->/.source,
+  `<script\\b[^>]*>${SCRIPT_BODY}(?:${SCRIPT_END}|$)`,
+  /<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/.source,
+].join('|'), 'gi');
 /** Readable text: scripts, styles, templates and comments removed; block tags become line breaks. */
 export function pageText(html: string): { title: string | null; text: string } {
   // Repeat until stable: removing one block can join the text around it into a new comment or tag.
@@ -104,13 +115,15 @@ export function pageText(html: string): { title: string | null; text: string } {
     if (pass === STRIP_PASSES) return { title: null, text: '' };
     previous = body;
     // A script, style or template that never closes swallows the rest of the page, as it does in a browser.
-    // Comments get their own until-stable loop: removing one can join the text around it into another.
+    // Comments, scripts and styles go in one scan, so whichever opens first decides what is inside it.
+    // They get their own until-stable loop: removing one can join the text around it into another.
     for (let before = '', n = 0; before !== body; n++) {
       if (n === STRIP_PASSES) return { title: null, text: '' };
       before = body;
-      body = body.replace(/<!--[\s\S]*?-->/g, '');
+      body = body.replace(COMMENT_SCRIPT_STYLE, '');
     }
-    body = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+    // Templates hold markup, so a closing tag inside their comments or scripts must be gone first.
+    body = body.replace(/<template\b[^>]*>[\s\S]*?(?:<\/template\s*>|$)/gi, '');
   }
   // An unterminated comment hides the rest of the page.
   const open = body.indexOf('<!--');

@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { pageText, webFetch } from '../src/code/tools/web-fetch.js';
+
+const environment = (body: Buffer) => ({
+  now: () => 0,
+  skillRoots: [],
+  mcpAllow: [],
+  crystal: false,
+  lookup: async () => ['93.184.216.34'],
+  transport: async () => ({
+    status: 200, headers: { 'content-type': 'text/html' }, body, truncated: false,
+  }),
+});
+const script = '<script>const open = "<!--"; hiddenCode();</script>';
+const style = '<style>.a::before { content: "<!--"; color: red }</style>';
+const comment = '<!-- hidden note -->';
+
+describe('web_fetch comment opener inside a script or style', () => {
+  it.each([['script', script], ['style', style]])('keeps all text around a %s', (_name, block) => {
+    const html = `<p>Before</p>${block}<p>Between</p>${comment}<p>After</p>`;
+    expect(pageText(html)).toEqual({ title: null, text: 'Before\n\nBetween\n\nAfter' });
+  });
+
+  it('returns the title and the complete text through webFetch', async () => {
+    const html = `<html><head>${script}${style}<title>Real title</title></head>`
+      + `<body><p>Between</p>${comment}<p>After</p></body></html>`;
+    const signal = new AbortController().signal;
+    const env = environment(Buffer.from(html));
+    const result = await webFetch.run({ url: 'https://example.com/' }, env, signal);
+    expect(result).toMatchObject({
+      ok: true, title: 'Real title', text: 'Between\n\nAfter', truncated: false,
+    });
+  });
+
+  it('ignores a script tag that is only mentioned inside a comment', () => {
+    const html = `${script}<p>Between</p><!-- <script> --><p>After</p>`;
+    expect(pageText(html).text).toBe('Between\n\nAfter');
+  });
+
+  it('hides the rest of the page after a comment or script that never closes', () => {
+    expect(pageText(`<p>Hi</p>${script}<p>Mid</p><!-- SECRET`).text).toBe('Hi\n\nMid');
+    expect(pageText(`<p>Hi</p><script>"<!--"; SECRET ${comment}<p>x</p>`).text).toBe('Hi');
+  });
+
+  it.each([
+    `<scr${comment}ipt>SECRET</script><p>Hi</p>`,
+    '<!-<script>x</script>- SECRET --><p>Hi</p>',
+    '<!-<style>x</style>- SECRET --><p>Hi</p>',
+  ])('removes a block formed only after an inner block is removed (case %#)', html => {
+    expect(pageText(html).text).toBe('Hi');
+  });
+
+  it('removes a commented script that writes another script', () => {
+    const html = '<script><!--\ndocument.write("<script src=\'a.js\'></script>"); SECRET\n//-->'
+      + '</script><p>After</p>';
+    expect(pageText(html).text).toBe('After');
+  });
+
+  it('removes a whole template whose comment mentions its closing tag', () => {
+    const html = '<template><!-- </template> --> SECRET</template><p>After</p>';
+    expect(pageText(html).text).toBe('After');
+  });
+});
