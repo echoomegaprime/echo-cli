@@ -259,18 +259,34 @@ export class ModelRouter {
     };
     // A vendor CLI that fails to answer is remembered (the "last outcome"), so a signed-out CLI stops reading as available
     // even while its status command still says it is logged in (live test 2026-11-06: expired OAuth). A decline is not a failure.
+    // `signedOut` is about this turn's latest call: an earlier answered step must not clear a sign-in failure after it.
+    let signedOut = false;
     const model: Model = id === 'qwen' ? raw : {
       next: async (messages, signal) => {
-        try { return await raw.next(messages, signal); }
-        catch (error) {
-          if (error instanceof ProviderUnavailableError) this.failures.set(id, { at: this.stamp(), atMs: this.now(), reason: error.detail, signedOut: SIGNED_OUT.test(error.detail) });
+        try {
+          const action = await raw.next(messages, signal);
+          signedOut = false;
+          return action;
+        } catch (error) {
+          if (error instanceof ProviderUnavailableError) {
+            signedOut = SIGNED_OUT.test(error.detail);
+            const at = this.stamp(), atMs = this.now();
+            this.failures.set(id, { at, atMs, reason: error.detail, signedOut });
+          }
           throw error;
         }
       },
     };
     return {
       model,
-      answered: () => { const a = read(); if (a) { this.history.set(id, { ...a, at: new Date(this.now()).toISOString() }); this.failures.delete(id); } return a; },
+      answered: () => {
+        const a = read();
+        if (a) {
+          this.history.set(id, { ...a, at: new Date(this.now()).toISOString() });
+          if (!signedOut) this.failures.delete(id);
+        }
+        return a;
+      },
       info: () => read() ?? { id, label, requested, model: null, reported: false, answered: false },
     };
   }
