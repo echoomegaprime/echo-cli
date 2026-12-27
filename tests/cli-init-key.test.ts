@@ -41,14 +41,19 @@ function readSettings(root: string): { apiKey: string; defaultDomain: string } {
   return { apiKey: settings.apiKey, defaultDomain: settings.defaultDomain };
 }
 
+const PRELOAD = `
+import { readFileSync, writeFileSync } from 'node:fs';
+const answer = JSON.parse(readFileSync(new URL('./fetch-answer.json', import.meta.url), 'utf8'));
+globalThis.fetch = async (_url, init) => {
+  if (answer.headerPath) writeFileSync(answer.headerPath, new Headers(init?.headers).get('X-Echo-API-Key') ?? '');
+  return new Response(answer.response, { status: answer.status, headers: { 'content-type': 'application/json' } });
+};
+`;
+
 function writeFetchPreload(root: string, response: string, status = 200, headerPath?: string): string {
   const preload = join(root, 'fetch-preload.mjs');
-  writeFileSync(preload, `
-    globalThis.fetch = async (_url, init) => {
-      ${headerPath ? `await import('node:fs/promises').then(({ writeFile }) => writeFile(${JSON.stringify(headerPath)}, new Headers(init?.headers).get('X-Echo-API-Key') ?? ''));` : ''}
-      return new Response(${JSON.stringify(response)}, { status: ${status}, headers: { 'content-type': 'application/json' } });
-    };
-  `);
+  writeFileSync(join(root, 'fetch-answer.json'), JSON.stringify({ response, status, headerPath }));
+  writeFileSync(preload, PRELOAD);
   return preload;
 }
 
