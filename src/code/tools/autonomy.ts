@@ -38,6 +38,13 @@ function redactParsed(value:unknown):unknown{
  ]));
  return value;
 }
+/** A refusal may be a plain sentence. Throw it, so an unparsed answer never becomes a receipt. */
+function parseText(text:unknown,isError:boolean):unknown{
+ try{return JSON.parse(String(text));}catch(error){
+  if(isError&&typeof text==='string'&&text.trim())throw new Error(text,{cause:error});
+  throw error;
+ }
+}
 /** Keep owner denials intact, including tier, needs and the original audit ID. */
 export function envelope(value:unknown){
  const raw=JSON.stringify(value);if(!raw||Buffer.byteLength(raw)>1048576)throw new Error('Owner response exceeds limit');
@@ -45,7 +52,10 @@ export function envelope(value:unknown){
  for(let i=0;i<8;i++){
   isError ||= v.isError===true;
   if(v.structuredContent){isError ||= v.ok===false;v=record(v.structuredContent);continue;}
-  if(Array.isArray(v.content)){isError ||= v.ok===false;const t=v.content.find(b=>record(b).type==='text');v=record(JSON.parse(String(record(t).text)));continue;}
+  if(Array.isArray(v.content)){
+   isError ||= v.ok===false;const t=v.content.find(b=>record(b).type==='text');
+   v=record(parseText(record(t).text,isError));continue;
+  }
   const clean=record(redactParsed(v));
   return isError?{...clean,isError:true,ok:false}:clean;
  }
