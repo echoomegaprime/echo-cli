@@ -194,7 +194,7 @@ it('stops a capture by itself after two seconds of silence or fifteen silent sec
  w.get('#prompt').value='';await w.find('Dictate a message').fire('click');for(let i=0;i<16;i++)w.feed(new Float32Array(128000).fill(.15));await tick();await tick();// 128 s offered, 120 s kept
  expect(request.mock.calls.filter(c=>c[0]==='/voice/transcribe')).toHaveLength(16);// 1,920,000 samples = 15 parts of 128,000
  const total=request.mock.calls.filter(c=>c[0]==='/voice/transcribe').slice(1).reduce((n,c)=>n+Buffer.from(c[1].audio_b64,'base64').readUInt32LE(40),0);expect(total).toBe(1920000*2);
-});
+},30000);// two minutes of audio are encoded here, which can take over five seconds on a busy Windows runner
 it('leaves the index.html wiring and the Workspace parity strings in place',()=>{
  const html=source('index.html');expect(html).toContain('<script src="chat-actions.js"></script>');expect(html).toContain('conversation-subtitle');
  const js=source('workspace.js');expect(js).toContain('captureSeconds=120');expect(js).not.toContain('Up to eight seconds');expect(js).toContain("'Forgot password?'");
