@@ -261,7 +261,7 @@ export class CliModel implements Model {
       throw new ProviderUnavailableError(this.provider, 'returned no usable answer');
     }
     let action: Action;
-    try { action = parseAction(JSON.parse(extractJson(redact(parsed.text)))); }
+    try { action = redactAction(parseAction(JSON.parse(extractJson(parsed.text)))); }
     catch {
       // A vendor that declines answers in prose, never with an action. Tell a decline apart from garbage so the chat can re-route it (labelled) instead of failing the turn.
       const detection = detectRefusal(parsed.text);
@@ -271,6 +271,21 @@ export class CliModel implements Model {
     this.last = { provider: this.provider, requested: this.requested ?? DEFAULT_MODEL[this.provider] ?? null, model: parsed.model, reported: parsed.model !== null };
     return action;
   }
+}
+function redactAction(action: Action): Action {
+  if (action.action === 'final') return { ...action, content: redact(action.content) };
+  if (action.action === 'search') return { ...action, query: redact(action.query) };
+  if (action.action === 'read' || action.action === 'list') return { ...action, path: redact(action.path) };
+  if (action.action === 'propose') return { ...action, path: redact(action.path), content: redact(action.content) };
+  if (action.action === 'tool') return { ...action, tool: redact(action.tool), args: redactValue(action.args) as Record<string, unknown> };
+  if (action.action === 'tools') return { ...action, calls: action.calls.map(call => ({ ...call, tool: redact(call.tool), args: redactValue(call.args) as Record<string, unknown> })) };
+  return action;
+}
+function redactValue(value: unknown): unknown {
+  if (typeof value === 'string') return redact(value);
+  if (Array.isArray(value)) return value.map(redactValue);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, redactValue(entry)]));
+  return value;
 }
 function extractJson(text: string): string {
   for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
