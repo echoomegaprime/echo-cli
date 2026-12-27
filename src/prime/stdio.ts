@@ -15,6 +15,8 @@ export class StdioMcp implements McpConnection {
     const line=this.buffer.slice(0,index);this.buffer=this.buffer.slice(index+1);
     try{
      const msg=object(JSON.parse(line));if(msg.jsonrpc!=='2.0')throw new Error();
+     // A server's own requests and notifications use its own id numbering; only a response settles a call.
+     if('method' in msg)continue;
      const p=this.takePending(Number(msg.id));if(!p)continue;
      if(msg.error)p.reject(new Error('MCP owner rejected request'));else p.resolve(msg.result);
     }catch{this.close(new Error('Malformed MCP response'));return;}
