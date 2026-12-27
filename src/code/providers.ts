@@ -261,7 +261,10 @@ export class CliModel implements Model {
       throw new ProviderUnavailableError(this.provider, 'returned no usable answer');
     }
     let action: Action;
-    try { action = redactAction(parseAction(JSON.parse(extractJson(parsed.text)))); }
+    try {
+      const original = parseAction(JSON.parse(extractJson(parsed.text)));
+      action = original.action === 'propose' ? original : redactAction(original);
+    }
     catch {
       // A vendor that declines answers in prose, never with an action. Tell a decline apart from garbage so the chat can re-route it (labelled) instead of failing the turn.
       const detection = detectRefusal(parsed.text);

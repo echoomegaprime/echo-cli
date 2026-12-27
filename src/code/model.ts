@@ -112,7 +112,9 @@ export class LocalModel implements Model {
     }, signal) as { message?: { content?: string }; done?: boolean; model?: unknown };
     if (!response.done || typeof response.message?.content !== 'string') throw new Error('Local model response is incomplete');
     try {
-      const action = parseAction(redactParsed(JSON.parse(response.message.content)));
+      const parsed = JSON.parse(response.message.content);
+      const original = parseAction(parsed);
+      const action = original.action === 'propose' ? original : parseAction(redactParsed(parsed));
       const reported = typeof response.model === 'string' && response.model.length > 0 && response.model.length <= 150 ? response.model : null;
       this.last = { requested: this.model, model: reported, reported: reported !== null };
       return action;
