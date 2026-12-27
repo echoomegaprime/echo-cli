@@ -24,7 +24,7 @@ export function frontmatter(text: string): { fields: Record<string, string>; bod
   const fields: Record<string, string> = {}; let key = '';
   for (const line of match[1].split(/\r?\n/)) {
     const kv = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
-    if (kv) { key = kv[1].toLowerCase(); fields[key] = kv[2].replace(/^>-?\s*$/, '').replace(/^(["'])(.*)\1$/, '$2').trim(); }
+    if (kv) { key = kv[1].toLowerCase(); fields[key] = kv[2].replace(/^[>|][+-]?\s*$/, '').replace(/^(["'])(.*)\1$/, '$2').trim(); }
     else if (key && /^\s+\S/.test(line)) fields[key] = `${fields[key]} ${line.trim()}`.trim();
   }
   return { fields, body: text.slice(match[0].length) };
