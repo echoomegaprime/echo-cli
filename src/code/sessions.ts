@@ -85,7 +85,10 @@ export class SessionStore {
       p.status = revert ? 'reverting' : 'applying'; this.save(s);
       try { ws.apply(p, revert); }
       catch (error) { p.status = revert ? 'applied' : 'pending'; this.save(s); throw error; }
-      p.status = revert ? 'reverted' : 'applied'; this.save(s);
+      p.status = revert ? 'reverted' : 'applied';
+      if (!revert && s.status === 'pending_approval' &&
+          !s.proposals.some(proposal => proposal.status === 'pending')) s.status = 'completed';
+      this.save(s);
     } finally { release(); }
   }
   approve(id: string, proposalId: string, ws: Workspace) { this.edit(id, proposalId, ws, false); }
