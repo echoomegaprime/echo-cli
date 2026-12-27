@@ -47,7 +47,24 @@ export class SessionStore {
     return session;
   }
   list() { return readdirSync(this.directory).filter(n => n.endsWith('.json') && UUID.test(n.slice(0, -5))).map(n => { const s = this.get(n.slice(0, -5)); return { id: s.id, workspace: s.workspace, model: s.model, status: s.status, pending: s.proposals.filter(p => p.status === 'pending').length }; }); }
-  append(id: string, message: Message) { const s = this.get(id); s.messages.push({ role: message.role, content: redact(message.content) }); this.save(s); }
+  append(id: string, message: Message) {
+    const s = this.get(id);
+    let content = message.content;
+    try {
+      const parsed: unknown = JSON.parse(content);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
+          typeof (parsed as Record<string, unknown>).action === 'string' &&
+          typeof (parsed as Record<string, unknown>).content === 'string') {
+        (parsed as Record<string, unknown>).content = redact((parsed as Record<string, unknown>).content as string);
+        content = JSON.stringify(parsed);
+      } else {
+        content = redact(content);
+      }
+    } catch {
+      content = redact(content);
+    }
+    s.messages.push({ role: message.role, content }); this.save(s);
+  }
   addProposal(id: string, proposal: Proposal) {
     const s = this.get(id); if (s.proposals.length >= 100) throw new Error('Proposal limit reached');
     s.proposals.push(proposal); this.save(s);
