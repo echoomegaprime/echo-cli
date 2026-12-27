@@ -27,7 +27,8 @@ export const config = new Conf<EchoConfig>({
   defaults: DEFAULT_CONFIG,
 });
 
-export function getApiKey(): string {
+export function getApiKey(cliKey?: string): string {
+  if (cliKey) return cliKey;
   const envKey = process.env.ECHO_API_KEY;
   if (envKey) return envKey;
   const confKey = config.get('apiKey');
@@ -65,8 +66,8 @@ export function configEntryForDisplay<T extends object>(store: T, key: string): 
   return (safeConfigStore(store) as Record<string, unknown>)[key];
 }
 
-export function getGatewayUrl(): string {
-  return process.env.ECHO_GATEWAY_URL || config.get('gatewayUrl');
+export function getGatewayUrl(cliGateway?: string): string {
+  return cliGateway || process.env.ECHO_GATEWAY_URL || config.get('gatewayUrl');
 }
 
 export function requireApiKey(): string {
