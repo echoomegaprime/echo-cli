@@ -48,17 +48,20 @@ export class Workspace {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(content);
   }
   read(path: string): string { return redact(this.raw(path)); }
-  list(path = '.'): string[] {
+  private names(path: string): string[] {
     return readdirSync(this.target(path)).sort().filter(name => {
       try { const p = path === '.' ? name : `${path}/${name}`; this.target(p); return true; } catch { return false; }
-    }).slice(0, 150);
+    });
+  }
+  list(path = '.'): string[] {
+    return this.names(path).slice(0, 150);
   }
   search(query: string): { path: string; line: number; text: string }[] {
     if (!query || query.length > 200) throw new Error('Search query must contain 1-200 literal characters');
     const hits: { path: string; line: number; text: string }[] = []; let visited = 0;
     const walk = (dir: string, depth: number) => {
       if (depth > 6 || visited >= 500 || hits.length >= 40) return;
-      for (const name of this.list(dir)) {
+      for (const name of this.names(dir)) {
         if (++visited > 500 || hits.length >= 40) break;
         const path = dir === '.' ? name : `${dir}/${name}`;
         try {
