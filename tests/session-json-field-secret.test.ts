@@ -64,7 +64,7 @@ describe('credentials in a JSON message with action and content', () => {
       workspace, store, sessionId: id,
       prompt: JSON.stringify({
         action: 'create', content: 'hello', api_key: hidden, nested: { password: hidden },
-        note: `access_token=${hidden}`,
+        note: `access_token=${hidden} and password = "two ${hidden}"`,
       }),
       model: {
         next: async messages => {
@@ -87,12 +87,45 @@ describe('credentials in a JSON message with action and content', () => {
       .toEqual({ action: 'create', content: `password = "${marker}" then go on`, count: 3 });
   });
 
+  it.each([
+    ['a space', `"one ${hidden}"`, `"${marker}"`],
+    ['a comma', `'one,${hidden}'`, `'${marker}'`],
+    ['a semicolon and a brace', `"one;}${hidden}"`, `"${marker}"`],
+    ['an escaped quote', `"one\\" ${hidden}"`, `"${marker}"`],
+    ['a line break', `"one\n${hidden}"`, `"${marker}"`],
+    ['three quotes around it', `"""one "${hidden}" two"""`, `"""${marker}"""`],
+    ['backticks around it', `\`one ${hidden}\``, marker],
+  ])('hides a whole quoted value with %s in a note and in the content', (_kind, value, safe) => {
+    const { file, save } = setup();
+    const message = (text: string) => ({
+      action: 'create', content: `password = ${text} then go on`, note: `use api_key: ${text} here`,
+    });
+    expect(save(message(value))).toEqual(message(safe));
+    expect(file()).not.toContain(hidden);
+  });
+
+  it('hides a quoted value that follows a quoted label', () => {
+    const { save } = setup();
+    const message = (text: string) => ({
+      action: 'create', content: `ask "Password: "; password = "${text}" then go on`,
+    });
+    expect(save(message(`one ${hidden}`))).toEqual(message(marker));
+  });
+
+  it('hides a private key that is split over quoted parts', () => {
+    const { save } = setup();
+    const [begin, end] = ['BEGIN', 'END'].map(word => `-----${word} PRIVATE KEY-----`);
+    const content = `password = "${begin}" + "${hidden}" + "${end}" then go on`;
+    expect(save({ action: 'create', content }))
+      .toEqual({ action: 'create', content: `password = "${marker}" then go on` });
+  });
+
   it('keeps a message without a credential', () => {
     const { save } = setup();
     const message = {
       action: 'create', content: 'A "quoted" text about a password.', path: 'src/code/sessions.ts',
       count: 3, ratio: 0.5, enabled: true, tags: ['secret', 'kept'], nested: { port: 8080 },
-      password: null, secret: false, api_key: '',
+      password: null, secret: false, api_key: '', note: 'password = "" is empty',
     };
     expect(save(message)).toEqual(message);
   });
