@@ -430,6 +430,8 @@ export function argumentTemplate(id:string,kind:MediaKind,classification?:Pick<C
   fixed.wait=false;
   if(classification?.styles.includes('anime'))fixed.style='anime';else if(classification?.styles.includes('photoreal'))fixed.style='photoreal';
   if(classification?.aspect==='16:9'){fixed.width=1024;fixed.height=576;}else if(classification?.aspect==='9:16'){fixed.width=576;fixed.height=1024;}else if(classification?.aspect==='21:9'){fixed.width=1344;fixed.height=576;}
+  else if(classification?.aspect==='4:3'){fixed.width=1024;fixed.height=768;}
+  else if(classification?.aspect==='3:4'){fixed.width=768;fixed.height=1024;}
  }
  if(id==='echo.media.video_generate')fixed.wait=false;
  if(adult&&isRouterCap(id))Object.assign(fixed,adultFields(id==='echo.media.image_generate'?adult.style:undefined));
