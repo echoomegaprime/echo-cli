@@ -72,7 +72,8 @@ function redact(text: string): string {
     const value = match.slice(prefix.length);
     return prefix + (value.startsWith('"') ? '"[REDACTED]"' : '[REDACTED]');
   });
-  out = out.replace(/\b(sk-[A-Za-z0-9]{8,})\b/g, '[REDACTED]');
+  // Current provider keys carry hyphens and underscores (sk-proj-, sk-ant-api03-) and may end in one.
+  out = out.replace(/\bsk-(?:[A-Za-z0-9_-]{16,}|[A-Za-z0-9]{8,}\b)/g, '[REDACTED]');
   return out;
 }
 

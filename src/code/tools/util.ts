@@ -74,6 +74,7 @@ export const argsKey = (tool: string, args: ToolArgs): string => {
 };
 /** Keys whose values are kept verbatim when a result is compacted for the model: a source must stay citable. */
 const VERBATIM = /^(?:url|source|link|href|doc_id|id|path|request_id|sha256|fetched_at|retrieved_at|provider|date)$/i;
+const NAMED_SECRET_KEY = /(?:password|secret|authorization|api[_-]?key|access[_-]?token)$/i;
 function shrink(value: unknown, perString: number, perArray: number, depth: number): unknown {
   if (depth > 8) return '[depth limit]';
   if (typeof value === 'string') return clip(value, perString);
@@ -104,7 +105,10 @@ export function redactDeep(value: unknown): unknown {
   if (typeof value === 'string') return redact(value);
   if (Array.isArray(value)) return value.map(redactDeep);
   if (typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactDeep(item)]));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+      key,
+      NAMED_SECRET_KEY.test(key) && typeof item === 'string' && item.length > 0 ? '[REDACTED]' : redactDeep(item),
+    ]));
   }
   return value;
 }
