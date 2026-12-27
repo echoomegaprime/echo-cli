@@ -8,6 +8,8 @@ import { StdioMcp } from '../src/prime/stdio.js';
 import { sdkBroker } from '../src/prime/sdk.js';
 import { unwrap, type Json } from '../src/prime/hub.js';
 
+// The bridge gets a clean environment. Where memory addresses are limited, node only starts with the switch this run was given.
+const WASM_SWITCH = (process.env.NODE_OPTIONS ?? '').split(' ').filter((option) => option === '--disable-wasm-trap-handler');
 const BRIDGE = fileURLToPath(new URL('../src/bridge/sdk-stdio.ts', import.meta.url));
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const API_KEY = 'bridge-redaction-test-key';
@@ -60,7 +62,7 @@ beforeAll(async () => {
   writeFileSync(keyFile, 'ECHO_PRIME_SDK_KEY=' + API_KEY + '\n', { mode: 0o600 });
   connection = await StdioMcp.connect({
     command: process.execPath,
-    args: ['--import', 'tsx', BRIDGE],
+    args: [...WASM_SWITCH, '--import', 'tsx', BRIDGE],
     cwd: REPO,
     env: { ECHO_GATE_URL: 'http://127.0.0.1:' + port + '/sdk/invoke', ECHO_PRIME_SDK_KEY_FILE: keyFile },
   });
