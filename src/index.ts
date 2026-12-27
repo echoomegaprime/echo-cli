@@ -203,6 +203,9 @@ engineCmd
       if (cmdOpts.engine) {
         return client.engineQuery(cmdOpts.engine, question);
       }
+      if (cmdOpts.domain !== undefined) {
+        return client.engineDomainQuery(cmdOpts.domain, question);
+      }
       // Use search for broad queries (semantic + keyword across all engines)
       return client.engineSearch(question, 5);
     }, opts);
