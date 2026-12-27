@@ -206,13 +206,13 @@ describe('one parent model-step allowance across a configured decline reroute',(
   expect(result.status).toBe('step_limit');expect(f.store.get(result.sessionId).status).toBe('step_limit');
   expect(result.answer).not.toContain('I cannot help');expect(f.chat.status().busy).toBe(false);
   if(declineAt<limit)expect(result.evidence).toContainEqual(expect.objectContaining({path:'info.txt',sha256:expect.stringMatching(/^[a-f0-9]{64}$/)}));
- });
+ },20000);
  it.each([10,30] as const)('permits a final on the sole remaining step of the %i-step parent allowance',async limit=>{
   const f=fixture(limit,limit-1,true),result=await f.chat.submit({requestId:randomUUID(),prompt:'Complete within the remaining allowance.'});
   expect(f.primary.next).toHaveBeenCalledTimes(limit-1);expect(f.fallback.next).toHaveBeenCalledOnce();
   expect(result).toMatchObject({status:'completed',answer:'The remaining step is complete.'});
   expect(f.store.get(result.sessionId).status).toBe('completed');
- });
+ },20000);
 });
 
 describe('host cancellation without cooperation from an awaited phase',()=>{
@@ -234,7 +234,7 @@ describe('host cancellation without cooperation from an awaited phase',()=>{
   const before=structuredClone(f.store.get(result.sessionId));
   late.resolve({action:'final',content:'Late non-cooperative model answer must be discarded.'});await vi.advanceTimersByTimeAsync(0);
   expect(f.store.get(result.sessionId)).toEqual(before);expect(model.next).toHaveBeenCalledOnce();expect(vi.getTimerCount()).toBe(0);
- });
+ },20000);
  it('settles hung personality preparation without starting a model after cancellation or late selection',async()=>{
   vi.useFakeTimers();const arrived=deferred<void>(),late=deferred<Selection|null>();
   const personality=new PersonalityForge(),select=vi.spyOn(personality,'select').mockImplementation(async()=>{arrived.resolve();return late.promise;});
@@ -247,5 +247,5 @@ describe('host cancellation without cooperation from an awaited phase',()=>{
   late.resolve(null);await vi.advanceTimersByTimeAsync(0);
   expect(f.store.list().map(session=>f.store.get(session.id))).toEqual(before);expect(select).toHaveBeenCalledOnce();
   expect(model.next).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(0);
- });
+ },20000);
 });

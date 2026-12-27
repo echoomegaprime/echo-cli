@@ -21,11 +21,20 @@ export function frontmatter(text: string): { fields: Record<string, string>; bod
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1); // byte-order mark
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
   if (!match) return { fields: {}, body: text };
-  const fields: Record<string, string> = {}; let key = '';
+  const fields: Record<string, string> = {}, blocks = new Set<string>(); let key = '';
   for (const line of match[1].split(/\r?\n/)) {
     const kv = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
-    if (kv) { key = kv[1].toLowerCase(); fields[key] = kv[2].replace(/^[>|][+-]?\s*$/, '').replace(/^(["'])(.*)\1$/, '$2').trim(); }
+    if (kv) {
+      key = kv[1].toLowerCase();
+      const block = /^[>|][+-]?\s*$/.test(kv[2]);
+      if (block) blocks.add(key); else blocks.delete(key);
+      fields[key] = block ? '' : kv[2].trim();
+    }
     else if (key && /^\s+\S/.test(line)) fields[key] = `${fields[key]} ${line.trim()}`.trim();
+  }
+  // Quotes come off the joined value, since they may close on a later line; in a block they are text.
+  for (const [name, value] of Object.entries(fields)) {
+    if (!blocks.has(name)) fields[name] = value.replace(/^(["'])(.*)\1$/, '$2').trim();
   }
   return { fields, body: text.slice(match[0].length) };
 }

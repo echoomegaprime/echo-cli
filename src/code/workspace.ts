@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync, fsyncSync } from 'node:fs';
+import {
+  closeSync, existsSync, fchmodSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync,
+  renameSync, unlinkSync, writeFileSync, fsyncSync
+} from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep, dirname } from 'node:path';
 
 const MAX_FILE = 65536;
@@ -22,6 +25,52 @@ export function redact(text: string): string {
     .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(?!\\["'])(["']?)[^\s"',;}]+/gi, '$1$2[REDACTED]')
     .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[REDACTED]')
     .replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
+}
+type RedactionSpan = { startLine: number; extraLines: number };
+function redactionSpans(text: string): RedactionSpan[] {
+  const keySpans: { start: number; end: number }[] = [];
+  const spans: RedactionSpan[] = [];
+  const addMatches = (pattern: RegExp, skip: (start: number, end: number) => boolean) => {
+    pattern.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(text)) !== null) {
+      const end = match.index + match[0].length;
+      if (!skip(match.index, end)) {
+        const extraLines = (match[0].match(/\r\n|\r|\n/g) ?? []).length;
+        if (extraLines) spans.push({ startLine: text.slice(0, match.index).split(/\r\n|\r|\n/).length, extraLines });
+      }
+      if (!match[0].length) pattern.lastIndex++;
+    }
+  };
+  PRIVATE_KEY.lastIndex = 0;
+  let key: RegExpExecArray | null;
+  while ((key = PRIVATE_KEY.exec(text)) !== null) {
+    const end = key.index + key[0].length;
+    keySpans.push({ start: key.index, end });
+    const extraLines = (key[0].match(/\r\n|\r|\n/g) ?? []).length;
+    if (extraLines) spans.push({ startLine: text.slice(0, key.index).split(/\r\n|\r|\n/).length, extraLines });
+    if (!key[0].length) PRIVATE_KEY.lastIndex++;
+  }
+  const inKey = (start: number, end: number) => keySpans.some(span => start < span.end && end > span.start);
+  addMatches(QUOTED_SECRET, inKey);
+  addMatches(ESCAPED_QUOTED_SECRET, inKey);
+  return spans.sort((a, b) => a.startLine - b.startLine);
+}
+function originalLineNumber(redactedLine: number, spans: RedactionSpan[]): number {
+  let originalLine = redactedLine;
+  for (const span of spans) {
+    if (originalLine > span.startLine) originalLine += span.extraLines;
+  }
+  return originalLine;
+}
+const MAX_EXCERPT = 400;
+/** The start of the line, or a window around the first match when it ends beyond that start. */
+function excerpt(line: string, query: string): string {
+  const at = line.indexOf(query);
+  if (at + query.length <= MAX_EXCERPT) return line.slice(0, MAX_EXCERPT);
+  const centered = at - Math.floor((MAX_EXCERPT - query.length) / 2);
+  const start = Math.min(centered, line.length - MAX_EXCERPT);
+  return line.slice(start, start + MAX_EXCERPT);
 }
 export interface Proposal {
   id: string; path: string; before: string | null; beforeHash: string | null;
@@ -71,7 +120,9 @@ export class Workspace {
     return this.names(path).slice(0, 150);
   }
   search(query: string): { path: string; line: number; text: string }[] {
-    if (!query || query.length > 200) throw new Error('Search query must contain 1-200 literal characters');
+    if (typeof query !== 'string' || !query || query.length > 200) {
+      throw new Error('Search query must contain 1-200 literal characters');
+    }
     const hits: { path: string; line: number; text: string }[] = []; let visited = 0;
     const walk = (dir: string, depth: number) => {
       if (depth > 6 || visited >= 500 || hits.length >= 40) return;
@@ -80,9 +131,16 @@ export class Workspace {
         const path = dir === '.' ? name : `${dir}/${name}`;
         try {
           if (lstatSync(this.target(path)).isDirectory()) walk(path, depth + 1);
-          else this.read(path).split('\n').forEach((line, i) => {
-            if (hits.length < 40 && line.includes(query)) hits.push({ path, line: i + 1, text: line.slice(0, 400) });
-          });
+          else {
+            const raw = this.raw(path);
+            const redacted = redact(raw);
+            const spans = redactionSpans(raw);
+            redacted.split('\n').forEach((line, i) => {
+              if (hits.length >= 40 || !line.includes(query)) return;
+              const text = excerpt(line, query);
+              hits.push({ path, line: originalLineNumber(i + 1, spans), text });
+            });
+          }
         } catch { /* Protected, binary and oversized entries are omitted. */ }
       }
     };
@@ -106,7 +164,10 @@ export class Workspace {
     const temp = join(dirname(target), `.echo-code-${randomUUID()}.tmp`);
     let fd: number | undefined;
     try {
-      fd = openSync(temp, 'wx', existsSync(target) ? lstatSync(target).mode & 0o777 : 0o600);
+      const mode = existsSync(target) ? lstatSync(target).mode & 0o777 : undefined;
+      fd = openSync(temp, 'wx', mode ?? 0o600);
+      // The umask strips bits from the mode given to openSync, so an existing file's mode is set again.
+      if (mode !== undefined) fchmodSync(fd, mode);
       writeFileSync(fd, text, 'utf8'); fsyncSync(fd); closeSync(fd); fd = undefined;
       if (this.currentHash(proposal.path) !== expected) throw new Error('File changed during approval');
       renameSync(temp, target);

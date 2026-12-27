@@ -134,7 +134,16 @@ export class SessionStore {
     if (session.version !== 1 || session.id !== id || !Array.isArray(session.messages) || !Array.isArray(session.proposals)) throw new Error('Unsupported or corrupt session');
     return session;
   }
-  list() { return readdirSync(this.directory).filter(n => n.endsWith('.json') && UUID.test(n.slice(0, -5))).map(n => { const s = this.get(n.slice(0, -5)); return { id: s.id, workspace: s.workspace, model: s.model, status: s.status, pending: s.proposals.filter(p => p.status === 'pending').length }; }); }
+  list() {
+    const names = readdirSync(this.directory);
+    return names.filter(n => n.endsWith('.json') && UUID.test(n.slice(0, -5))).flatMap(n => {
+      try {
+        const s = this.get(n.slice(0, -5));
+        const pending = s.proposals.filter(p => p.status === 'pending').length;
+        return [{ id: s.id, workspace: s.workspace, model: s.model, status: s.status, pending }];
+      } catch { return []; } // One refused file must not hide the healthy sessions.
+    });
+  }
   append(id: string, message: Message) {
     const s = this.get(id);
     let content = message.content;

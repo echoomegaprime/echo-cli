@@ -75,8 +75,13 @@ export interface EnhanceResult {
 export interface EnhancerOptions {limit?:number;windowMs?:number;timeoutMs?:number;now?:()=>number;
  /** Test-only seam: literal strings the adult classifier counts as an adult brief. Production supplies none. */
  adultMarkers?:readonly string[]}
+/** The whole answer, trimmed and without one outer Markdown fence. */
+function unfence(text:string):string{
+ const trimmed=text.trim(),fenced=/^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+ return fenced?fenced[1]:trimmed;
+}
 function extractJson(text:string):string{
- const trimmed=text.trim(),fenced=/^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed),body=fenced?fenced[1]:trimmed;
+ const body=unfence(text);
  const start=body.indexOf('{'),end=body.lastIndexOf('}');
  if(start<0||end<=start)throw new Error('no JSON');
  return body.slice(start,end+1);
@@ -96,13 +101,14 @@ export function derivedAdditions(original:string,enhanced:string):string[]{
 export function parseEnhancement(content:string,original:string):{text:string;added:string[];addedSource:'model'|'derived';warnings?:string[]}{
  let text=content.trim(),added:string[]=[],addedSource:'model'|'derived'='derived',warnings:string[]=[];
  try{
-  const value=JSON.parse(extractJson(content)) as Record<string,unknown>;
+  const json=extractJson(content),value=JSON.parse(json) as Record<string,unknown>;
   if(value&&typeof value==='object'&&typeof value.text==='string'&&value.text.trim()){
    text=value.text.trim();
    if(Array.isArray(value.added)){added=value.added.filter((a):a is string=>typeof a==='string'&&a.trim().length>0).map(a=>a.trim().slice(0,120)).slice(0,20);if(added.length)addedSource='model';}
    // Only the build contract asks for these; a list from any other mode is ignored by the caller.
    if(Array.isArray(value.warnings))warnings=value.warnings.filter((w):w is string=>typeof w==='string'&&w.trim().length>0).map(w=>w.trim().slice(0,200)).slice(0,10);
-  }
+  // A blank text is an empty enhancement only when the envelope is the whole answer, not a mention.
+  }else if(typeof value.text==='string'&&json===unfence(content))text='';
  }catch{/* plain text answer: the whole content is the prompt */}
  if(!text)throw new EnhanceError(502,'The provider returned an empty enhancement; no retry and no other provider was used');
  if(addedSource==='derived')added=derivedAdditions(original,text);

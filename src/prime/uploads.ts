@@ -753,6 +753,14 @@ function tryResizePngThumbnail(png:Buffer,maxEdge=160):Buffer|null{
  ]);
 }
 
+// WinAnsiEncoding (windows-1252) characters for bytes 0x80-0x9F; undefined bytes stay unchanged.
+const WIN_ANSI_80_9F=
+ '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f'+
+ '\u0090‘’“”•–—˜™š›œ\u009džŸ';
+function decodeWinAnsi(bytes:string):string{
+ return bytes.replace(/[\x80-\x9f]/g,ch=>WIN_ANSI_80_9F[ch.charCodeAt(0)-0x80]);
+}
+
 function decodePdfLiteralString(raw:string):string{
  let out='';
  for(let i=0;i<raw.length;i++){
@@ -779,7 +787,7 @@ function decodePdfLiteralString(raw:string):string{
   for(let j=2;j+1<out.length;j+=2)u16+=String.fromCharCode((out.charCodeAt(j)<<8)|out.charCodeAt(j+1));
   return u16;
  }
- return out;
+ return decodeWinAnsi(out);
 }
 
 function decodePdfHexString(hex:string):string{
@@ -791,7 +799,7 @@ function decodePdfHexString(hex:string):string{
   for(let i=2;i+1<bytes.length;i+=2)out+=String.fromCharCode((bytes[i]<<8)|bytes[i+1]);
   return out;
  }
- return bytes.toString('latin1');
+ return decodeWinAnsi(bytes.toString('latin1'));
 }
 
 function extractTextFromPdfContentStream(content:string):string[]{

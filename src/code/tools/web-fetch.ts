@@ -81,11 +81,22 @@ const htmlCharset = (body: Buffer): string | undefined => {
   }
   return undefined;
 };
+// Characters for the numeric references 128 to 159, which HTML reads through windows-1252.
+// The five numbers that table leaves undefined (129, 141, 143, 144 and 157) stand for themselves.
+const WINDOWS_1252 = '€\u0081‚ƒ„…†‡'
+  + 'ˆ‰Š‹Œ\u008dŽ\u008f'
+  + '\u0090‘’“”•–—'
+  + '˜™š›œ\u009džŸ';
+const fromNumber = (code: number): string => {
+  if (code >= 128 && code <= 159) return WINDOWS_1252[code - 128];
+  const readable = code === 9 || code === 10 || code === 13 || code > 31;
+  return readable && code < 0x10ffff ? String.fromCodePoint(code) : '';
+};
 const decode = (text: string) => text.replace(/&(#x?[0-9a-f]+|[a-z]+\d*);/gi, (m, name: string) => {
   const lower = name.toLowerCase();
   if (Object.prototype.hasOwnProperty.call(ENTITIES, lower)) return ENTITIES[lower];
-  if (lower.startsWith('#x')) { const code = parseInt(lower.slice(2), 16); return Number.isFinite(code) && (code === 9 || code === 10 || code === 13 || code > 31) && code < 0x10ffff ? String.fromCodePoint(code) : ''; }
-  if (lower.startsWith('#')) { const code = parseInt(lower.slice(1), 10); return Number.isFinite(code) && (code === 9 || code === 10 || code === 13 || code > 31) && code < 0x10ffff ? String.fromCodePoint(code) : ''; }
+  if (lower.startsWith('#x')) return fromNumber(parseInt(lower.slice(2), 16));
+  if (lower.startsWith('#')) return fromNumber(parseInt(lower.slice(1), 10));
   return m;
 });
 const ATTRIBUTE_VALUE = /=\s*(?:"[^">]*"|'[^'>]*'|[^\s"'<>]+(?=[\s>]))/.source;
@@ -95,6 +106,29 @@ const ATTRIBUTE_VALUE = /=\s*(?:"[^">]*"|'[^'>]*'|[^\s"'<>]+(?=[\s>]))/.source;
 const REMAINING_TAG = new RegExp(
   `</?[a-z][^>]{0,2000}>|<![^>]{0,2000}>|<\\?[^>]{0,2000}>|<[a-z](?:[^<>"'=]|${ATTRIBUTE_VALUE}){0,1000}(?:=\\s*["'][^>]{0,1000})?>`, 'gi',
 );
+const SCRIPT_END = /<\/script\s*>/.source;
+// After a comment opener a script may write a whole nested script (old document.write pages);
+// as in a browser, the closing tag of that nested script does not end the outer one.
+// Only whitespace, / or > completes the nested tag name, and <!--> or <!---> closes at once.
+const SCRIPT_BODY = '(?:<!--(?!-?>)(?:'
+  + `<script(?=[\\s/>])[\\s\\S]*?(?:${SCRIPT_END}|(?=-->)|$)|(?!-->|${SCRIPT_END})[\\s\\S]`
+  + ')*|[\\s\\S])*?';
+const COMMENT_SCRIPT_STYLE = [
+  /<!--[\s\S]*?-->/.source,
+  `<script\\b[^>]*>${SCRIPT_BODY}(?:${SCRIPT_END}|$)`,
+  /<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/.source,
+].join('|');
+// The rest of an opening tag; a > inside a quoted attribute value does not end it.
+const TAG_REST = /(?:=\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))|[^>])*(?:>|$)/.source;
+// Elements whose content is plain text, so a tag or comment opener shown inside them opens nothing.
+const TEXT_ELEMENT = '<(textarea|title|iframe|noembed|noframes|xmp)(?=[\\s/>])'
+  + `${TAG_REST}[\\s\\S]*?(?:</\\1\\s*>|$)`;
+// A template holds markup: its own closing tag does not count inside any of the blocks above,
+// and a script or style tag that is only text or an attribute value there must not open a block.
+const TEMPLATE = '<template\\b[^>]*>'
+  + `(?:${COMMENT_SCRIPT_STYLE}|${TEXT_ELEMENT}|<[a-z]${TAG_REST}|[\\s\\S])*?`
+  + '(?:</template\\s*>|$)';
+const HIDDEN_BLOCK = new RegExp(`${COMMENT_SCRIPT_STYLE}|${TEMPLATE}`, 'gi');
 /** Readable text: scripts, styles, templates and comments removed; block tags become line breaks. */
 export function pageText(html: string): { title: string | null; text: string } {
   // Repeat until stable: removing one block can join the text around it into a new comment or tag.
@@ -104,13 +138,8 @@ export function pageText(html: string): { title: string | null; text: string } {
     if (pass === STRIP_PASSES) return { title: null, text: '' };
     previous = body;
     // A script, style or template that never closes swallows the rest of the page, as it does in a browser.
-    // Comments get their own until-stable loop: removing one can join the text around it into another.
-    for (let before = '', n = 0; before !== body; n++) {
-      if (n === STRIP_PASSES) return { title: null, text: '' };
-      before = body;
-      body = body.replace(/<!--[\s\S]*?-->/g, '');
-    }
-    body = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+    // All of them and comments go in one scan, so whichever opens first decides what is inside it.
+    body = body.replace(HIDDEN_BLOCK, '');
   }
   // An unterminated comment hides the rest of the page.
   const open = body.indexOf('<!--');

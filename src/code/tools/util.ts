@@ -58,10 +58,23 @@ function sorted(value: unknown, preserveStrings = false): unknown {
   if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value as object).sort().map(k => [k, sorted((value as Record<string, unknown>)[k], preserveStrings)]));
   return typeof value === 'string' ? preserveStrings ? value : value.trim().replace(/\s+/g, ' ').toLowerCase() : value;
 }
-/** Cache / dedupe key: web_fetch and mcp_plugins keep string arguments verbatim; other tools fold them. */
-export const argsKey = (tool: string, args: ToolArgs): string => createHash('sha256').update(`${tool}\n${JSON.stringify(sorted(args, tool === 'web_fetch' || tool === 'mcp_plugins'))}`).digest('hex');
+/**
+ * Tools, or single `tool.argument` entries, whose strings change meaning with letter case
+ * (URLs, plugin input, units: MW / mW, exact document ids, skill reference file names).
+ */
+const EXACT_ARGS: ReadonlySet<string> = new Set([
+  'web_fetch', 'mcp_plugins', 'wolfram', 'echo_knowledge.doc_id', 'skills.file',
+]);
+/** Cache / dedupe key: EXACT_ARGS strings are kept verbatim; all other strings are folded. */
+export const argsKey = (tool: string, args: ToolArgs): string => {
+  const exact = (key: string) => EXACT_ARGS.has(tool) || EXACT_ARGS.has(`${tool}.${key}`);
+  const entries = Object.keys(args).sort().map(key => [key, sorted(args[key], exact(key))]);
+  return createHash('sha256')
+    .update(`${tool}\n${JSON.stringify(Object.fromEntries(entries))}`).digest('hex');
+};
 /** Keys whose values are kept verbatim when a result is compacted for the model: a source must stay citable. */
 const VERBATIM = /^(?:url|source|link|href|doc_id|id|path|request_id|sha256|fetched_at|retrieved_at|provider|date)$/i;
+const NAMED_SECRET_KEY = /(?:password|secret|authorization|api[_-]?key|access[_-]?token)$/i;
 function shrink(value: unknown, perString: number, perArray: number, depth: number): unknown {
   if (depth > 8) return '[depth limit]';
   if (typeof value === 'string') return clip(value, perString);
@@ -92,7 +105,10 @@ export function redactDeep(value: unknown): unknown {
   if (typeof value === 'string') return redact(value);
   if (Array.isArray(value)) return value.map(redactDeep);
   if (typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactDeep(item)]));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+      key,
+      NAMED_SECRET_KEY.test(key) && typeof item === 'string' && item.length > 0 ? '[REDACTED]' : redactDeep(item),
+    ]));
   }
   return value;
 }

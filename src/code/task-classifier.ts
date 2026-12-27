@@ -11,19 +11,42 @@ export type TaskClass = 'coding' | 'long_context' | 'research' | 'general';
 export const TASK_CLASSES: readonly TaskClass[] = ['coding', 'long_context', 'research', 'general'];
 export interface TaskClassification { task: TaskClass; confidence: number; reasons: string[]; scores: Record<TaskClass, number> }
 
-interface Rule { name: string; weight: number; re: RegExp }
+/** A rule with several patterns counts once, however many of them match. */
+interface Rule { name: string; weight: number; re: RegExp | RegExp[] }
 const CODE_FENCE = /```[\s\S]*?```/g;
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
     { name: 'stack trace', weight: 3, re: /\b(?:Traceback \(most recent call last\)|at [\w$.<>]+ \([^)]*:\d+:\d+\)|Exception in thread|error TS\d{4}|\bE\d{4}\b|panic:|segmentation fault|NullPointerException|TypeError:|ReferenceError:|SyntaxError:|ModuleNotFoundError|npm ERR!|\bexit code \d+)/i },
     { name: 'code verb', weight: 2, re: /\b(?:refactor|debug|implement|fix (?:the|this|my|a) (?:bug|test|build|error|function|code|lint)|write (?:a|the|some|me) (?:function|class|script|test|unit test|module|component|regex|query|migration)|add (?:a |the )?(?:test|unit test|type|types|typing)s?\b|unit tests?|code review|review (?:this|my|the) (?:pr|pull request|diff|patch|code)|lint(?:ing|er)?|compile|compiler|typecheck|type-?check|stack ?trace|exception|null pointer|segfault|merge conflict|rebase|git (?:bisect|blame|cherry-pick|diff)|pull request|why does this throw|regression test|failing test|build (?:fails|failure|is failing|broke)|broken build)\b/i },
-    { name: 'code noun', weight: 1.5, re: /\b(?:function|class|method|variable|interface|typescript|javascript|python|rust|golang|\bgo\b|java|c\+\+|c#|kotlin|swift|bash|powershell|sql|regex|json|yaml|dockerfile|docker-compose|kubernetes|react|vue|svelte|node\.?js|npm|pnpm|yarn|pip|cargo|vitest|jest|pytest|mypy|ruff|eslint|tsc|webpack|vite|api endpoint|unit test|integration test|dependency|package\.json|tsconfig|pyproject|requirements\.txt|makefile|cmake|middleware|diff|patch|snippet)\b/i },
+    { name: 'code noun', weight: 1.5, re: [
+      /\b(?:function|class|method|variable|interface|typescript|javascript|python|rust)\b/i,
+      /\b(?:golang|java|kotlin|swift|bash|powershell|sql|regex|json|yaml|dockerfile)\b/i,
+      /\b(?:docker-compose|kubernetes|react|vue|svelte|node\.?js|npm|pnpm|yarn|pip|cargo)\b/i,
+      /\b(?:vitest|jest|pytest|mypy|ruff|eslint|tsc|webpack|vite|api endpoint|unit test)\b/i,
+      /\b(?:integration test|dependency|package\.json|tsconfig|pyproject|requirements\.txt)\b/i,
+      /\b(?:makefile|cmake|middleware|diff|patch|snippet)\b/i,
+      /(?<!\w)c\+\+(?!\w)|(?<!\w)c#(?!\w)/i,
+      // The Go language: capital G, and not the verb opening a sentence ("Go home").
+      /\bGo\b(?<!(?:^|[.!?\n"'“‘])[\s*-]*Go)/,
+    ] },
     { name: 'code path', weight: 2, re: /(?:^|[\s"'(`])(?:[\w.-]+\/)*[\w.-]+\.(?:ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|cs|cpp|cc|c|h|hpp|rb|php|sh|ps1|sql|css|scss|html|vue|svelte|toml|yaml|yml)\b/ },
     { name: 'error message', weight: 1.5, re: /\b(?:error|failing|fails|failed|broken|crash(?:es|ed|ing)?)\b.{0,40}\b(?:test|build|compile|import|module|function|script|deploy|ci)\b/i },
     // Grok draft (wrap.sh, 2026-11-04): "fix/debug/refactor/implement ... function/class/bug/error/test", and inline code (an assignment or a call).
     { name: 'fix target', weight: 2.5, re: /\b(?:fix|debug|refactor|implement|patch)\b.{0,48}\b(?:function|class|bug|error|test|build|module|handler|endpoint)s?\b/i },
-    { name: 'inline code', weight: 3, re: /\b(?:const|let|var|def|fn|func|import|return|await|async)\s+[\w$]+\b|[\w$]+\.[\w$]+\([^)]*\)|=>\s*[{(]|\bnull\b.{0,12}\.[\w$]+\(|;\s*[\w$]+\.[\w$]+\(/ },
+    // let, import, return and await are everyday words too: they need code syntax around them.
+    { name: 'inline code', weight: 3, re: [
+      /\b(?:const|var|def|fn|func|async)\s+[\w$]+\b/,
+      /\blet\s+(?:mut\s+)?[\w$]+\s*(?::[^=;\n]{1,60})?=|\bfor\s*\(let\b/,
+      /(?:^|[;{}\n])[ \t]*let\s+[\w$]+\s*(?::[^=;\n]{1,60})?;/,
+      /(?:^|[;:`\n])[ \t]*import\s+[\w$.*]+(?:,\s*[\w.]+)*(?:\s+as\s+\w+)? *(?:$|[;#`\r\n])/,
+      /\bimport\s+[\w$][^'"\n;]{0,200}\sfrom\s+['"]|\bfrom\s+[\w.]+\s+import\s+[\w(*]/,
+      /\b(?:return|await)\s+(?:(?:new|await)\s+)?[\w$.]+\((?!s\))/,
+      /\breturn\s+(?:null|nil|None|undefined|[Tt]rue|[Ff]alse)\b/,
+      /\breturn\s+[\w$.[\]]+(?:\s*[-+*/%<>=!&|?:]{1,3}\s*[\w$.[\]]+)+\s*;/,
+      /\b(?:return|await)\s+[\w$.[\]]+\s*;[ \t]*(?:$|[\r\n}])/,
+      /[\w$]+\.[\w$]+\([^)]*\)|=>\s*[{(]|\bnull\b.{0,12}\.[\w$]+\(|;\s*[\w$]+\.[\w$]+\(/,
+    ] },
   ],
   long_context: [
     { name: 'document', weight: 3, re: /\b(?:this|the|these|those|both|two|attached|following|whole|entire|full|long|\d+[- ]page)\s+(?:[\w-]+\s+){0,2}(?:documents?|docs?|pdfs?|papers?|reports?|transcripts?|contracts?|spreadsheets?|books?|chapters?|articles?|essays?|manuscripts?|theses|thesis|whitepapers?|rfcs?|spec(?:ification)?s?|log files?|datasets?|invoices?|receipts?|statements?|drafts?|attachments?|slide ?decks?)\b/i },
@@ -60,7 +83,7 @@ export function classifyTask(prompt: unknown): TaskClassification {
   for (const task of TASK_CLASSES) {
     for (const rule of RULES[task]) {
       const target = rule.name === 'code fence' ? text : scan;
-      if (!rule.re.test(target)) continue;
+      if (![rule.re].flat().some(re => re.test(target))) continue;
       scores[task] += rule.weight; reasons.push(`${task}: ${rule.name}`);
     }
   }

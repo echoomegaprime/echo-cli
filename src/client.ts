@@ -457,7 +457,8 @@ function resolveUrl(path: string, baseUrl: string): URL {
 
 async function parseResponse<T>(resp: Response): Promise<ApiResponse<T>> {
   try {
-    return await resp.json() as ApiResponse<T>;
+    // A JSON null body has no envelope: treat it like {} so callers report the HTTP status.
+    return ((await resp.json()) ?? {}) as ApiResponse<T>;
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') throw err;
     if (!resp.ok) {
