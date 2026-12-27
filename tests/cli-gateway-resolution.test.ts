@@ -68,7 +68,8 @@ it('resolves gateway and API key flags, environment, and stored settings for CLI
       ECHO_API_KEY: envKey,
     });
     expect(doctor).toContain(`Gateway URL: ${flagGateway}`);
-    expect(doctor).toContain(`Configured (***${flagKey.slice(-6)})`);
+    expect(doctor).toContain('API Key: Configured');
+    expect(doctor).not.toContain(flagKey.slice(-6));
     expect(doctor).not.toContain(flagKey);
 
     runCli(root, preload, ['signup', 'person@example.test'], { ...env, ECHO_GATEWAY_URL: envGateway });

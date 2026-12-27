@@ -145,7 +145,9 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
     if (status === 'running') { status = 'step_limit'; if (tools && tools.used > 0) answer = tools.summary(); }
   } catch (error) {
     status = signal?.aborted ? 'interrupted' : 'failed';
-    answer = error instanceof Error ? redact(error.message) : 'Turn failed';
+    // An abort after reads (and no live tool call) is left to the guard below, which names the files.
+    const summarise = signal?.aborted && reads.size > 0 && !tools?.used;
+    answer = summarise ? '' : error instanceof Error ? redact(error.message) : 'Turn failed';
   } finally {
     const s = store.get(sessionId); s.status = status; store.save(s); release();
   }
@@ -157,7 +159,8 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
     answer = tools.summary();
   }
   if (!answer.trim() && status !== 'pending_approval' && status !== 'completed') {
-    const inspected = [...reads.keys()];
+    // The keys are absolute host paths; only the relative evidence paths may reach the answer.
+    const inspected = [...reads.values()].map(evidence => evidence.path);
     const seen = inspected.length ? ` I inspected ${inspected.length} file${inspected.length === 1 ? '' : 's'} this turn: ${inspected.slice(0, 20).join(', ')}.` : ' I did not read any files this turn.';
     answer = redact(status === 'interrupted'
       ? `The turn was interrupted before I composed a final answer.${inspected.length ? ` I had inspected: ${inspected.slice(0, 20).join(', ')}.` : ''} Nothing was changed and nothing was retried.`

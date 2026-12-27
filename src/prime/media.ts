@@ -693,7 +693,8 @@ export class MediaRouter {
   return {rows,report:this.report(queries,rows,failed,false)};
  }
  /** Live health and argument shape for one capability: the hub's read (unwrapped by the caller), cached 60 s. Never
-  * throws: an unreadable record is `unknown` with no shape. */
+  * throws for a failed read: an unreadable record is `unknown` with no shape. A cancelled check
+  * learned nothing about the tool, so it throws and stores nothing. */
  private async probe(id:string,signal?:AbortSignal):Promise<{health:string;shape?:CapShape;source:'cached'|'live'}>{
   const cached=this.probes.get(id);
   if(cached&&this.now()-cached.at<PROBE_CACHE_MS)return {health:cached.health,shape:cached.shape,source:'cached'};
@@ -704,7 +705,11 @@ export class MediaRouter {
    const state=String(record.registration_state??''),status=String(record.health_status??'').toLowerCase();
    health=state&&state!=='registered'?'unregistered':status||'unknown';
    shape=shapeOf(record);
-  }catch(error){debug('%j',{event:'prime_media_probe_failed',id,reason:error instanceof Error?redact(error.message).slice(0,120):'failed'});}
+  }catch(error){
+   if(signal?.aborted)throw new MediaError(499,'Interrupted');
+   const reason=error instanceof Error?redact(error.message).slice(0,120):'failed';
+   debug('%j',{event:'prime_media_probe_failed',id,reason});
+  }
   this.probes.set(id,{at:this.now(),health,shape});
   return {health,shape,source:'live'};
  }
