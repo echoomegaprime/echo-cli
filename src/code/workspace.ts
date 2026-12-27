@@ -120,7 +120,9 @@ export class Workspace {
     return this.names(path).slice(0, 150);
   }
   search(query: string): { path: string; line: number; text: string }[] {
-    if (!query || query.length > 200) throw new Error('Search query must contain 1-200 literal characters');
+    if (typeof query !== 'string' || !query || query.length > 200) {
+      throw new Error('Search query must contain 1-200 literal characters');
+    }
     const hits: { path: string; line: number; text: string }[] = []; let visited = 0;
     const walk = (dir: string, depth: number) => {
       if (depth > 6 || visited >= 500 || hits.length >= 40) return;
