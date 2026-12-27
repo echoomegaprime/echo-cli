@@ -39,6 +39,9 @@ export const DEFAULT_MODELS: ModelsConfig = {
 /** The id the browser sends to let Echo decide; not a ModelId, accepted only when the router's auto mode is enabled. */
 export const AUTO_ID = 'auto';
 export const isChatProvider = (value: unknown): value is ModelId | 'auto' => value === AUTO_ID || isModelId(value);
+export function localModelMatches(requested: string, listed: string): boolean {
+  return listed === requested || (!requested.includes(':') && listed === `${requested}:latest`);
+}
 const CLI_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
 function plain(value: unknown, what: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Invalid models configuration: ${what} must be an object`);
@@ -319,7 +322,7 @@ export class ModelRouter {
     const base = { check: 'model-listed' as const, checkedAt: this.stamp() };
     try {
       const names = await abortable(() => new LocalModel(this.config.endpoint, this.config.model, 5000, this.config.contextTokens).models(signal), signal);
-      return names.includes(this.config.model) ? { ...base, available: true }
+      return names.some(name => localModelMatches(this.config.model, name)) ? { ...base, available: true }
         : { ...base, available: false, reason: `model "${this.config.model}" is not installed on the local endpoint` };
     } catch { throwIfAborted(signal); return { ...base, available: false, reason: 'local model endpoint is unreachable or returned an invalid response' }; }
   }
