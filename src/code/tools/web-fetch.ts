@@ -93,7 +93,7 @@ const ATTRIBUTE_VALUE = /=\s*(?:"[^">]*"|'[^'>]*'|[^\s"'<>]+(?=[\s>]))/.source;
 // other text after a less-than sign is prose and stays. The last value may be cut by a > inside it.
 // Outside a value the long form stops at the next <, so many unclosed tags are not each read to the end.
 const REMAINING_TAG = new RegExp(
-  `<[^>]{0,2000}>|<[a-z](?:[^<>"'=]|${ATTRIBUTE_VALUE}){0,1000}(?:=\\s*["'][^>]{0,1000})?>`, 'gi',
+  `</?[a-z][^>]{0,2000}>|<![^>]{0,2000}>|<\\?[^>]{0,2000}>|<[a-z](?:[^<>"'=]|${ATTRIBUTE_VALUE}){0,1000}(?:=\\s*["'][^>]{0,1000})?>`, 'gi',
 );
 /** Readable text: scripts, styles, templates and comments removed; block tags become line breaks. */
 export function pageText(html: string): { title: string | null; text: string } {
