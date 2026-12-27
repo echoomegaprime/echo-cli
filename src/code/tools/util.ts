@@ -58,8 +58,8 @@ function sorted(value: unknown, preserveStrings = false): unknown {
   if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value as object).sort().map(k => [k, sorted((value as Record<string, unknown>)[k], preserveStrings)]));
   return typeof value === 'string' ? preserveStrings ? value : value.trim().replace(/\s+/g, ' ').toLowerCase() : value;
 }
-/** Cache / dedupe key: web_fetch keeps URL spelling; other tools use folded strings and sorted keys. */
-export const argsKey = (tool: string, args: ToolArgs): string => createHash('sha256').update(`${tool}\n${JSON.stringify(sorted(args, tool === 'web_fetch'))}`).digest('hex');
+/** Cache / dedupe key: web_fetch and mcp_plugins keep string arguments verbatim; other tools fold them. */
+export const argsKey = (tool: string, args: ToolArgs): string => createHash('sha256').update(`${tool}\n${JSON.stringify(sorted(args, tool === 'web_fetch' || tool === 'mcp_plugins'))}`).digest('hex');
 /** Keys whose values are kept verbatim when a result is compacted for the model: a source must stay citable. */
 const VERBATIM = /^(?:url|source|link|href|doc_id|id|path|request_id|sha256|fetched_at|retrieved_at|provider|date)$/i;
 function shrink(value: unknown, perString: number, perArray: number, depth: number): unknown {
