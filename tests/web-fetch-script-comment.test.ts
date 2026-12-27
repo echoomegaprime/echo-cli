@@ -32,6 +32,19 @@ describe('web_fetch comment opener inside a script or style', () => {
     });
   });
 
+  it.each([
+    '<script>if (s.indexOf("<!--")<0 && s.indexOf("<script")<0) hiddenCode();</script>',
+    '<script>const tags = /<!--|<script|<style/; hiddenCode();</script>',
+    '<script>const names = "<!-- <script-loader"; hiddenCode();</script>',
+    '<script>const empty = "<!-->", tag = "<script>"; hiddenCode();</script>',
+    '<script>const empty = "<!--->", tag = "<script>"; hiddenCode();</script>',
+  ])('ends a script that opens no nested script at its own closing tag (case %#)', block => {
+    const html = `<p>Before</p>${block}<p>Between</p>${comment}<p>After</p>`;
+    expect(pageText(html).text).toBe('Before\n\nBetween\n\nAfter');
+    expect(pageText(`<head>${block}<title>Real title</title></head><p>Text</p>`))
+      .toEqual({ title: 'Real title', text: 'Text' });
+  });
+
   it('ignores a script tag that is only mentioned inside a comment', () => {
     const html = `${script}<p>Between</p><!-- <script> --><p>After</p>`;
     expect(pageText(html).text).toBe('Between\n\nAfter');

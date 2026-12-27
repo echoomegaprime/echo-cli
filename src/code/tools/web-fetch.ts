@@ -98,8 +98,9 @@ const REMAINING_TAG = new RegExp(
 const SCRIPT_END = /<\/script\s*>/.source;
 // After a comment opener a script may write a whole nested script (old document.write pages);
 // as in a browser, the closing tag of that nested script does not end the outer one.
-const SCRIPT_BODY = '(?:<!--(?:'
-  + `<script\\b[\\s\\S]*?(?:${SCRIPT_END}|(?=-->)|$)|(?!-->|${SCRIPT_END})[\\s\\S]`
+// Only whitespace, / or > completes the nested tag name, and <!--> or <!---> closes at once.
+const SCRIPT_BODY = '(?:<!--(?!-?>)(?:'
+  + `<script(?=[\\s/>])[\\s\\S]*?(?:${SCRIPT_END}|(?=-->)|$)|(?!-->|${SCRIPT_END})[\\s\\S]`
   + ')*|[\\s\\S])*?';
 const COMMENT_SCRIPT_STYLE = new RegExp([
   /<!--[\s\S]*?-->/.source,
