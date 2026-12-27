@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  linkSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
-  symlinkSync, writeFileSync,
+  linkSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
+  renameSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,10 +24,12 @@ function fixture() {
   ];
   return { root, project, store, healthy };
 }
+/** Links are recorded by target, as Windows cannot read a file through a junction. */
 function snapshot(directory: string) {
   return readdirSync(directory).sort().map(name => {
-    const path = join(directory, name), { mtimeMs, nlink, size } = lstatSync(path);
-    return { name, mtimeMs, nlink, size, content: readFileSync(path, 'utf8') };
+    const path = join(directory, name), stat = lstatSync(path), { mtimeMs, nlink, size } = stat;
+    const content = stat.isSymbolicLink() ? readlinkSync(path) : readFileSync(path, 'utf8');
+    return { name, mtimeMs, nlink, size, content };
   });
 }
 const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
