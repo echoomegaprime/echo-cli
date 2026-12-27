@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync, fsyncSync } from 'node:fs';
+import {
+  closeSync, existsSync, fchmodSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync,
+  renameSync, unlinkSync, writeFileSync, fsyncSync
+} from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep, dirname } from 'node:path';
 
 const MAX_FILE = 65536;
@@ -148,7 +151,10 @@ export class Workspace {
     const temp = join(dirname(target), `.echo-code-${randomUUID()}.tmp`);
     let fd: number | undefined;
     try {
-      fd = openSync(temp, 'wx', existsSync(target) ? lstatSync(target).mode & 0o777 : 0o600);
+      const mode = existsSync(target) ? lstatSync(target).mode & 0o777 : undefined;
+      fd = openSync(temp, 'wx', mode ?? 0o600);
+      // The umask strips bits from the mode given to openSync, so an existing file's mode is set again.
+      if (mode !== undefined) fchmodSync(fd, mode);
       writeFileSync(fd, text, 'utf8'); fsyncSync(fd); closeSync(fd); fd = undefined;
       if (this.currentHash(proposal.path) !== expected) throw new Error('File changed during approval');
       renameSync(temp, target);

@@ -7,7 +7,7 @@
 import { Command } from 'commander';
 import chalk from 'chalk';
 import ora from 'ora';
-import { config, configEntryForDisplay, configValueForDisplay, getApiKey, safeConfigStore } from './config.js';
+import { config, configEntryForDisplay, configValueForDisplay, getApiKey, getGatewayUrl, safeConfigStore } from './config.js';
 import { EchoClient, EchoApiError } from './client.js';
 import { formatOutput, printSuccess, printError, printHeader, printWarning } from './formatters.js';
 
@@ -129,25 +129,26 @@ program
   .command('doctor')
   .description('Diagnose connectivity and configuration issues')
   .action(async () => {
+    const opts = program.opts();
     printHeader('Echo Prime Doctor');
     const checks: Array<{ name: string; status: 'ok' | 'warn' | 'fail'; detail: string }> = [];
 
     // Check API key
-    const key = getApiKey();
+    const key = opts.apiKey || getApiKey();
     if (key) {
-      checks.push({ name: 'API Key', status: 'ok', detail: `Configured (***${key.slice(-6)})` });
+      checks.push({ name: 'API Key', status: 'ok', detail: 'Configured' });
     } else {
       checks.push({ name: 'API Key', status: 'fail', detail: 'Not configured. Run: echo init <key>' });
     }
 
     // Check gateway
-    const gwUrl = config.get('gatewayUrl');
+    const gwUrl = opts.gateway || getGatewayUrl();
     checks.push({ name: 'Gateway URL', status: 'ok', detail: gwUrl });
 
     // Check connectivity
     if (key) {
       try {
-        const client = new EchoClient(undefined, key);
+        const client = getClient(opts);
         const health = await client.health() as Record<string, unknown>;
         checks.push({ name: 'Gateway Health', status: 'ok', detail: `v${health.version || '?'}, ${(health.services as unknown[])?.length || '?'} services` });
 
