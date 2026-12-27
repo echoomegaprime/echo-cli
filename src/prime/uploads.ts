@@ -920,17 +920,37 @@ function extractTextFromPdfContentStream(content:string):string[]{
  * content streams and `BT...ET` text operator parsing. Reports honestly when a PDF is encrypted,
  * image-only/scanned, or uses unsupported stream filters/ToUnicode CMap encodings.
  */
-export function extractPdfText(pdf:Buffer):{extracted:boolean;text:string;reason?:string}{
+export function extractPdfText(
+ pdf:Buffer,
+):{extracted:boolean;text:string;truncated?:boolean;reason?:string}{
  const raw=pdf.toString('latin1');
  if(/\/Encrypt\b/.test(raw)){
   return {extracted:false,text:'',reason:'text not extracted: encrypted PDF'};
  }
- const chunks:string[]=[];
+ let text='';
  let pos=0;
  while(pos<raw.length){
   const streamIdx=raw.indexOf('stream',pos);
   if(streamIdx<0)break;
-  const dictStart=Math.max(0,raw.lastIndexOf('<<',streamIdx));
+  let dictStart=-1;
+  let cursor=streamIdx;
+  let nestedDictionaries=0;
+  while(cursor>0){
+   const open=raw.lastIndexOf('<<',cursor);
+   const close=raw.lastIndexOf('>>',cursor);
+   if(open<0)break;
+   if(close>open){
+    nestedDictionaries++;
+    cursor=close-1;
+   }else if(nestedDictionaries===1){
+    dictStart=open;
+    break;
+   }else{
+    nestedDictionaries--;
+    cursor=open-1;
+   }
+  }
+  if(dictStart<0){pos=streamIdx+6;continue;}
   const dict=raw.slice(dictStart,streamIdx);
   let dataStart=streamIdx+6;
   if(raw[dataStart]==='\r'&&raw[dataStart+1]==='\n')dataStart+=2;
@@ -953,20 +973,24 @@ export function extractPdfText(pdf:Buffer):{extracted:boolean;text:string;reason
   }
   if(decoded&&/\bBT\b/.test(decoded)){
    for(const line of extractTextFromPdfContentStream(decoded)){
-    chunks.push(line);
-    if(chunks.join('\n').length>=TEXT_EXTRACT_CHAR_CAP)break;
+    const clean=[...line].filter(ch=>{
+     const code=ch.charCodeAt(0);
+     return code===9||code===10||code===13||(code>=32&&code!==127);
+    }).join('');
+    // Past the cap a blank line changes nothing; only visible text proves something was left out.
+    if(text.length>TEXT_EXTRACT_CHAR_CAP&&!clean.trim())continue;
+    text=text?`${text}\n${clean}`:clean.trimStart();
+    if(text.length>TEXT_EXTRACT_CHAR_CAP&&text.trimEnd().length>TEXT_EXTRACT_CHAR_CAP){
+     return {extracted:true,text:text.slice(0,TEXT_EXTRACT_CHAR_CAP),truncated:true};
+    }
    }
   }
-  if(chunks.join('\n').length>=TEXT_EXTRACT_CHAR_CAP)break;
  }
- const joined=[...chunks.join('\n')].filter(ch=>{
-  const code=ch.charCodeAt(0);
-  return code===9||code===10||code===13||(code>=32&&code!==127);
- }).join('').trim();
+ const joined=text.trimEnd();
  if(!joined){
   return {extracted:false,text:'',reason:'text not extracted: PDF contains no extractable text streams (scanned or custom font map)'};
  }
- return {extracted:true,text:joined.slice(0,TEXT_EXTRACT_CHAR_CAP)};
+ return {extracted:true,text:joined};
 }
 
 function contentDisposition(mode:'inline'|'attachment',name:string):string{
@@ -1584,9 +1608,15 @@ export class UploadStore {
     debug('%j',{schemaVersion:1,event:'prime_upload_text_extracted',uploadId:id,extracted:false,reason:'pdf_unextractable'});
     return {meta,extracted:false,text:'',reason:pdfRes.reason??'text not extracted'};
    }
-   const text=redact(pdfRes.text);
-   debug('%j',{schemaVersion:1,event:'prime_upload_text_extracted',uploadId:id,extracted:true,chars:text.length});
-   return {meta,extracted:true,text};
+   const truncated=pdfRes.truncated===true;
+   const redacted=redact(pdfRes.text);
+   // Redaction can lengthen the text, so a cut document is bounded again.
+   const text=truncated?redacted.slice(0,TEXT_EXTRACT_CHAR_CAP):redacted;
+   debug('%j',{
+    schemaVersion:1,event:'prime_upload_text_extracted',uploadId:id,
+    extracted:true,chars:text.length,truncated,
+   });
+   return {meta,extracted:true,text,...(truncated?{truncated:true}:{})};
   }
   const reason=`text not extracted: ${meta.type} does not support server-side text extraction in v1`;
   debug('%j',{schemaVersion:1,event:'prime_upload_text_extracted',uploadId:id,extracted:false,reason:'unsupported_type'});

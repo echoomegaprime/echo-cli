@@ -511,7 +511,11 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
  if(['text/html','text/css','text/javascript','application/javascript','image/svg+xml'].includes(type)) {
   let text=data.toString('utf8');
   const rewrite=(value:string)=>value.startsWith(base)?value:base+value.replace(/^\//,'');
-  text=text.replace(/(["'`])\/(?!\/)([^"'`\s<>]*)\1/g,(_all,q,tail)=>q+rewrite('/'+tail)+q)
+  text=text.replace(/(["'`])\/(?!\/)([^"'`\s<>]*)\1/g,(_all,q,tail,offset,source)=>{
+   const value='/'+tail,prefix=source.slice(0,offset);
+   if(value==='/'&&(/(?:\.split|\.join)\s*\(\s*$/.test(prefix)||/\+\s*$/.test(prefix)))return q+value+q;
+   return q+rewrite(value)+q;
+  })
    .replace(/url\(\s*\/(?!\/)([^)\s]*)\s*\)/g,(_all,tail)=>'url('+rewrite('/'+tail)+')')
    .replace(new RegExp('http://(?:127\\.0\\.0\\.1|localhost|0\\.0\\.0\\.0):'+port+'/', 'g'),base);
   if(type==='text/html') {

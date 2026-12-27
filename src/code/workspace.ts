@@ -23,6 +23,43 @@ export function redact(text: string): string {
     .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[REDACTED]')
     .replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
 }
+type RedactionSpan = { startLine: number; extraLines: number };
+function redactionSpans(text: string): RedactionSpan[] {
+  const keySpans: { start: number; end: number }[] = [];
+  const spans: RedactionSpan[] = [];
+  const addMatches = (pattern: RegExp, skip: (start: number, end: number) => boolean) => {
+    pattern.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(text)) !== null) {
+      const end = match.index + match[0].length;
+      if (!skip(match.index, end)) {
+        const extraLines = (match[0].match(/\r\n|\r|\n/g) ?? []).length;
+        if (extraLines) spans.push({ startLine: text.slice(0, match.index).split(/\r\n|\r|\n/).length, extraLines });
+      }
+      if (!match[0].length) pattern.lastIndex++;
+    }
+  };
+  PRIVATE_KEY.lastIndex = 0;
+  let key: RegExpExecArray | null;
+  while ((key = PRIVATE_KEY.exec(text)) !== null) {
+    const end = key.index + key[0].length;
+    keySpans.push({ start: key.index, end });
+    const extraLines = (key[0].match(/\r\n|\r|\n/g) ?? []).length;
+    if (extraLines) spans.push({ startLine: text.slice(0, key.index).split(/\r\n|\r|\n/).length, extraLines });
+    if (!key[0].length) PRIVATE_KEY.lastIndex++;
+  }
+  const inKey = (start: number, end: number) => keySpans.some(span => start < span.end && end > span.start);
+  addMatches(QUOTED_SECRET, inKey);
+  addMatches(ESCAPED_QUOTED_SECRET, inKey);
+  return spans.sort((a, b) => a.startLine - b.startLine);
+}
+function originalLineNumber(redactedLine: number, spans: RedactionSpan[]): number {
+  let originalLine = redactedLine;
+  for (const span of spans) {
+    if (originalLine > span.startLine) originalLine += span.extraLines;
+  }
+  return originalLine;
+}
 export interface Proposal {
   id: string; path: string; before: string | null; beforeHash: string | null;
   after: string; afterHash: string; status: 'pending' | 'applying' | 'applied' | 'reverting' | 'reverted' | 'rejected';
@@ -80,9 +117,14 @@ export class Workspace {
         const path = dir === '.' ? name : `${dir}/${name}`;
         try {
           if (lstatSync(this.target(path)).isDirectory()) walk(path, depth + 1);
-          else this.read(path).split('\n').forEach((line, i) => {
-            if (hits.length < 40 && line.includes(query)) hits.push({ path, line: i + 1, text: line.slice(0, 400) });
-          });
+          else {
+            const raw = this.raw(path);
+            const redacted = redact(raw);
+            const spans = redactionSpans(raw);
+            redacted.split('\n').forEach((line, i) => {
+              if (hits.length < 40 && line.includes(query)) hits.push({ path, line: originalLineNumber(i + 1, spans), text: line.slice(0, 400) });
+            });
+          }
         } catch { /* Protected, binary and oversized entries are omitted. */ }
       }
     };
