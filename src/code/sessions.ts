@@ -13,6 +13,18 @@ export interface Session {
   messages: Message[]; proposals: Proposal[]; checkpoints?: MemoryCheckpoint[];
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** The credential names that redact knows, at the end of a field name. */
+const CREDENTIAL_FIELD = /(?:api[_-]?key|access[_-]?token|secret|password|authorization)$/i;
+/** Redacts parsed JSON per field, so the result stays valid JSON; empty and boolean values stay. */
+function redactFields(value: unknown): unknown {
+  if (typeof value === 'string') return redact(value);
+  if (Array.isArray(value)) return value.map(redactFields);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+    redact(key),
+    CREDENTIAL_FIELD.test(key) && item && item !== true ? '[REDACTED]' : redactFields(item),
+  ]));
+}
 export class SessionStore {
   readonly directory: string;
   constructor(directory: string) {
@@ -55,8 +67,7 @@ export class SessionStore {
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
           typeof (parsed as Record<string, unknown>).action === 'string' &&
           typeof (parsed as Record<string, unknown>).content === 'string') {
-        (parsed as Record<string, unknown>).content = redact((parsed as Record<string, unknown>).content as string);
-        content = JSON.stringify(parsed);
+        content = JSON.stringify(redactFields(parsed));
       } else {
         content = redact(content);
       }
