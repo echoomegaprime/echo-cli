@@ -33,12 +33,38 @@ function getClient(opts: { apiKey?: string; gateway?: string } = {}): EchoClient
   );
 }
 
-async function run<T>(label: string, fn: () => Promise<T>, opts: { format?: string } = {}): Promise<void> {
+function parsePositiveInteger(value: string, optionName: string): number {
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
+    throw new Error(`${optionName} must be a whole number of at least 1`);
+  }
+  return Number(value);
+}
+
+function parseImportance(value: string): number {
+  const importance = parsePositiveInteger(value, 'Importance');
+  if (importance > 10) {
+    throw new Error('Importance must be a whole number from 1 to 10');
+  }
+  return importance;
+}
+
+function validateNumericOption(parse: () => number): number | undefined {
+  try {
+    return parse();
+  } catch (err) {
+    printError(err instanceof Error ? err.message : String(err));
+    process.exitCode = 1;
+    return undefined;
+  }
+}
+
+async function run<T>(label: string, fn: () => Promise<T>, opts: { format?: string } = {}): Promise<boolean> {
   const spinner = ora(label).start();
   try {
     const result = await fn();
     spinner.stop();
     console.log(formatOutput(result, opts.format || program.opts().format));
+    return true;
   } catch (err) {
     spinner.fail();
     if (err instanceof EchoApiError) {
@@ -46,7 +72,8 @@ async function run<T>(label: string, fn: () => Promise<T>, opts: { format?: stri
     } else {
       printError(err instanceof Error ? err.message : String(err));
     }
-    process.exit(1);
+    process.exitCode = 1;
+    return false;
   }
 }
 
@@ -228,10 +255,12 @@ engineCmd
   .description('Search engines by keyword')
   .option('-l, --limit <n>', 'Max results', '10')
   .action(async (query: string, cmdOpts: { limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     await run(`Searching engines: "${query}"`, async () => {
-      return client.engineSearch(query, parseInt(cmdOpts.limit));
+      return client.engineSearch(query, limit);
     }, opts);
   });
 
@@ -265,10 +294,12 @@ knowledgeCmd
   .description('Search knowledge base')
   .option('-l, --limit <n>', 'Max results', '5')
   .action(async (query: string, cmdOpts: { limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     await run(`Searching knowledge: "${query}"`, async () => {
-      return client.knowledgeSearch(query, parseInt(cmdOpts.limit));
+      return client.knowledgeSearch(query, limit);
     }, opts);
   });
 
@@ -291,10 +322,12 @@ brainCmd
   .description('Search brain memories')
   .option('-l, --limit <n>', 'Max results', '10')
   .action(async (query: string, cmdOpts: { limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     await run(`Searching brain: "${query}"`, async () => {
-      return client.brainSearch(query, parseInt(cmdOpts.limit));
+      return client.brainSearch(query, limit);
     }, opts);
   });
 
@@ -304,13 +337,15 @@ brainCmd
   .option('-i, --importance <n>', 'Importance level (1-10)', '5')
   .option('-t, --tags <tags>', 'Comma-separated tags', '')
   .action(async (content: string, cmdOpts: { importance: string; tags: string }) => {
+    const importance = validateNumericOption(() => parseImportance(cmdOpts.importance));
+    if (importance === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     const tags = cmdOpts.tags ? cmdOpts.tags.split(',').map(t => t.trim()) : [];
-    await run('Storing to brain...', async () => {
-      return client.brainIngest(content, parseInt(cmdOpts.importance), tags);
+    const stored = await run('Storing to brain...', async () => {
+      return client.brainIngest(content, importance, tags);
     }, opts);
-    printSuccess('Memory stored.');
+    if (stored) printSuccess('Memory stored.');
   });
 
 brainCmd
@@ -394,11 +429,13 @@ program
   .option('-s, --sources <sources>', 'Comma-separated sources: engines,knowledge,brain', 'engines,knowledge,brain')
   .option('-l, --limit <n>', 'Max results per source', '5')
   .action(async (query: string, cmdOpts: { sources: string; limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     const sources = cmdOpts.sources.split(',').map(s => s.trim());
     await run(`Searching: "${query}"`, async () => {
-      return client.search(query, sources, parseInt(cmdOpts.limit));
+      return client.search(query, sources, limit);
     }, opts);
   });
 
@@ -411,10 +448,12 @@ toolsCmd
   .option('-c, --category <cat>', 'Filter by category')
   .option('-l, --limit <n>', 'Max results', '10')
   .action(async (query: string, cmdOpts: { category?: string; limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     await run(`Searching tools: "${query}"`, async () => {
-      return client.toolSearch(query, cmdOpts.category, parseInt(cmdOpts.limit));
+      return client.toolSearch(query, cmdOpts.category, limit);
     }, opts);
   });
 
@@ -599,10 +638,12 @@ dashCmd
   .description('View audit log')
   .option('-l, --limit <n>', 'Max entries', '50')
   .action(async (cmdOpts: { limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     await run('Fetching audit log...', async () => {
-      return client.dashboardAudit(parseInt(cmdOpts.limit));
+      return client.dashboardAudit(limit);
     }, opts);
   });
 
@@ -774,10 +815,12 @@ agiCmd
   .description('Show AGI learning history')
   .option('-l, --limit <n>', 'Max entries', '20')
   .action(async (cmdOpts: { limit: string }) => {
+    const limit = validateNumericOption(() => parsePositiveInteger(cmdOpts.limit, 'Limit'));
+    if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
     await run('Fetching learning history...', async () => {
-      return client.agiLearningHistory(parseInt(cmdOpts.limit));
+      return client.agiLearningHistory(limit);
     }, opts);
   });
 
