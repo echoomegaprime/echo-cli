@@ -16,17 +16,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 /** The credential names that redact knows. */
 const CREDENTIAL = '(?:api[_-]?key|access[_-]?token|secret|password|authorization)';
 const CREDENTIAL_FIELD = new RegExp(`${CREDENTIAL}$`, 'i');
-const ASSIGNMENT = CREDENTIAL + String.raw`\s*[=:]\s*`;
+const ASSIGNMENT = CREDENTIAL + String.raw`\s*[=:]+>?\s*`;
 /** A whole quoted value; one that would run into the next quoted assignment is no value. */
 const QUOTED_VALUE = new RegExp(
   String.raw`(${ASSIGNMENT})("""|'''|["'\x60])`
   + String.raw`(?:\\[\s\S]|(?!\2|${ASSIGNMENT}\2)[^\\])+\2`, 'gi');
 const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
-/** In decoded text redact stops at the first space of a quoted value; key blocks go first there too. */
+/** In decoded text redact stops at the first space of a quoted value; key blocks go first. */
 const redactText = (text: string): string => redact(text
   .replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]')
   .replace(QUOTED_VALUE, '$1$2[REDACTED]$2'));
-/** Redacts parsed JSON per field, so the result stays valid JSON; empty and boolean values stay. */
+/** Redacts parsed JSON per field, so it stays valid JSON; empty and boolean values stay. */
 function redactFields(value: unknown): unknown {
   if (typeof value === 'string') return redactText(value);
   if (Array.isArray(value)) return value.map(redactFields);

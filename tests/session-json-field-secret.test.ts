@@ -98,9 +98,21 @@ describe('credentials in a JSON message with action and content', () => {
   ])('hides a whole quoted value with %s in a note and in the content', (_kind, value, safe) => {
     const { file, save } = setup();
     const message = (text: string) => ({
-      action: 'create', content: `password = ${text} then go on`, note: `use api_key: ${text} here`,
+      action: 'create',
+      content: `password = ${text} then go on`, note: `use api_key: ${text} here`,
     });
     expect(save(message(value))).toEqual(message(safe));
+    expect(file()).not.toContain(hidden);
+  });
+
+  it.each([':=', '==', '=>'])('hides a whole quoted value after the operator %s', operator => {
+    const { file, save } = setup();
+    const text = `password ${operator} "one ${hidden}" then go on`;
+    expect(save({ action: 'create', content: text, note: text })).toEqual({
+      action: 'create',
+      content: expect.stringMatching(/"\[REDACTED\]" then go on$/),
+      note: expect.stringMatching(/"\[REDACTED\]" then go on$/),
+    });
     expect(file()).not.toContain(hidden);
   });
 
