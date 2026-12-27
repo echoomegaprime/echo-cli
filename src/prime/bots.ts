@@ -111,6 +111,16 @@ export function parseBotSchedule(value:unknown):BotSchedule|null{
  if('cron' in schedule){
   onlyKeys(schedule,['cron','tz','missed'],'bot schedule');
   if(typeof schedule.cron!=='string'||schedule.cron.length>256||schedule.cron.trim().split(/\s+/).length!==5||!/^[\d*,/\-\s]+$/.test(schedule.cron))throw new BotsError(400,'Cron requires five numeric fields');
+  const limits=[[59,0],[23,0],[31,1],[12,1],[7,0]] as const;
+  for(const [field,[max,min]] of schedule.cron.trim().split(/\s+/).map((value,index)=>[value,limits[index]] as const)){
+   const items=field.split(',');
+   if(items.some(item=>!/^(?:\*(?:\/\d+)?|\d+(?:-\d+)?(?:\/\d+)?)$/.test(item)))throw new BotsError(400,'Cron contains an invalid expression');
+   for(const item of items){
+    const base=item.split('/')[0];
+    if(base==='*')continue;
+    for(const value of base.split('-').map(Number))if(value<min||value>max)throw new BotsError(400,'Cron value is outside its field range');
+   }
+  }
   return {cron:schedule.cron.trim(),tz,missed};
  }
  if(typeof schedule.at!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.at))throw new BotsError(400,'Invalid bot schedule: at must be HH:mm');
