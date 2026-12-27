@@ -74,11 +74,30 @@ const ASPECT_RULES:[Aspect,RegExp][]=[
  ['21:9',/\b(?:21:9|ultra-?wide|cinemascope|banner)\b/i],['16:9',/\b(?:16:9|landscape orientation|widescreen|youtube thumbnail|desktop wallpaper|horizontal)\b/i],
  ['9:16',/\b(?:9:16|vertical|portrait orientation|phone wallpaper|story format|reels?|tiktok|youtube shorts|\bshorts)\b/i],['4:3',/\b4:3\b/],['3:4',/\b3:4\b/],['1:1',/\b(?:1:1|square)\b/i],
 ];
-const NUMBER_WORDS:Record<string,number>={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,fifteen:15,twenty:20,thirty:30,forty:40,'forty-five':45,fifty:50,sixty:60,ninety:90};
+const NUMBER_WORDS:Record<string,number>={
+ one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,
+ ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,
+ eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,
+ eighty:80,ninety:90,
+};
+const UNIT_WORD='one|two|three|four|five|six|seven|eight|nine';
+const TEEN_WORD='ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen';
+const TENS_WORD='twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety';
+const AMOUNT='(\\d{1,3}(?:\\.\\d+)?|(?:'+TENS_WORD+')(?:[- ](?:'+UNIT_WORD+'))?|'
+ +TEEN_WORD+'|'+UNIT_WORD+')';
+const SECONDS='(?:s|secs?|seconds?)';
+/** The first length in a brief. Seconds directly after the minutes ("2 minutes and 30 seconds") belong to the same length;
+ * a length named later ("a 10 second clip, then a 5 second clip") does not. */
+const DURATION=new RegExp('\\b'+AMOUNT+'[- ]?(?:(m|mins?|minutes?)'
+ +'(?:(?:-|\\s+)?(?:and(?:-|\\s+))?'+AMOUNT+'[- ]?'+SECONDS+')?|'+SECONDS+')\\b','i');
+function amount(text:string):number{
+ if(/^\d/.test(text))return Number(text);
+ return text.toLowerCase().split(/[- ]/).reduce((sum,word)=>sum+NUMBER_WORDS[word],0);
+}
 function duration(text:string):number|undefined{
- const m=/\b(\d{1,3}(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|forty-five|fifty|sixty|ninety)[- ]?(s|sec|secs|second|seconds|m|min|mins|minute|minutes)\b/i.exec(text);
+ const m=DURATION.exec(text);
  if(!m)return undefined;
- const n=/^\d/.test(m[1])?Number(m[1]):NUMBER_WORDS[m[1].toLowerCase()],unit=m[2].toLowerCase(),seconds=unit.startsWith('m')?n*60:n;
+ const n=amount(m[1]),seconds=m[2]?n*60+(m[3]?amount(m[3]):0):n;
  return seconds>=1&&seconds<=600?seconds:undefined;
 }
 /** Rules-only classification. Deterministic, no network. `hint` (a mode tab the user chose) wins outright. */
