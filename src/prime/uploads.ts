@@ -930,7 +930,25 @@ export function extractPdfText(pdf:Buffer):{extracted:boolean;text:string;reason
  while(pos<raw.length){
   const streamIdx=raw.indexOf('stream',pos);
   if(streamIdx<0)break;
-  const dictStart=Math.max(0,raw.lastIndexOf('<<',streamIdx));
+  let dictStart=-1;
+  let cursor=streamIdx;
+  let nestedDictionaries=0;
+  while(cursor>0){
+   const open=raw.lastIndexOf('<<',cursor);
+   const close=raw.lastIndexOf('>>',cursor);
+   if(open<0)break;
+   if(close>open){
+    nestedDictionaries++;
+    cursor=close-1;
+   }else if(nestedDictionaries===1){
+    dictStart=open;
+    break;
+   }else{
+    nestedDictionaries--;
+    cursor=open-1;
+   }
+  }
+  if(dictStart<0){pos=streamIdx+6;continue;}
   const dict=raw.slice(dictStart,streamIdx);
   let dataStart=streamIdx+6;
   if(raw[dataStart]==='\r'&&raw[dataStart+1]==='\n')dataStart+=2;
