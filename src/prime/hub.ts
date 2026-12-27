@@ -78,12 +78,21 @@ function failure(v:Json):never {
  const detail=typeof v.required==='string'?'Scope required: '+v.required:typeof v.error==='string'?v.error:typeof v.reason==='string'?v.reason:'Owner refused the request';
  throw new Refused(redact(detail).slice(0,600));
 }
+/** An MCP tool error says why in its own field, else in its first text block (a JSON refusal or a plain sentence). */
+function toolError(v:Json):never {
+ if([v.required,v.error,v.reason].some(f=>typeof f==='string')||!Array.isArray(v.content))failure(v);
+ const text=object(v.content.find(b=>object(b).type==='text')).text;
+ if(typeof text!=='string'||!text.trim())failure(v);
+ let parsed:unknown;
+ try{parsed=JSON.parse(text);}catch{failure({error:text});}
+ failure(object(parsed)===parsed?object(parsed):{error:text});
+}
 function outcomeUnknown(detail:string){return /^(?:Payload exceeds bounded limit|SDK gate response exceeds bounded limit|SDK gate body exceeds bounded limit|SDK result exceeds bounded limit)$/.test(detail);}
 /** Decode known envelopes. Transport success is never proof of owner success. */
 export function unwrap(value:unknown):unknown {
  let v=object(value),decoded=false;
  for(let i=0;i<8;i++){
-  if(v.isError===true)failure(v);
+  if(v.isError===true)toolError(v);
   if(v.structuredContent&&typeof v.structuredContent==='object'){v=object(v.structuredContent);continue;}
   if(Array.isArray(v.content)){
    const first=v.content.find(b=>object(b).type==='text');
@@ -461,7 +470,12 @@ export class PrimeHub {
     }catch(e){
      const detail=e instanceof Error?redact(e.message).slice(0,600):'Owner call failed';
      // Prime's own MCP request budget was full: the call never left Prime, so it is neither a refusal nor an unknown outcome.
-     if(/request limit reached/i.test(detail))return {ok:false,refused:true,notSent:true,detail:'Prime did not send '+capability+': '+detail+'. Nothing reached the gate or the provider; review and submit it again once a running request finishes.'};
+     // Once an answer arrived the call was sent, whatever its refusal text says.
+     if(raw===undefined&&/request limit reached/i.test(detail))return {
+      ok:false,refused:true,notSent:true,
+      detail:'Prime did not send '+capability+': '+detail
+       +'. Nothing reached the gate or the provider; '
+       +'review and submit it again once a running request finishes.'};
      const body=raw===undefined?undefined:ownerBody(raw);
      // The bridge reports its own gate timeout as a failure text; that is an unknown outcome, not a refusal.
      return {ok:false,refused:e instanceof Refused&&!/outcome unknown|timed out/i.test(detail)&&!outcomeUnknown(detail),detail,...(body?{body}:{})};
