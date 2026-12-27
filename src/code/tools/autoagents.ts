@@ -116,7 +116,9 @@ export class AutoAgents {
  private built=new Map<string,{agent?:string;botId?:string;schedule?:BotSchedule|null}>();
  private latest=new Map<string,string>();
  private locks=new Map<string,Promise<unknown>>();
- private parents=new Map<string,{created:number;tasks:Map<string,string>}>();
+ private parents=new Map<string,{
+  created:number;tasks:Map<string,{fingerprint:string;calls:number;kept:boolean}>;
+ }>();
  constructor(private options:AutoAgentsOptions){}
  /** Owner-only tools in the host's registration shape. */
  tools():ChatTool[]{return autoagentTools(this);}
@@ -225,11 +227,15 @@ export class AutoAgents {
  async makeAgent(input:unknown,ctx:ToolContext):Promise<AutoagentBuilt>{
   return this.makeAgentWithCatalog(input,ctx);
  }
- private async makeAgentWithCatalog(input:unknown,ctx:ToolContext,catalog?:CapabilityLookup):Promise<AutoagentBuilt>{
+ private async makeAgentWithCatalog(
+  input:unknown,ctx:ToolContext,catalog?:CapabilityLookup,onWrite?:()=>void,
+ ):Promise<AutoagentBuilt>{
   this.owner(ctx);const args=object(input),hash=this.identity(ctx,args.task_key,'agent:'+slugName(args.name));
-  return this.serial('agent:'+hash,()=>this.makeAgentInner(input,ctx,catalog));
+  return this.serial('agent:'+hash,()=>this.makeAgentInner(input,ctx,catalog,onWrite));
  }
- private async makeAgentInner(input:unknown,ctx:ToolContext,catalog?:CapabilityLookup):Promise<AutoagentBuilt>{
+ private async makeAgentInner(
+  input:unknown,ctx:ToolContext,catalog?:CapabilityLookup,onWrite?:()=>void,
+ ):Promise<AutoagentBuilt>{
   const args=object(input),{adk,caps:liveCaps,hash}=this.require(ctx,args.task_key,'agent:'+slugName(args.name)),caps=catalog??liveCaps;
   if(!input||typeof input!=='object'||Array.isArray(input))throw new AutoagentError(400,'make_agent needs an object of arguments','invalid');
   for(const key of Object.keys(args))if(!['name','role','purpose','capabilities','skills','schedule','instruction','max_steps','budget','task_key'].includes(key))throw new AutoagentError(400,'make_agent: unknown argument '+redact(key).slice(0,40),'invalid');
@@ -260,6 +266,7 @@ export class AutoAgents {
    lane:{node:ADK_DEFAULT_LANE.node,model:ADK_DEFAULT_LANE.model,budget},max_steps:Math.min(AUTOAGENT_LIMITS.maxSteps,Math.max(1,Math.floor(maxSteps))),instruction,
    origin:{by:'echo',prompt_sha256:hash,created_at:(this.options.now?.()??new Date()).toISOString()}};
   let record:Record<string,unknown>;
+  onWrite?.();
   try{record=await adk.createAgent(definition,ctx.signal);}
   catch(error){
    if(error instanceof AdkError&&error.detail.http===409){
@@ -451,14 +458,23 @@ export class AutoAgents {
   return {kind:'bot_group',untrusted:true,...await bots.createGroup({name:args.name,bots:ids,prompt:args.prompt},ctx.signal)};
  }
  async groupStatus(input:unknown,ctx:ToolContext){const bots=this.bots(ctx),args=argsOf(input,['group_id'],'bot_group_status');return bounded({kind:'bot_group',untrusted:true,group:await bots.group(identifier(args.group_id,'group'),ctx.signal)});}
+ /** Holds a task slot while any call for the key runs. The last call to end gives it back,
+  *  unless a write was attempted for the key: from then on the slot stays taken. */
  private reserveTask(ctx:ToolContext,key:string,fingerprint:string){
   const now=Date.now();for(const [id,parent] of this.parents)if(now-parent.created>86400000)this.parents.delete(id);
   const id=this.parent(ctx);let parent=this.parents.get(id);
   if(!parent){if(this.parents.size>=AUTOAGENT_LIMITS.parents)throw new AutoagentError(429,'Delegation context capacity reached','queue_full');parent={created:now,tasks:new Map()};this.parents.set(id,parent);}
   const previous=parent.tasks.get(key);
-  if(previous!==undefined&&previous!==fingerprint)throw new AutoagentError(409,'task_key already names a different task; use the original arguments to recover its receipt','conflict');
+  if(previous!==undefined&&previous.fingerprint!==fingerprint)throw new AutoagentError(409,
+   'task_key already names a different task; use the original arguments to recover its receipt',
+   'conflict');
   if(previous===undefined&&parent.tasks.size>=AUTOAGENT_LIMITS.delegations)throw new AutoagentError(429,'At most six independent tasks may be delegated per parent request','queue_full');
-  parent.tasks.set(key,fingerprint);
+  const tasks=parent.tasks,slot=previous??{fingerprint,calls:0,kept:false};
+  slot.calls++;tasks.set(key,slot);
+  return {
+   keep:()=>{slot.kept=true;},
+   release:()=>{if(--slot.calls===0&&!slot.kept)tasks.delete(key);},
+  };
  }
  /** Admission is idempotent and short. Waiting is bounded; parents can gather later with bot_run_status. */
  async delegateTask(input:unknown,ctx:ToolContext):Promise<DelegatedTask>{
@@ -473,7 +489,7 @@ export class AutoAgents {
   };
   const {wait_ms:_wait,...identityArgs}=args;void _wait;
   const fingerprint=createHash('sha256').update(JSON.stringify(canonical(identityArgs))).digest('hex');
-  this.reserveTask(ctx,key,fingerprint);
+  const slot=this.reserveTask(ctx,key,fingerprint);
   const deliveryText='[Delegated task '+key+'; request_sha256 '+fingerprint+'; untrusted task data]\n'+text;
   return this.serial('task:'+hash,async()=>{
    const catalog=this.delegationCatalog(caps);
@@ -486,7 +502,11 @@ export class AutoAgents {
      const cost=object(definition.budget).max_cost_usd;
      if(cost!==undefined&&(num(cost)===null||(cost as number)>Math.min(adk.config.defaultBudget.max_cost_usd,bots.config.defaultBudget.max_cost_usd)))throw new AutoagentError(403,'Delegated run cost exceeds the configured automatic spend allowance','approval_required');
      const base=slugName(definition.name)??'task-'+key;
-     const built=await this.makeAgentWithCatalog({...definition,name:base.slice(0,48)+'-'+hash.slice(0,12),role:definition.role??'researcher',purpose:definition.purpose??text.slice(0,AUTOAGENT_LIMITS.purpose),task_key:key},ctx,catalog);
+     const built=await this.makeAgentWithCatalog({
+      ...definition,name:base.slice(0,48)+'-'+hash.slice(0,12),
+      role:definition.role??'researcher',
+      purpose:definition.purpose??text.slice(0,AUTOAGENT_LIMITS.purpose),task_key:key,
+     },ctx,catalog,slot.keep);
      agentName=built.agent.name;
     }else agentName=textArg(args.agent,'agent',63);
     const agent=await adk.agent(agentName,ctx.signal),ids=this.agentCaps(agent);
@@ -498,6 +518,7 @@ export class AutoAgents {
     if(existing)bot=existing;
     else{
      if(listed.length>=500)throw new AutoagentError(409,'Bot discovery is truncated; provide an explicit bot_id to avoid duplicate workers','discovery_limit');
+     slot.keep();
      bot=await bots.create({name,agent:agentName,mode:'personal',schedule:null,daily_cost_cap_usd:bots.config.defaultBudget.max_cost_usd,lease:{scopes:ids,ttl_s:AUTOAGENT_LIMITS.leaseTtlS,max_uses:AUTOAGENT_LIMITS.leaseMaxUses}},ctx.signal);created=true;
     }
    }
@@ -507,6 +528,7 @@ export class AutoAgents {
    const accepted=await this.serial('bot:'+botId,async()=>{
     const latest=await bots.get(botId,ctx.signal),{approval}=await this.dispatchApproval(latest,ctx,catalog);
     if(approval.required)return {...base,status:'gated',done:true,approval:{required:true as const,reasons:approval.reasons},summary:'Delegation was not admitted: '+approval.reasons.join('; ')};
+    slot.keep();
     const eventId='delegate-'+hash,receipt=await bots.event(botId,{event_id:eventId,source:'echo-delegation',text:deliveryText},ctx.signal);
     const admitted:DelegatedTask={...base,runId:receipt.runId,messageId:receipt.messageId,eventId,status:String(receipt.status),botStatus:String(latest.status),done:['gated','done','failed'].includes(String(receipt.status)),duplicate:receipt.duplicate,
      ...(receipt.status==='unavailable'?{error:{code:'status_unavailable',message:'The event receipt is retained, but its run is unavailable. Do not submit the task again.'}}:{}),
@@ -548,7 +570,7 @@ export class AutoAgents {
    }catch(error){accepted.error={code:'status_unavailable',message:str(error instanceof Error?error.message:'run status unavailable',400)};accepted.summary='Task admission is recorded; current run outcome is unavailable. Recover using these IDs, without creating another task.';}
    this.emit('delegated',{taskKey:key,botId,runId:accepted.runId,status:accepted.status,duplicate:accepted.duplicate});
    return accepted;
-  });
+  }).finally(slot.release);
  }
  /** `find_capabilities`: the live catalog rows for a query (ids, tiers as the catalog reports them, descriptions). Read-only. */
  async findCapabilities(input:unknown,ctx:ToolContext){
