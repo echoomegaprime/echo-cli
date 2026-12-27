@@ -177,13 +177,13 @@ export class PersonalityForge {
     const next = { ...this.state };
     if (p.enabled !== undefined) { if (typeof p.enabled !== 'boolean') throw new Error('Invalid personality settings: enabled'); next.enabled = p.enabled; }
     if (p.pinned !== undefined) { if (p.pinned !== null && !isPersonalityId(p.pinned)) throw new Error('Invalid personality settings: pinned must be one of ' + PERSONALITY_IDS.join(', ')); next.pinned = p.pinned; }
-    this.state = next;
     if (this.options.file) {
       mkdirSync(dirname(this.options.file), { recursive: true });
       const temp = `${this.options.file}.tmp`;
-      writeFileSync(temp, JSON.stringify(this.state, null, 2), { mode: 0o600 });
+      writeFileSync(temp, JSON.stringify(next, null, 2), { mode: 0o600 });
       renameSync(temp, this.options.file);
     }
+    this.state = next;
     debug('%j', { event: 'prime_personality_settings', ...this.state });
     return this.settings();
   }

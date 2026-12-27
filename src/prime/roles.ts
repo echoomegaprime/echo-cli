@@ -72,7 +72,10 @@ export class FleetRoles {
   debug('%j',{event:'prime_role_pin',role,pinned:role!==null});
  }
  private session(id:string){
-  let s=this.sessions.get(id);if(!s){if(this.sessions.size>=1000)throw new Error('Role session limit reached');s={};this.sessions.set(id,s);}return s;
+  // Reinserting on every use keeps the least recently used conversation first in the map.
+  const s:{active?:PrimeRole;pin?:PrimeRole}=this.sessions.get(id)??{};this.sessions.delete(id);
+  if(this.sessions.size>=1000)this.sessions.delete(this.sessions.keys().next().value!);
+  this.sessions.set(id,s);return s;
  }
  async select(message:string,sessionId:string,model?:Model,signal?:AbortSignal):Promise<{state:RoleState;context:string;changed:boolean}>{
   throwIfAborted(signal);

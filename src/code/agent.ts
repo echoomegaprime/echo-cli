@@ -109,7 +109,7 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
           case 'read': {
             const content = ws.read(action.path);
             const evidence = { path: action.path, sha256: hash(content), lineCount: content === '' ? 0 : content.split('\n').length - (content.endsWith('\n') ? 1 : 0) };
-            reads.set(action.path, evidence);
+            reads.set(ws.canonicalPath(action.path), evidence);
             result = { ...evidence, completeFile: true, content }; break;
           }
           case 'list': result = ws.list(action.path); break;
@@ -117,7 +117,7 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
           case 'propose': {
             if (mode !== 'propose') throw new Error('Read-only task mode refuses edit proposals. Continue inspection or answer with final; only the caller can enable --mode propose in a new invocation.');
             const proposal = ws.propose(action.path, action.content);
-            if (proposal.beforeHash !== null && reads.get(action.path)?.sha256 !== proposal.beforeHash) {
+            if (proposal.beforeHash !== null && reads.get(ws.canonicalPath(action.path))?.sha256 !== proposal.beforeHash) {
               throw new Error('Read the complete current file before proposing an edit; the file is unread or changed since this turn\'s read');
             }
             store.addProposal(sessionId, proposal);

@@ -96,15 +96,16 @@ function argsOf(input:unknown,allowed:string[],tool:string):Record<string,unknow
 }
 function identifier(value:unknown,what:string):string{if(typeof value!=='string'||!HEX.test(value))throw new AutoagentError(400,'Invalid '+what+' id','invalid');return value;}
 function textArg(value:unknown,what:string,max:number):string{if(typeof value!=='string'||!value.trim()||value.length>max)throw new AutoagentError(400,what+' must be nonempty text of at most '+max+' characters','invalid');return value;}
-/** Keep all model-facing external data redacted and bounded, including nested proofs and transcripts. */
-function bounded(value:unknown,max:number=AUTOAGENT_LIMITS.resultChars):unknown{
+/** Keep all model-facing external data redacted and bounded, including nested proofs and transcripts.
+ *  `rows` is the entry cap for a list directly on the result; deeper arrays always stop at 40. */
+function bounded(value:unknown,max:number=AUTOAGENT_LIMITS.resultChars,rows=40):unknown{
  let left=max;
  const visit=(v:unknown,depth:number):unknown=>{
   if(left<=0)return '[truncated]';
   if(typeof v==='string'){const clean=redact(v),out=clean.slice(0,Math.min(left,10000));left-=out.length+8;return out.length<clean.length?out+'…':out;}
   if(v===null||typeof v==='boolean'||typeof v==='number'){left-=16;return v;}
   if(depth>6)return '[depth limit]';
-  if(Array.isArray(v))return v.slice(0,40).map(x=>visit(x,depth+1));
+  if(Array.isArray(v))return v.slice(0,depth===1?rows:40).map(x=>visit(x,depth+1));
   if(v&&typeof v==='object'){const out:Record<string,unknown>={};for(const [key,item] of Object.entries(v).slice(0,40)){if(left<=0){out.truncated=true;break;}left-=key.length+8;out[key]=visit(item,depth+1);}return out;}
   return null;
  };
@@ -363,7 +364,9 @@ export class AutoAgents {
   const bots=this.bots(ctx),args=argsOf(input,['limit'],'list_bots'),limit=args.limit??20;
   if(typeof limit!=='number'||!Number.isInteger(limit)||limit<1||limit>50)throw new AutoagentError(400,'limit must be 1 to 50','invalid');
   const result=await bots.list(ctx.signal);
-  return bounded({kind:'bot_list',untrusted:true,bots:result.bots.slice(0,limit),truncated:result.bots.length>limit});
+  const listed=result.bots.slice(0,limit),truncated=result.bots.length>limit;
+  return bounded({kind:'bot_list',untrusted:true,bots:listed,truncated},
+   AUTOAGENT_LIMITS.resultChars,limit);
  }
  async getBot(input:unknown,ctx:ToolContext){const bots=this.bots(ctx),args=argsOf(input,['bot_id'],'get_bot');return bounded({kind:'bot_status',untrusted:true,bot:await bots.get(identifier(args.bot_id,'bot'),ctx.signal)});}
  async updateBot(input:unknown,ctx:ToolContext){
@@ -400,7 +403,8 @@ export class AutoAgents {
  async botMessages(input:unknown,ctx:ToolContext){
   const bots=this.bots(ctx),args=argsOf(input,['bot_id','since','limit'],'bot_messages'),id=identifier(args.bot_id,'bot'),limit=args.limit??20;
   if(typeof limit!=='number'||!Number.isInteger(limit)||limit<1||limit>50)throw new AutoagentError(400,'limit must be 1 to 50','invalid');
-  return bounded({kind:'bot_transcript',untrusted:true,...await bots.messages(id,{since:args.since,limit},ctx.signal)});
+  const page=await bots.messages(id,{since:args.since,limit},ctx.signal);
+  return bounded({kind:'bot_transcript',untrusted:true,...page},AUTOAGENT_LIMITS.resultChars,limit);
  }
  private snapshot(run:AdkRunStatus){
   const final=run.steps.slice(-100).map(object).reverse().find(step=>step.kind==='final'&&step.ok===true),data=object(final?.data);

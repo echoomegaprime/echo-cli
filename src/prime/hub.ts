@@ -81,13 +81,18 @@ function failure(v:Json):never {
 function outcomeUnknown(detail:string){return /^(?:Payload exceeds bounded limit|SDK gate response exceeds bounded limit|SDK gate body exceeds bounded limit|SDK result exceeds bounded limit)$/.test(detail);}
 /** Decode known envelopes. Transport success is never proof of owner success. */
 export function unwrap(value:unknown):unknown {
- let v=object(value);
+ let v=object(value),decoded=false;
  for(let i=0;i<8;i++){
   if(v.isError===true)failure(v);
   if(v.structuredContent&&typeof v.structuredContent==='object'){v=object(v.structuredContent);continue;}
   if(Array.isArray(v.content)){
    const first=v.content.find(b=>object(b).type==='text');
-   try{v=object(JSON.parse(String(object(first).text)));continue;}catch{throw new Refused('Unrecognized MCP response');}
+   let parsed:unknown;
+   try{parsed=JSON.parse(String(object(first).text));}
+   catch{if(!decoded)throw new Refused('Unrecognized MCP response');}
+   // Inside a decoded answer, content is the owner's own message unless its text is a JSON object;
+   // the message still passes the refusal checks below.
+   if(!decoded||object(parsed)===parsed){v=object(parsed);decoded=true;continue;}
   }
   if(v.ok===false||v.success===false||['denied','gated','blocked'].includes(String(v.verdict))){
    if(v.required)failure(v);
@@ -117,7 +122,7 @@ export function unwrap(value:unknown):unknown {
     debugOwnerResponse('%j',{event:'prime_owner_body_refused',category:'non_object'});
     throw new Refused('Unrecognized HTTP response body');
    }
-   v=body as Json;continue;
+   v=body as Json;decoded=true;continue;
   }
   if(v.result&&(v.run_id||v.status==='ok'||object(v.result).status_code)){v=object(v.result);continue;}
   return v;

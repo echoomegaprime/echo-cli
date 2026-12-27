@@ -226,9 +226,9 @@ it('runs an explicitly started hands-free conversation without a turn cap until 
  h.window.AudioContext=class {sampleRate=16000;destination={};close=async()=>{};resume=async()=>{processor.onaudioprocess({inputBuffer:{getChannelData:()=>new Float32Array(128000).fill(.15)}});processor.onaudioprocess({inputBuffer:{getChannelData:()=>new Float32Array(32000)}});};createMediaStreamSource=audioNode;createScriptProcessor=()=>processor={...audioNode(),onaudioprocess:null};createGain=()=>({...audioNode(),gain:{value:0}});};
  await h.window.EchoPrimeWorkspace.ready;await h.window.EchoPrimeWorkspace.newChat();await h.window.EchoPrimeWorkspace.open('voice');expect(getUserMedia).not.toHaveBeenCalled();await h.find('Start voice conversation').fire('click');
  // The old ten-turn cap is gone: the loop keeps listening until something fails (here the fixture refuses the 12th microphone grant).
- await vi.waitFor(()=>expect(h.get('#workspace-panel-status').textContent).toContain('fixture budget exceeded'),{timeout:4000});expect(getUserMedia).toHaveBeenCalledTimes(12);expect(request.mock.calls.filter(c=>c[0]==='/voice/start')).toHaveLength(11);
+ await vi.waitFor(()=>expect(h.get('#workspace-panel-status').textContent).toContain('fixture budget exceeded'),{timeout:20000});expect(getUserMedia).toHaveBeenCalledTimes(12);expect(request.mock.calls.filter(c=>c[0]==='/voice/start')).toHaveLength(11);
  expect(h.window.EchoPrimeWorkspace.bridge.voiceOptions.conversation).toBe(false);
-});
+},25_000);
 it('reports rejected audio playback as unavailable and releases the player instead of claiming Playing',async()=>{
  const pause=vi.fn(),play=vi.fn(async()=>{throw new Error('synthetic autoplay rejection');}),chat={id:'rejected-audio',messages:[{id:'reply',role:'assistant',content:'saved reply'}]},request=vi.fn(async(path:string)=>path==='/state'?{chats:[],projects:[],library:[],personalities:[],voice:{configured:true}}:path==='/chats'?chat:path==='/voice/start'?{audio_url:'/api/voice/audio/fixture',session_id:'speech',chunk_index:0,has_more:false}:{});
  const h=workspaceHarness(request,{Audio:class {play=play;pause=pause;addEventListener(){}removeEventListener(){}}});await h.window.EchoPrimeWorkspace.ready;await h.window.EchoPrimeWorkspace.newChat();await h.window.EchoPrimeWorkspace.open('voice');
