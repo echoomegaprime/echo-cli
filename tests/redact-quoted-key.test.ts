@@ -33,6 +33,8 @@ describe('redact credential names in quotes', () => {
     [String.raw`'password': 'one\'two three' end`, "'password': '[REDACTED]' end"],
     [String.raw`"password": "one two\\", "next": "kept"`,
       '"password": "[REDACTED]", "next": "kept"'],
+    ['"password": "one \\\n two" end', '"password": "[REDACTED]" end'],
+    ['"password": "one \\\r\n two" end', '"password": "[REDACTED]" end'],
     ['"password": "it\'s, one; two}" end', '"password": "[REDACTED]" end'],
     [`"Authorization": "Bearer ${hidden}"`, '"Authorization": "[REDACTED]"'],
     [`'Authorization': 'Basic ${hidden}'`, "'Authorization': '[REDACTED]'"],
@@ -71,6 +73,19 @@ describe('redact credential names in quotes', () => {
     expect(ws.search('password')).toEqual([
       { path: 'settings.json', line: 2, text: '  "password": "[REDACTED]"' },
     ]);
+    expect(ws.search(hidden)).toEqual([]);
+  });
+
+  it.each([' +', ''])('hides a private key split over literals joined by "%s"', joint => {
+    const label = 'PRIVATE KEY-----';
+    const value = ['-----BEGIN ' + label, hidden, '-----END ' + label]
+      .map(piece => `"${piece}\\n"`).join(`${joint}\n    `);
+    const root = workspace();
+    writeFileSync(join(root, 'settings.txt'), `{\n  "client_secret": ${value},\n  "next": 1\n}\n`);
+    const ws = new Workspace(root);
+    const output = ws.read('settings.txt');
+    expect(output).toBe('{\n  "client_secret": "[REDACTED]",\n  "next": 1\n}\n');
+    expect(redact(output)).toBe(output);
     expect(ws.search(hidden)).toEqual([]);
   });
 
