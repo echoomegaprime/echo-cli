@@ -81,11 +81,22 @@ const htmlCharset = (body: Buffer): string | undefined => {
   }
   return undefined;
 };
+// Characters for the numeric references 128 to 159, which HTML reads through windows-1252.
+// The five numbers that table leaves undefined (129, 141, 143, 144 and 157) stand for themselves.
+const WINDOWS_1252 = '€\u0081‚ƒ„…†‡'
+  + 'ˆ‰Š‹Œ\u008dŽ\u008f'
+  + '\u0090‘’“”•–—'
+  + '˜™š›œ\u009džŸ';
+const fromNumber = (code: number): string => {
+  if (code >= 128 && code <= 159) return WINDOWS_1252[code - 128];
+  const readable = code === 9 || code === 10 || code === 13 || code > 31;
+  return readable && code < 0x10ffff ? String.fromCodePoint(code) : '';
+};
 const decode = (text: string) => text.replace(/&(#x?[0-9a-f]+|[a-z]+\d*);/gi, (m, name: string) => {
   const lower = name.toLowerCase();
   if (Object.prototype.hasOwnProperty.call(ENTITIES, lower)) return ENTITIES[lower];
-  if (lower.startsWith('#x')) { const code = parseInt(lower.slice(2), 16); return Number.isFinite(code) && (code === 9 || code === 10 || code === 13 || code > 31) && code < 0x10ffff ? String.fromCodePoint(code) : ''; }
-  if (lower.startsWith('#')) { const code = parseInt(lower.slice(1), 10); return Number.isFinite(code) && (code === 9 || code === 10 || code === 13 || code > 31) && code < 0x10ffff ? String.fromCodePoint(code) : ''; }
+  if (lower.startsWith('#x')) return fromNumber(parseInt(lower.slice(2), 16));
+  if (lower.startsWith('#')) return fromNumber(parseInt(lower.slice(1), 10));
   return m;
 });
 const ATTRIBUTE_VALUE = /=\s*(?:"[^">]*"|'[^'>]*'|[^\s"'<>]+(?=[\s>]))/.source;
