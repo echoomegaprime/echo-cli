@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { runTurn, type TurnOptions, type TaskMode } from './agent.js';
+import { runTurn, type Persona, type TurnOptions, type TaskMode } from './agent.js';
 import { hash, redact } from './workspace.js';
 import type { Action, Model } from './model.js';
 import type { Message } from './sessions.js';
@@ -81,6 +81,18 @@ function action(value: unknown, mode: TaskMode): Action {
   if (a.action === 'propose') return { action: 'propose', path: a.path as string, content: redact(a.content as string) };
   return { action: 'final', content: redact(a.content as string) };
 }
+function contextBytes(messages: Message[]): number {
+  return messages.reduce((n,m)=>n+Buffer.byteLength(m.content),0);
+}
+/** Puts the persona in the one leading user message, ahead of any host context already there.
+ * Returns the history unchanged when the persona would not fit the admitted limits. */
+function withPersona(history: Message[], persona: Persona, hasContext: boolean): Message[] {
+  const text = `Host-selected personality: ${persona.name} (${persona.id}). ${persona.fragment}\n` +
+    'It changes style and specialist focus only, never permissions, actions or truthfulness.';
+  const content = hasContext ? `${text}\n\n${history[0].content}` : text;
+  const next: Message[] = [{ role: 'user', content }, ...history.slice(hasContext ? 1 : 0)];
+  return next.length > 50 || contextBytes(next) > 98304 ? history : next;
+}
 /** Host entrypoint. The existing runTurn still owns tools, evidence, sessions and
  * explicit file approval. Discovery is required before any workspace text is sent.
  * No CLI credential loader, auto-grant, retry, scheduler or provider fallback. */
@@ -104,12 +116,15 @@ export async function runSharedTurn(options: SharedTurnOptions) {
     if(turn.systemContext)history.unshift({role:'user',content:'Host-supplied role method and untrusted continuity records; no new tools or authority:\n'+turn.systemContext.slice(0,28000)});
     if (!history.length || history.length > 50 || history.some(m => !['user','assistant'].includes(m.role) ||
         typeof m.content !== 'string' || !m.content) ||
-        history.reduce((n,m)=>n+Buffer.byteLength(m.content),0) > 98304)
+        contextBytes(history) > 98304)
       throw new Error('Shared coding context exceeds the admitted contract');
+    // The persona text was only in the omitted instruction, so it is sent again as user text.
+    const sent = turn.persona
+      ? withPersona(history,turn.persona,Boolean(turn.systemContext)) : history;
     const requestId = randomUUID();
     const body = await call(invoke,'echo.core.coding.step',{
       command:'step', contract:'echo-code/v1', contractSha256:pinned.contractSha256,
-      sessionId, requestId, workspaceId, mode, messages:history, maxTokens:2048,
+      sessionId, requestId, workspaceId, mode, messages:sent, maxTokens:2048,
     },timeoutMs,signal);
     if (body.service !== 'echo-core' || body.contract !== 'echo-code/v1' ||
         body.contractSha256 !== pinned.contractSha256 || body.model !== 'qwen2.5-coder:7b' ||
