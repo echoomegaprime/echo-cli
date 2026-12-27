@@ -396,9 +396,10 @@ describe('shipped markup and delivery',()=>{
 // #open-fleet buttons; their own tests live in prime-chatfix-ui.test.ts).
 describe('index.html items land in their declared groups',()=>{
  const loose:Spec[]=[['button',{class:'nav-item',id:'open-library'},'Library & Artifacts'],['button',{class:'nav-item',id:'open-build','data-owner-only':''},'Echo Build'],
-  ['button',{class:'nav-item',id:'open-swarm','data-owner-only':''},'Swarm brain'],['button',{class:'nav-item',id:'open-fleet','data-owner-only':''},'Fleet nodes']];
+  ['button',{class:'nav-item',id:'open-swarm','data-owner-only':''},'Swarm brain'],['button',{class:'nav-item',id:'open-fleet','data-owner-only':''},'Fleet nodes'],
+  ['a',{class:'nav-item',id:'open-ide',href:'/ide'},'Echo IDE']];
  const inboxExtra:Spec[]=[['button',{class:'nav-item','data-prime-view':'library'},'Library'],['button',{class:'nav-item',id:'open-artifacts'},'Artifact Center']];
- it('puts Library & Artifacts under Talk once, Echo Build under Create, and Swarm brain and Fleet nodes in their groups',()=>{
+ it('places sidebar items in their declared groups: Library & Artifacts once under Talk, Echo Build and Echo IDE under Create, Swarm brain and Fleet nodes in theirs',()=>{
   const h=boot({loose,inboxExtra});
   expect(h.groupOf(h.byLabel('Library & Artifacts'))).toBe('talk');expect(h.groupOf(h.byLabel('Echo Build'))).toBe('create');
   expect(h.groupOf(h.byLabel('Swarm brain'))).toBe('agents');expect(h.groupOf(h.byLabel('Fleet nodes'))).toBe('echo');
@@ -410,6 +411,7 @@ describe('index.html items land in their declared groups',()=>{
   expect(libraries).toHaveLength(2);for(const node of libraries)expect(node.parentNode!.hidden).toBe(true);// same dialog as Library & Artifacts, so one entry
   expect(h.groupOf(h.byLabel('Artifact Center'))).toBe('talk');
   expect(h.byLabel('Library & Artifacts').parentNode!.hidden).toBe(false);// the Prime library works without the Workspace too
-  expect(visible('create')).toEqual(['studio','code-review','build']);
+  expect(visible('create')).toEqual(['studio','code-review','build','ide']);
+  expect(h.groupOf(h.byLabel('Echo IDE'))).toBe('create');// the /ide page link, not "More"
  });
 });

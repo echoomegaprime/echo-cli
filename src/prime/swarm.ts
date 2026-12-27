@@ -48,6 +48,8 @@ export function parseSwarmConfig(value:unknown):SwarmConfig{
  try{defaultBudget=clampBudget(input.defaultBudget,DEFAULT_SWARM.defaultBudget);}catch{throw new Error('Invalid swarm configuration: defaultBudget');}
  return {baseUrl:new URL(baseUrl).origin,defaultBudget};
 }
+/** Field names whose text is a credential whatever it looks like; same rule as the tool results in code/tools/util.ts. */
+const NAMED_SECRET_KEY=/(?:password|secret|authorization|api[_-]?key|access[_-]?token)$/i;
 /** Recursively redacts every string and bounds depth, breadth and string length before anything reaches the browser. */
 export function sanitize(value:unknown,depth=0):unknown{
  if(typeof value==='string'){
@@ -59,7 +61,11 @@ export function sanitize(value:unknown,depth=0):unknown{
  if(Array.isArray(value))return value.slice(0,500).map(v=>sanitize(v,depth+1));
  if(typeof value==='object'){
   const out:Record<string,unknown>={};
-  for(const [k,v] of Object.entries(value as Record<string,unknown>).slice(0,200))if(k!=='__proto__')out[redact(k.slice(0,200))]=sanitize(v,depth+1);
+  for(const [k,v] of Object.entries(value as Record<string,unknown>).slice(0,200)){
+   if(k==='__proto__')continue;
+   const named=typeof v==='string'&&v.length>0&&NAMED_SECRET_KEY.test(k);
+   out[redact(k.slice(0,200))]=named?'[REDACTED]':sanitize(v,depth+1);
+  }
   return out;
  }
  return undefined;
