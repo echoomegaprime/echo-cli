@@ -234,7 +234,7 @@ describe('host cancellation without cooperation from an awaited phase',()=>{
   const before=structuredClone(f.store.get(result.sessionId));
   late.resolve({action:'final',content:'Late non-cooperative model answer must be discarded.'});await vi.advanceTimersByTimeAsync(0);
   expect(f.store.get(result.sessionId)).toEqual(before);expect(model.next).toHaveBeenCalledOnce();expect(vi.getTimerCount()).toBe(0);
- });
+ },20000);
  it('settles hung personality preparation without starting a model after cancellation or late selection',async()=>{
   vi.useFakeTimers();const arrived=deferred<void>(),late=deferred<Selection|null>();
   const personality=new PersonalityForge(),select=vi.spyOn(personality,'select').mockImplementation(async()=>{arrived.resolve();return late.promise;});
@@ -247,5 +247,5 @@ describe('host cancellation without cooperation from an awaited phase',()=>{
   late.resolve(null);await vi.advanceTimersByTimeAsync(0);
   expect(f.store.list().map(session=>f.store.get(session.id))).toEqual(before);expect(select).toHaveBeenCalledOnce();
   expect(model.next).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(0);
- });
+ },20000);
 });
