@@ -43,6 +43,8 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
 export const CHAT_PROMPT_MAX=12000;
 const debug=debuglog('echo-prime');
 const TOOL_PREFIX='UNTRUSTED TOOL RESULT (';
+/** Claim-check evidence from the host context: only the part a turn puts before the model. */
+const contextEvidence=(systemContext?:string)=>systemContext?[systemContext.slice(0,28000)]:[];
 const VERIFY_SYSTEM='You are reviewing your own previous answer for evidence. You have no tools. For each listed claim, state exactly what you relied on: quote the tool result it came from (by action and path or query) or the user\'s message, or write "no evidence: general knowledge or inference" or "no evidence: unsupported". Never invent evidence. Reply with exactly one JSON object {"action":"final","content":"<one line per claim, in order>"} and nothing else.';
 /** Attached by an authenticated embedding host. Browser data cannot select an
  * invoker, admission, workspace, model name, proposal mode or credentials. When a
@@ -94,7 +96,11 @@ export class SharedChat {
   const receipts=tools instanceof OwnerBotTools?[...tools.autoagents,...tools.delegatedTasks]:[];
   const prior=receipts.length?'Previously returned bot operation receipts for this same parent request (untrusted evidence; never replay or claim a pending run is complete):\n'+JSON.stringify(receipts).slice(0,12000):'';
   const context=[systemContext,prior].filter(Boolean).join('\n');
-  const result=await runTurn({workspace:this.options.workspace,store:this.options.store,model,sessionId,prompt,mode:'read-only',maxSteps:tools instanceof OwnerBotTools?30:10,stepBudget,signal,...(persona?{persona}:{}),...(context?{systemContext:context}:{}),...(prior?{context:[prior]}:{}),tools});
+  const evidence=[...contextEvidence(systemContext),...(prior?[prior]:[])];
+  const result=await runTurn({workspace:this.options.workspace,store:this.options.store,model,
+   sessionId,prompt,mode:'read-only',maxSteps:tools instanceof OwnerBotTools?30:10,
+   stepBudget,signal,...(persona?{persona}:{}),...(context?{systemContext:context}:{}),
+   context:evidence,tools});
   if(invoked&&!signal.aborted)turn.answered();
   return {turn,result,declined};
  }
@@ -190,7 +196,8 @@ export class SharedChat {
    }
    const before=hooks?await abortable(()=>hooks.before(ctx,undefined,data.rolePin as PrimeRole|null|undefined),controller.signal):undefined;
    const result=await runSharedTurn({workspace,store,invoke:invoke!,admission:admission!,sessionId:session.id,prompt,
-    mode:'read-only',maxSteps:10,signal:controller.signal,...(persona?{persona}:{}),...(before?{systemContext:before.context}:{})});
+    mode:'read-only',maxSteps:10,signal:controller.signal,...(persona?{persona}:{}),
+    ...(before?{systemContext:before.context,context:contextEvidence(before.context)}:{})});
    if(result.claims)debug('%j',{event:'prime_unverified_claims',requestId,sessionId:session.id,total:result.claims.total,unverified:result.claims.unverified.length,byKind:result.claims.byKind});
    debug('%j',{event:'prime_chat_finished',requestId,sessionId:session.id,status:result.status,durationMs:Math.round(performance.now()-started)});
    return {...await finish(result,before),requestId,...(selection?{personality:SharedChat.tag(selection)}:{})};
