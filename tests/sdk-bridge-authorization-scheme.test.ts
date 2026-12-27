@@ -3,13 +3,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { StdioMcp } from '../src/prime/stdio.js';
 import { sdkBroker } from '../src/prime/sdk.js';
 import { unwrap, type Json } from '../src/prime/hub.js';
 
 const BRIDGE = fileURLToPath(new URL('../src/bridge/sdk-stdio.ts', import.meta.url));
-const TSX_LOADER = pathToFileURL(fileURLToPath(new URL('../../node_modules/tsx/dist/loader.mjs', import.meta.url))).href;
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const FAKE_KEY = 'test-key';
 const credential = 'sample-' + 'q'.repeat(12);
@@ -62,7 +61,7 @@ beforeAll(async () => {
   writeFileSync(keyFile, `ECHO_PRIME_SDK_KEY=${FAKE_KEY}\n`);
   connection = await StdioMcp.connect({
     command: process.execPath,
-    args: ['--import', TSX_LOADER, BRIDGE],
+    args: ['--import', 'tsx', BRIDGE],
     cwd: REPO,
     env: { ECHO_GATE_URL: gateUrl, ECHO_PRIME_SDK_KEY_FILE: keyFile },
   }, 15000);
