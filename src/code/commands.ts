@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { SessionStore, previewProposal } from './sessions.js';
 import { Workspace } from './workspace.js';
 import { LocalModel } from './model.js';
-import { DEFAULT_MODELS, MODEL_IDS, ModelRouter, buildModel, sessionModelName } from './model-factory.js';
+import { DEFAULT_MODELS, MODEL_IDS, ModelRouter, buildModel, localModelMatches, sessionModelName } from './model-factory.js';
 import type { ModelId } from './model-factory.js';
 import { runTurn } from './agent.js';
 import type { TaskMode } from './agent.js';
@@ -128,7 +128,7 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
     .option('--endpoint <origin>', 'Loopback Ollama origin', 'http://127.0.0.1:11434')
     .action(async (opts: Options) => {
       const model = new LocalModel(opts.endpoint, opts.model, 10000), models = await model.models();
-      const available = models.includes(opts.model); output({ provider: 'local-ollama', selected: opts.model, available, models, modelGenerationTested: false });
+      const available = models.some(name => localModelMatches(opts.model, name)); output({ provider: 'local-ollama', selected: opts.model, available, models, modelGenerationTested: false });
       if (!available) process.exitCode = 2;
     });
   common(code.command('sessions').description('List local session summaries')).action((opts: Options) => output(context(opts).store.list()));
