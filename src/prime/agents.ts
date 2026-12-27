@@ -151,14 +151,17 @@ export class AdkClient {
   const url=new URL(route,this.origin);
   if(url.origin!==this.origin.origin)throw new AdkError(400,'Echo ADK route refused');
   let response:Response;
+  // The caller's signal and the time limit also cover the body, so both phases report them alike.
+  const limit=deadlineSignal(ms,signal);
+  const ended=():AdkError|undefined=>{
+   if(signal?.aborted)return new AdkError(499,'Interrupted');
+   if(!limit.aborted)return undefined;
+   return new AdkError(504,'Echo ADK timed out after '+Math.round(ms/1000)+' s; outcome unknown');
+  };
   try{
    response=await fetch(url,{method,redirect:'error',headers:body===undefined?{accept:'application/json'}:{accept:'application/json','content-type':'application/json'},
-    body:body===undefined?undefined:JSON.stringify(body),signal:deadlineSignal(ms,signal)});
-  }catch(error){
-   if(signal?.aborted)throw new AdkError(499,'Interrupted');
-   if(error instanceof Error&&error.name==='TimeoutError')throw new AdkError(504,'Echo ADK timed out after '+Math.round(ms/1000)+' s; outcome unknown');
-   throw new AdkError(502,'Echo ADK unreachable at '+this.origin.origin);
-  }
+    body:body===undefined?undefined:JSON.stringify(body),signal:limit});
+  }catch{throw ended()??new AdkError(502,'Echo ADK unreachable at '+this.origin.origin);}
   const reader=response.body?.getReader();
   const chunks:Uint8Array[]=[];let size=0;
   try{
@@ -167,10 +170,18 @@ export class AdkClient {
     if(size>1048576)throw new AdkError(502,'Echo ADK response exceeds the 1 MiB limit');
     chunks.push(value);
    }
-  }catch(error){if(error instanceof AdkError)throw error;throw new AdkError(504,'Echo ADK response was interrupted');}
+  }catch(error){
+   if(error instanceof AdkError)throw error;
+   throw ended()??new AdkError(504,'Echo ADK response was interrupted');
+  }
   finally{await reader?.cancel().catch(()=>undefined);}
   let parsed:unknown;
-  try{parsed=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{parsed=undefined;}
+  try{parsed=JSON.parse(Buffer.concat(chunks).toString('utf8'));}
+  catch{
+   // An abort before the first read can end the body early without a read error.
+   const stopped=ended();if(stopped)throw stopped;
+   parsed=undefined;
+  }
   if(!response.ok)throw this.failure(response.status,obj(parsed));
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new AdkError(502,'Echo ADK returned an unrecognized response');
   return parsed as Record<string,unknown>;
