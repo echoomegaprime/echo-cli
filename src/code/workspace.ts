@@ -3,7 +3,7 @@ import {
   closeSync, existsSync, fchmodSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync,
   renameSync, unlinkSync, writeFileSync, fsyncSync
 } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep, dirname } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep, dirname } from 'node:path';
 
 const MAX_FILE = 65536;
 const BLOCKED = /^(?:\.git|\.env(?:\..*)?|\.ssh|\.aws|\.azure|\.codex|\.claude|\.echo(?:-code|-prime)?|node_modules|appdata|credentials?(?:\..*)?|secrets?(?:\..*)?|id_rsa.*|id_ed25519.*|.*\.(?:pem|key|pfx|p12)|AGENTS\.md|CLAUDE\.md)$/i;
@@ -77,6 +77,15 @@ export interface Proposal {
   after: string; afterHash: string; status: 'pending' | 'applying' | 'applied' | 'reverting' | 'reverted' | 'rejected';
 }
 
+/** Follows links; the missing end of a path is kept below its nearest existing parent. */
+function realPath(path: string): string {
+  try { return realpathSync(path); }
+  catch {
+    const parent = dirname(path);
+    return parent === path ? path : join(realPath(parent), basename(path));
+  }
+}
+
 /** Application boundary only; this is not an operating-system sandbox. */
 export class Workspace {
   readonly root: string;
@@ -85,13 +94,20 @@ export class Workspace {
     if (!lstatSync(this.root).isDirectory()) throw new Error('Workspace must be a directory');
     this.excluded = excluded.map(p => resolve(p));
   }
+  /** Resolved on every check, because an excluded directory may be created after the start. */
+  private isExcluded(target: string): boolean {
+    return this.excluded.some(path => [path, realPath(path)]
+      .some(p => target === p || target.startsWith(p + sep)));
+  }
   private target(path: string): string {
     if (typeof path !== 'string' || !path || path.length > 1000 || isAbsolute(path) || path.includes(':') || [...path].some(c => c.charCodeAt(0) < 32) || /^[\\/]/.test(path)) throw new Error('Invalid relative path');
     const parts = path.replace(/\\/g, '/').split('/');
     if (parts.some(p => p === '..' || BLOCKED.test(p) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p) || /[ .]$/.test(p) && p !== '.')) throw new Error('Protected path');
     const target = resolve(this.root, ...parts);
     const rel = relative(this.root, target);
-    if (rel.startsWith('..' + sep) || rel === '..' || isAbsolute(rel) || this.excluded.some(p => target === p || target.startsWith(p + sep))) throw new Error('Path outside allowed workspace');
+    if (rel.startsWith('..' + sep) || rel === '..' || isAbsolute(rel) || this.isExcluded(target)) {
+      throw new Error('Path outside allowed workspace');
+    }
     let current = this.root;
     for (const part of relative(this.root, target).split(sep).filter(Boolean)) {
       current = join(current, part);
