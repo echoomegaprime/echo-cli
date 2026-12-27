@@ -104,7 +104,7 @@ type GateResult = GateOk | GateErr;
 function detailOf(obj: Json): string {
   const direct = asString(obj.error) || asString(obj.detail) || asString(obj.reason) || asString(obj.message);
   if (direct) return redact(direct).slice(0, 600);
-  if (obj.detail !== undefined) return redact(JSON.stringify(obj.detail)).slice(0, 600);
+  if (obj.detail !== undefined) return redact(JSON.stringify(redactResult(obj.detail))).slice(0, 600);
   return '';
 }
 
