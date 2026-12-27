@@ -29,12 +29,13 @@ export async function timed<T>(work:()=>Promise<T>,signal?:AbortSignal,ms=15000)
   abort=()=>reject(new Error('Interrupted; outcome unknown'));signal?.addEventListener('abort',abort,{once:true});timer=setTimeout(()=>reject(new Error('Owner timeout; outcome unknown')),ms);
  })]);}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
 }
-const secretKey=/^(?:api[_-]?key|access[_-]?token|secret|password|authorization)$/i;
+/** Matches the end of a name, so a prefixed field such as db_password is hidden too. */
+const secretKey=/(?:api[_-]?key|access[_-]?token|secret|password|authorization)$/i;
 function redactParsed(value:unknown):unknown{
  if(typeof value==='string')return redact(value);
  if(Array.isArray(value))return value.map(item=>redactParsed(item));
  if(value!==null&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([name,item])=>[
-  name,secretKey.test(name)&&typeof item==='string'?'[REDACTED]':redactParsed(item)
+  name,secretKey.test(name)&&typeof item==='string'&&item?'[REDACTED]':redactParsed(item)
  ]));
  return value;
 }
