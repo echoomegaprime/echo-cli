@@ -233,7 +233,7 @@ export class EchoClient {
   }
 
   async toolList(category?: string) {
-    const path = category ? `/tools?category=${category}` : '/tools';
+    const path = category ? `/tools?${new URLSearchParams({ category }).toString()}` : '/tools';
     return this.workerCall('echo-tool-discovery', path, 'GET');
   }
 
@@ -276,7 +276,7 @@ export class EchoClient {
   }
 
   async scraperJobs(status?: string) {
-    const path = status ? `/jobs?status=${status}` : '/jobs';
+    const path = status ? `/jobs?${new URLSearchParams({ status }).toString()}` : '/jobs';
     return this.workerCall('echo-scraper-orchestrator', path, 'GET');
   }
 
@@ -286,7 +286,7 @@ export class EchoClient {
 
   // Dashboard endpoints
   async dashboardUsage(period?: string) {
-    const path = period ? `/usage?period=${period}` : '/usage';
+    const path = period ? `/usage?${new URLSearchParams({ period }).toString()}` : '/usage';
     return this.workerCall('echo-sdk-dashboard', path, 'GET');
   }
 
