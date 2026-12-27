@@ -29,7 +29,7 @@ export class EchoClient {
 
   async request<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
     const { method = 'GET', body, params, timeout = 30000 } = opts;
-    const url = new URL(path, this.baseUrl);
+    const url = resolveUrl(path, this.baseUrl);
     if (params) {
       for (const [k, v] of Object.entries(params)) {
         url.searchParams.set(k, v);
@@ -415,7 +415,7 @@ export class EchoClient {
   /** Public request — no auth required (for signup, plans) */
   async publicRequest<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
     const { method = 'GET', body, params, timeout = 30000 } = opts;
-    const url = new URL(path, this.baseUrl);
+    const url = resolveUrl(path, this.baseUrl);
     if (params) {
       for (const [k, v] of Object.entries(params)) {
         url.searchParams.set(k, v);
@@ -446,6 +446,13 @@ export class EchoClient {
       throw new EchoApiError(err instanceof Error ? err.message : 'Unknown error', 'NETWORK_ERROR', 0);
     }
   }
+}
+
+/** Resolve a request path below the gateway address, keeping any path the address contains. */
+function resolveUrl(path: string, baseUrl: string): URL {
+  const base = new URL(baseUrl);
+  base.pathname = base.pathname.replace(/\/*$/, '/');
+  return new URL(path.replace(/^\//, './'), base);
 }
 
 async function parseResponse<T>(resp: Response): Promise<ApiResponse<T>> {
