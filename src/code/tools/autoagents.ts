@@ -527,9 +527,18 @@ export class AutoAgents {
    });
    if(!accepted.runId||accepted.status==='unavailable')return accepted;
    const deadline=Date.now()+wait,readSignal=deadlineSignal(wait||1000,ctx.signal);
+   let observed=false;
    try{
     for(;;){
-     const run=this.snapshot(await adk.status(accepted.runId,readSignal));
+     let run:ReturnType<AutoAgents['snapshot']>;
+     try{run=this.snapshot(await adk.status(accepted.runId,readSignal));}
+     catch(error){
+      // A read cut off by the end of the wait does not undo what an earlier read observed.
+      const expired=readSignal.aborted||Date.now()>=deadline;
+      if(observed&&expired&&!ctx.signal?.aborted)break;
+      throw error;
+     }
+     observed=true;
      Object.assign(accepted,run);
      if(run.status!=='queued'&&!run.error)delete accepted.error;
      if(run.done||!wait||Date.now()>=deadline||accepted.botStatus==='paused')break;
