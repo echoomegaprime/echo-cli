@@ -58,8 +58,11 @@ function sorted(value: unknown, preserveStrings = false): unknown {
   if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value as object).sort().map(k => [k, sorted((value as Record<string, unknown>)[k], preserveStrings)]));
   return typeof value === 'string' ? preserveStrings ? value : value.trim().replace(/\s+/g, ' ').toLowerCase() : value;
 }
-/** Cache / dedupe key: web_fetch and mcp_plugins keep string arguments verbatim; other tools fold them. */
-export const argsKey = (tool: string, args: ToolArgs): string => createHash('sha256').update(`${tool}\n${JSON.stringify(sorted(args, tool === 'web_fetch' || tool === 'mcp_plugins'))}`).digest('hex');
+/** Tools whose string arguments change meaning with letter case (URLs, plugin input, units: MW / mW). */
+const EXACT_ARGS: ReadonlySet<string> = new Set(['web_fetch', 'mcp_plugins', 'wolfram']);
+/** Cache / dedupe key: EXACT_ARGS tools keep string arguments verbatim; other tools fold them. */
+export const argsKey = (tool: string, args: ToolArgs): string => createHash('sha256')
+  .update(`${tool}\n${JSON.stringify(sorted(args, EXACT_ARGS.has(tool)))}`).digest('hex');
 /** Keys whose values are kept verbatim when a result is compacted for the model: a source must stay citable. */
 const VERBATIM = /^(?:url|source|link|href|doc_id|id|path|request_id|sha256|fetched_at|retrieved_at|provider|date)$/i;
 function shrink(value: unknown, perString: number, perArray: number, depth: number): unknown {
