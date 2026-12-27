@@ -63,6 +63,15 @@ function originalLineNumber(redactedLine: number, spans: RedactionSpan[]): numbe
   }
   return originalLine;
 }
+const MAX_EXCERPT = 400;
+/** The start of the line, or a window around the first match when it ends beyond that start. */
+function excerpt(line: string, query: string): string {
+  const at = line.indexOf(query);
+  if (at + query.length <= MAX_EXCERPT) return line.slice(0, MAX_EXCERPT);
+  const centered = at - Math.floor((MAX_EXCERPT - query.length) / 2);
+  const start = Math.min(centered, line.length - MAX_EXCERPT);
+  return line.slice(start, start + MAX_EXCERPT);
+}
 export interface Proposal {
   id: string; path: string; before: string | null; beforeHash: string | null;
   after: string; afterHash: string; status: 'pending' | 'applying' | 'applied' | 'reverting' | 'reverted' | 'rejected';
@@ -125,7 +134,9 @@ export class Workspace {
             const redacted = redact(raw);
             const spans = redactionSpans(raw);
             redacted.split('\n').forEach((line, i) => {
-              if (hits.length < 40 && line.includes(query)) hits.push({ path, line: originalLineNumber(i + 1, spans), text: line.slice(0, 400) });
+              if (hits.length >= 40 || !line.includes(query)) return;
+              const text = excerpt(line, query);
+              hits.push({ path, line: originalLineNumber(i + 1, spans), text });
             });
           }
         } catch { /* Protected, binary and oversized entries are omitted. */ }
