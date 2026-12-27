@@ -47,6 +47,8 @@ export function extractClaims(text: string): Claim[] {
 const norm = (s: string) => s.toLowerCase().replace(/\\/g, '/').replace(/[.,;:!?)]+$/, '');
 const digits = (s: string) => s.replace(/[^\d.]/g, '').replace(/\.$/, '');
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const normalizeGroupedNumbers = (s: string) =>
+  s.replace(/(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(?!\d)/g, value => value.replace(/,/g, ''));
 
 /** True when the claim's value can be read from the evidence corpus (case-insensitive; paths also by basename; quantities by their number). */
 export function supported(claim: Claim, corpus: string): boolean {
@@ -61,7 +63,7 @@ export function supported(claim: Claim, corpus: string): boolean {
     const n = digits(claim.value.replace(/,/g, ''));
     if (!n) return false;
     const re = new RegExp(`(?<![\\d.])${escapeRegExp(n)}(?!\\d|\\.\\d)`);
-    return re.test(corpus.replace(/,(?=\d{3}(?:\D|$))/g, ''));
+    return re.test(normalizeGroupedNumbers(corpus));
   }
   if (claim.kind === 'id' && value.startsWith('#')) return new RegExp(`(?<![\\w])${escapeRegExp(value.slice(1))}(?![\\w])`).test(corpus);
   if (corpus.includes(value)) return true;
