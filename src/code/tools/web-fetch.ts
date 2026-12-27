@@ -6,6 +6,7 @@ import { TextDecoder } from 'node:util';
 import type { FetchResponse, FetchTransport, Lookup, ToolModule } from './types.js';
 import { ToolRefused } from './types.js';
 import { clip, isGlobalIp, stamp } from './util.js';
+import { HTML_ENTITIES } from './html-entities.js';
 
 export const FETCH_MAX_BYTES = 256 * 1024;
 export const FETCH_MAX_REDIRECTS = 3;
@@ -60,7 +61,7 @@ export const nodeTransport: FetchTransport = (url, address, signal, maxBytes) =>
   req.on('error', reject);
   req.end();
 });
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+const LEGACY_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
 const charsetFrom = (value: string): string | undefined => {
   const match = /\bcharset\s*=\s*(?:"([^"]+)"|'([^']+)'|([^;\s>]+))/i.exec(value);
   return (match?.[1] ?? match?.[2] ?? match?.[3])?.trim();
@@ -83,7 +84,8 @@ const htmlCharset = (body: Buffer): string | undefined => {
 };
 const decode = (text: string) => text.replace(/&(#x?[0-9a-f]+|[a-z]+\d*);/gi, (m, name: string) => {
   const lower = name.toLowerCase();
-  if (Object.prototype.hasOwnProperty.call(ENTITIES, lower)) return ENTITIES[lower];
+  if (Object.prototype.hasOwnProperty.call(HTML_ENTITIES, name)) return HTML_ENTITIES[name];
+  if (Object.prototype.hasOwnProperty.call(LEGACY_ENTITIES, lower)) return LEGACY_ENTITIES[lower];
   if (lower.startsWith('#x')) { const code = parseInt(lower.slice(2), 16); return Number.isFinite(code) && (code === 9 || code === 10 || code === 13 || code > 31) && code < 0x10ffff ? String.fromCodePoint(code) : ''; }
   if (lower.startsWith('#')) { const code = parseInt(lower.slice(1), 10); return Number.isFinite(code) && (code === 9 || code === 10 || code === 13 || code > 31) && code < 0x10ffff ? String.fromCodePoint(code) : ''; }
   return m;
