@@ -519,17 +519,24 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
  if(['text/html','text/css','text/javascript','application/javascript','image/svg+xml'].includes(type)) {
   let text=data.toString('utf8');
   const rewrite=(value:string)=>value.startsWith(base)?value:base+value.replace(/^\//,'');
-  text=text.replace(/(["'`])\/(?!\/)([^"'`\s<>]*)\1/g,(_all,q,tail,offset,source)=>{
+  const rewriteText=(value:string)=>value.replace(/(["'`])\/(?!\/)([^"'`\s<>]*)\1/g,(_all,q,tail,offset,source)=>{
    const value='/'+tail,prefix=source.slice(0,offset);
    if(value==='/'&&(/(?:\.split|\.join)\s*\(\s*$/.test(prefix)||/\+\s*$/.test(prefix)))return q+value+q;
    return q+rewrite(value)+q;
   })
    .replace(/url\(\s*\/(?!\/)([^)\s]*)\s*\)/g,(_all,tail)=>'url('+rewrite('/'+tail)+')')
    .replace(new RegExp('http://(?:127\\.0\\.0\\.1|localhost|0\\.0\\.0\\.0):'+port+'/', 'g'),base);
+  text=type==='text/html'
+   ?text.split(/(<!doctype\b[^>]*>)/gi).map((part,index)=>index%2===1?part:rewriteText(part)).join('')
+   :rewriteText(text);
   if(type==='text/html') {
    text=text.replace(/<base\b[^>]*>/gi,'').replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh\b[^>]*>/gi,'');
    // A base fixes relative document links; absolute app paths in scripts/styles are rebased above.
-   text='<base href="'+base+'">'+text;
+   const doctype=text.match(/<!doctype\b[^>]*>/i);
+   const floor=doctype ? doctype.index!+doctype[0].length : 0;
+   const resource=text.slice(floor).search(/<(?:link|script|img|a)\b[^>]*>/i);
+   const insertion=floor+(resource<0 ? 0 : resource);
+   text=text.slice(0,insertion)+'<base href="'+base+'">'+text.slice(insertion);
   }
   data=Buffer.from(text);if(data.length>BUILD_LIMITS.previewBytes)throw new BuildError(502,'Rewritten preview exceeds 5 MiB');
  }
