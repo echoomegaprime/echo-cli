@@ -99,7 +99,7 @@ program
     }
     const spinner = ora('Verifying API key...').start();
     try {
-      const client = new EchoClient(undefined, apiKey);
+      const client = new EchoClient(program.opts().gateway, apiKey);
       const health = await client.health() as Record<string, unknown>;
       config.set('apiKey', apiKey);
       spinner.succeed('Connected to Echo Prime Gateway');
@@ -134,7 +134,7 @@ program
     const checks: Array<{ name: string; status: 'ok' | 'warn' | 'fail'; detail: string }> = [];
 
     // Check API key
-    const key = opts.apiKey || getApiKey();
+    const key = getApiKey(opts.apiKey);
     if (key) {
       checks.push({ name: 'API Key', status: 'ok', detail: 'Configured' });
     } else {
@@ -142,7 +142,7 @@ program
     }
 
     // Check gateway
-    const gwUrl = opts.gateway || getGatewayUrl();
+    const gwUrl = getGatewayUrl(opts.gateway);
     checks.push({ name: 'Gateway URL', status: 'ok', detail: gwUrl });
 
     // Check connectivity
@@ -876,7 +876,7 @@ program
   .action(async (email: string, opts: { name?: string }) => {
     const spinner = ora('Creating your account...').start();
     try {
-      const baseUrl = program.opts().gateway || 'https://echo-sdk-gateway.bmcii1976.workers.dev';
+      const baseUrl = getGatewayUrl(program.opts().gateway);
       const resp = await fetch(`${baseUrl}/auth/signup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -932,7 +932,7 @@ program
     const spinner = ora('Verifying API key...').start();
 
     try {
-      const client = getClient({ apiKey });
+      const client = getClient({ apiKey, gateway: program.opts().gateway });
       const whoami = await client.authWhoami() as { type: string; tenant_id: string; tenant?: { name: string; plan: string } };
       spinner.stop();
       printSuccess(`Logged in as ${whoami.tenant?.name || whoami.tenant_id} (${whoami.tenant?.plan || 'unknown'} plan)`);
@@ -957,7 +957,7 @@ program
   .command('plans')
   .description('Show available SDK plans and pricing')
   .action(async () => {
-    const baseUrl = program.opts().gateway || 'https://echo-sdk-gateway.bmcii1976.workers.dev';
+    const baseUrl = getGatewayUrl(program.opts().gateway);
     const spinner = ora('Loading plans...').start();
     try {
       const resp = await fetch(`${baseUrl}/auth/plans`, { headers: { 'Content-Type': 'application/json' } });
@@ -991,7 +991,8 @@ program
   .option('-p, --provider <provider>', 'Payment provider: stripe or paypal', 'stripe')
   .option('-i, --interval <interval>', 'Billing interval: monthly or annual', 'monthly')
   .action(async (plan: string, opts: { provider: string; interval: string }) => {
-    const key = getApiKey();
+    const globalOpts = program.opts();
+    const key = getApiKey(globalOpts.apiKey);
     if (!key) {
       printError('Not logged in. Run: echo signup <email> or echo login <key>');
       process.exit(1);
@@ -999,10 +1000,10 @@ program
 
     const spinner = ora(`Creating ${opts.provider} checkout for ${plan} plan...`).start();
     try {
-      const client = getClient();
+      const baseUrl = getGatewayUrl(globalOpts.gateway);
+      const client = getClient({ apiKey: key, gateway: baseUrl });
       const whoami = await client.authWhoami() as { tenant_id: string };
 
-      const baseUrl = program.opts().gateway || 'https://echo-sdk-gateway.bmcii1976.workers.dev';
       const resp = await fetch(`${baseUrl}/auth/checkout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
