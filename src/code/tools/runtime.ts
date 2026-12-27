@@ -10,7 +10,7 @@ export interface ToolReport {
   families: Array<{ id: ToolFamily; enabled: boolean; tools: Array<{ name: string; description: string; available: boolean; reason?: string; cacheTtlMs: number }> }>;
   cache: { entries: number }; note: string;
 }
-/** In-memory TTL cache keyed by tool + normalised arguments; LRU-bounded, stores redacted results only. */
+/** In-memory TTL cache keyed by tool + tool-specific normalized arguments; LRU-bounded, stores redacted results only. */
 export class ToolCache {
   private entries = new Map<string, { at: number; value: unknown }>();
   constructor(private now: () => number, private max = CACHE_MAX) {}

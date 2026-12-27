@@ -53,13 +53,13 @@ export function validateArgs(params: Record<string, ParamSpec>, args: unknown): 
   }
   return out;
 }
-function sorted(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sorted);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value as object).sort().map(k => [k, sorted((value as Record<string, unknown>)[k])]));
-  return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : value;
+function sorted(value: unknown, preserveStrings = false): unknown {
+  if (Array.isArray(value)) return value.map(item => sorted(item, preserveStrings));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value as object).sort().map(k => [k, sorted((value as Record<string, unknown>)[k], preserveStrings)]));
+  return typeof value === 'string' ? preserveStrings ? value : value.trim().replace(/\s+/g, ' ').toLowerCase() : value;
 }
-/** Cache / dedupe key: tool name plus the normalised arguments (whitespace folded, case folded, keys sorted). */
-export const argsKey = (tool: string, args: ToolArgs): string => createHash('sha256').update(`${tool}\n${JSON.stringify(sorted(args))}`).digest('hex');
+/** Cache / dedupe key: web_fetch keeps URL spelling; other tools use folded strings and sorted keys. */
+export const argsKey = (tool: string, args: ToolArgs): string => createHash('sha256').update(`${tool}\n${JSON.stringify(sorted(args, tool === 'web_fetch'))}`).digest('hex');
 /** Keys whose values are kept verbatim when a result is compacted for the model: a source must stay citable. */
 const VERBATIM = /^(?:url|source|link|href|doc_id|id|path|request_id|sha256|fetched_at|retrieved_at|provider|date)$/i;
 function shrink(value: unknown, perString: number, perArray: number, depth: number): unknown {
