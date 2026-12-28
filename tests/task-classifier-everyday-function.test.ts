@@ -15,6 +15,13 @@ describe('everyday uses of function, yarn, patch and digest', () => {
     'Where do I apply a nicotine patch?',
     'Which foods are easy to digest?',
     'Can a baby digest milk?',
+    'What can make the liver function better?',
+    'What should I wear to this function?',
+    'Is this function room big enough?',
+    'Can I use a function room for a wedding?',
+    'Does cotton yarn build up static?',
+    'How do I sew this patch on my jacket?',
+    'Why is this patch of grass brown?',
   ])('classifies %s as general', (prompt) => {
     expect(classifyTask(prompt).task).toBe('general');
   });
@@ -35,6 +42,28 @@ describe('everyday uses of function, yarn, patch and digest', () => {
     'Review this patch',
     'What does this patch do?',
     'How do I create a patch file?',
+    'Optimize this function',
+    'Rewrite this function',
+    'Simplify this function',
+    'Rename this function',
+    'Convert this function to async',
+    'Add a parameter to this function',
+    'Where is this function used?',
+    'Where is this function defined?',
+    'When does this function run?',
+    'Where is the function defined?',
+    'Write a small function that reverses a string',
+    'Create a function for parsing dates',
+    'How do I pass a function as an argument?',
+    'What does the parseDate function do?',
+    'What does the function parse_date do?',
+    'Why does yarn build fail?',
+    'Why does yarn test fail?',
+    'Apply this patch',
+    'Why does this patch fail to apply?',
+    'Does this patch look right?',
+    'Where is this patch applied?',
+    'Write a patch for this issue',
   ])('classifies %s as coding', (prompt) => {
     expect(classifyTask(prompt).task).toBe('coding');
   });
