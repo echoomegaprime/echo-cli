@@ -1039,8 +1039,9 @@ function readPdfStreamData(body:string,compressed:boolean):string|null{
  let dataEnd=end;
  if(body[dataEnd-2]==='\r'&&body[dataEnd-1]==='\n')dataEnd-=2;
  else if(body[dataEnd-1]==='\n'||body[dataEnd-1]==='\r')dataEnd--;
- const bytes=Buffer.from(body.slice(start,dataEnd),'latin1');
- if(!compressed)return bytes.toString('latin1');
+ if(!compressed)return body.slice(start,dataEnd);
+ // Inflate ignores a trailing line end, but fails without a checksum byte that looks like one.
+ const bytes=Buffer.from(body.slice(start,end),'latin1');
  try{return inflateSync(bytes,{maxOutputLength:2*1024*1024}).toString('latin1');}catch{return null;}
 }
 
@@ -1240,6 +1241,10 @@ function parsePartHeaders(raw:string):{name?:string;filename?:string;contentType
  return out;
 }
 
+const PDF_SCAN_TAIL=4096; // reaches back from /ObjStm to the start of its dictionary
+// Compressed data beyond this cannot fit the 2 MiB inflate limit of readPdfStreamData.
+const PDF_OBJECT_STREAM_MAX=2*1024*1024+65536;
+
 class StreamingFileWriter {
  bytes=0;
  readonly hash=createHash('sha256');
@@ -1247,6 +1252,8 @@ class StreamingFileWriter {
  magicChecked=false;
  jpeg?:JpegHeaderTransformer;
  private pdfCarry='';
+ private pdfScan='';
+ private pdfScanAt=0;
  pdfPages=0;
  private writeChain:Promise<void>=Promise.resolve();
  private writeErr:Error|null=null;
@@ -1262,6 +1269,31 @@ class StreamingFileWriter {
   }
  }
 
+ /** Replaces the raw matches inside each complete object stream by the page objects it holds. */
+ private countObjectStreamPages():void{
+  const text=this.pdfScan;
+  let pos=0,keep=text.length-PDF_SCAN_TAIL;
+  for(let type=text.indexOf('/ObjStm');type>=0;type=text.indexOf('/ObjStm',pos)){
+   const header=Math.max(pos,text.lastIndexOf('obj',type));
+   const end=text.indexOf('endstream',type);
+   if(end<0){
+    if(text.length-header<=PDF_OBJECT_STREAM_MAX)keep=Math.min(keep,header);
+    break;
+   }
+   pos=end+9;
+   const body=text.slice(header+3,pos);
+   const embedded=readPdfObjectStream(body);
+   if(!embedded)continue;
+   for(const value of embedded.values()){
+    if(readPdfDictionary(value).get('Type')==='/Page')this.pdfPages++;
+   }
+   this.pdfPages-=body.match(/\/Type\s*\/Page\b(?!s)/g)?.length??0;
+  }
+  this.pdfScan=text.slice(Math.max(pos,keep));
+  // Waiting for the text to double keeps many small chunks from rescanning it each time.
+  this.pdfScanAt=2*this.pdfScan.length;
+ }
+
  private enqueueWrite(chunk:Buffer):void{
   if(!chunk.length||this.writeErr)return;
   this.bytes+=chunk.length;
@@ -1271,7 +1303,10 @@ class StreamingFileWriter {
   }
   this.hash.update(chunk);
   if(this.mime==='application/pdf'){
-   const windowText=this.pdfCarry+chunk.toString('latin1');
+   const text=chunk.toString('latin1');
+   this.pdfScan+=text;
+   if(this.pdfScan.length>=this.pdfScanAt)this.countObjectStreamPages();
+   const windowText=this.pdfCarry+text;
    const pending=/\/(?:T(?:y(?:p(?:e(?:\s{0,16}(?:\/(?:P(?:a(?:g(?:e(?:s)?)?)?)?)?)?)?)?)?)?)?$/.exec(windowText);
    const scanPart=pending?windowText.slice(0,pending.index):windowText;
    this.pdfCarry=pending?windowText.slice(pending.index):'';
@@ -1320,6 +1355,7 @@ class StreamingFileWriter {
    this.magicChecked=true;
   }
   if(this.jpeg)this.jpeg.end();
+  if(this.mime==='application/pdf')this.countObjectStreamPages();
   if(this.mime==='application/pdf'&&this.pdfCarry){
    const matches=this.pdfCarry.match(/\/Type\s*\/Page\b(?!s)/g);
    if(matches)this.pdfPages+=matches.length;
