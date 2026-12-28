@@ -77,7 +77,7 @@ export interface EnhancerOptions {limit?:number;windowMs?:number;timeoutMs?:numb
  adultMarkers?:readonly string[]}
 /** The whole answer, trimmed and without one outer Markdown fence. */
 function unfence(text:string):string{
- const trimmed=text.trim(),fenced=/^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+ const trimmed=text.trim(),fenced=/^```[^\s{]*\s*([\s\S]*?)\s*```$/.exec(trimmed);
  return fenced?fenced[1]:trimmed;
 }
 function extractJson(text:string):string{
@@ -102,13 +102,16 @@ export function parseEnhancement(content:string,original:string):{text:string;ad
  let text=content.trim(),added:string[]=[],addedSource:'model'|'derived'='derived',warnings:string[]=[];
  try{
   const json=extractJson(content),value=JSON.parse(json) as Record<string,unknown>;
-  if(value&&typeof value==='object'&&typeof value.text==='string'&&value.text.trim()){
+  // With other text around it, only an object that also has an added list is the envelope, not a mention.
+  const whole=json===unfence(content);
+  if(value&&typeof value==='object'&&typeof value.text==='string'&&value.text.trim()
+   &&(whole||Array.isArray(value.added))){
    text=value.text.trim();
    if(Array.isArray(value.added)){added=value.added.filter((a):a is string=>typeof a==='string'&&a.trim().length>0).map(a=>a.trim().slice(0,120)).slice(0,20);if(added.length)addedSource='model';}
    // Only the build contract asks for these; a list from any other mode is ignored by the caller.
    if(Array.isArray(value.warnings))warnings=value.warnings.filter((w):w is string=>typeof w==='string'&&w.trim().length>0).map(w=>w.trim().slice(0,200)).slice(0,10);
   // A blank text is an empty enhancement only when the envelope is the whole answer, not a mention.
-  }else if(typeof value.text==='string'&&json===unfence(content))text='';
+  }else if(typeof value.text==='string'&&whole)text='';
  }catch{/* plain text answer: the whole content is the prompt */}
  if(!text)throw new EnhanceError(502,'The provider returned an empty enhancement; no retry and no other provider was used');
  if(addedSource==='derived')added=derivedAdditions(original,text);
