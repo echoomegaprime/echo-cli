@@ -19,14 +19,21 @@ const UNQUOTED_NAME_QUOTED_SECRET = new RegExp(
 const ESCAPED_QUOTED_SECRET = new RegExp(
   String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)\\(["'])`
   + String.raw`(?:\\(?:\r\n|[\s\S])|(?!\2)[^\\\r\n])+\\\2`, 'gi');
+/** A value without quotes. A backslash is part of it, unless it escapes the quote after it, as in JSON. */
+const PLAIN_VALUE = String.raw`(?:[^\s"',;}\\]|\\(?:\\|(?!["'\\])))+`;
+const AUTHORIZATION_SCHEME = new RegExp(
+  String.raw`(authorization\s*[=:])[ \t]*(["']?)[ \t]*(?:basic|bearer)\b[ \t]+` + PLAIN_VALUE, 'gi');
+const NAMED_SECRET = new RegExp(
+  String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)`
+  + String.raw`(?!\\["'])(["']?)` + PLAIN_VALUE, 'gi');
 export function redact(text: string): string {
   // Key blocks go first: a quoted value may hold only the BEGIN line of a key split over literals.
   text = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]')
     .replace(QUOTED_SECRET, '$1[REDACTED]$2')
     .replace(UNQUOTED_NAME_QUOTED_SECRET, '$1$2[REDACTED]$2')
     .replace(ESCAPED_QUOTED_SECRET, (_match, prefix: string, quote: string) => `${prefix}\\${quote}[REDACTED]\\${quote}`);
-  return text.replace(/(authorization\s*[=:])[ \t]*(["']?)[ \t]*(?:basic|bearer)\b[ \t]+[^\s"',;}]+(?=["'\s,;}]|$)/gi, '$1 $2[REDACTED]')
-    .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(?!\\["'])(["']?)[^\s"',;}]+/gi, '$1$2[REDACTED]')
+  return text.replace(AUTHORIZATION_SCHEME, '$1 $2[REDACTED]')
+    .replace(NAMED_SECRET, '$1$2[REDACTED]')
     .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[REDACTED]')
     .replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
 }
