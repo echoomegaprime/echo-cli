@@ -854,6 +854,7 @@ function makeType0Decoder(objectBody:string,objects:Map<string,string>):PdfFontD
 function extractTextFromPdfContentStream(content:string,fontDecoders:Map<string,PdfFontDecoder>):{lines:string[];unsupported:boolean}{
  const lines:string[]=[];
  const btBlocks:string[]=[];
+ const fontState:{current:PdfFontDecoder|null;stack:(PdfFontDecoder|null)[]}={current:null,stack:[]};
  let unsupported=false;
  let blockStart=-1;
  let i=0;
@@ -895,9 +896,59 @@ function extractTextFromPdfContentStream(content:string,fontDecoders:Map<string,
   }
   i++;
  }
+ const updateFontState=(source:string):void=>{
+  let i=0;
+  const pendingNames:string[]=[];
+  while(i<source.length){
+   const c=source[i];
+   if(c==='%'){
+    const end=source.indexOf('\n',i+1);
+    i=end<0?source.length:end+1;
+    continue;
+   }
+   if(c==='('){
+    i++;
+    let depth=1;
+    while(i<source.length&&depth>0){
+     if(source[i]==='\\')i+=Math.min(2,source.length-i);
+     else if(source[i++]==='(')depth++;
+     else if(source[i-1]===')')depth--;
+    }
+    continue;
+   }
+   if(c==='<'){
+    if(source[i+1]==='<')i+=2;
+    else{
+     const end=source.indexOf('>',i+1);
+     i=end<0?source.length:end+1;
+    }
+    continue;
+   }
+   if(c==='/'){
+    i++;
+    let name='';
+    while(i<source.length&&/[A-Za-z0-9_.-]/.test(source[i]))name+=source[i++];
+    pendingNames.push(name);
+    continue;
+   }
+   if(/[A-Za-z*'"]/.test(c)){
+    let op='';
+    while(i<source.length&&/[A-Za-z0-9*'"]/.test(source[i]))op+=source[i++];
+    if(op==='Tf')fontState.current=fontDecoders.get(pendingNames.pop()??'')??null;
+    else if(op==='q')fontState.stack.push(fontState.current);
+    else if(op==='Q'&&fontState.stack.length)fontState.current=fontState.stack.pop()??null;
+    continue;
+   }
+   i++;
+  }
+ };
+ let previousEnd=0;
  for(const block of btBlocks){
+  const blockStart=content.indexOf(block,previousEnd);
+  updateFontState(content.slice(previousEnd,blockStart));
+  previousEnd=blockStart+block.length;
   let line='';
-  let currentFont:PdfFontDecoder|null=null;
+  let currentFont=fontState.current;
   const decodeBytes=(bytes:Buffer):string=>{
    if(!currentFont)return decodePdfBytesDefault(bytes);
    const decoded=currentFont(bytes);
@@ -950,7 +1001,9 @@ function extractTextFromPdfContentStream(content:string,fontDecoders:Map<string,
     let op='';
     while(i<block.length&&/[A-Za-z0-9*'"']/.test(block[i]))op+=block[i++];
     const operands=numericOperands.splice(0);
-    if(op==='Tf')currentFont=fontDecoders.get(pendingNames.pop()??'')??null;
+    if(op==='Tf')currentFont=fontState.current=fontDecoders.get(pendingNames.pop()??'')??null;
+    else if(op==='q')fontState.stack.push(currentFont);
+    else if(op==='Q'&&fontState.stack.length)currentFont=fontState.current=fontState.stack.pop()??null;
     if(op==='Tj'||op==='TJ'){
      line+=pending.join('');pending.length=0;
     }else if(op==="'"||op==='"'){
@@ -981,6 +1034,7 @@ function extractTextFromPdfContentStream(content:string,fontDecoders:Map<string,
    }
   }
   if(line.trim())lines.push(line.trim());
+  fontState.current=currentFont;
  }
  return {lines:lines.filter(Boolean),unsupported};
 }
