@@ -532,8 +532,18 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
   })
    .replace(/url\(\s*\/(?!\/)([^)\s]*)\s*\)/g,(_all,tail)=>'url('+rewrite('/'+tail)+')')
    .replace(new RegExp('http://(?:127\\.0\\.0\\.1|localhost|0\\.0\\.0\\.0):'+port+'/', 'g'),base);
+  const rewriteSrcset=(value:string)=>value.replace(/([^\s,](?:\S*[^\s,])?)(,+|[^,]*)/g,
+   (_all,address,rest)=>(/^\/(?!\/)/.test(address)?rewrite(address):address)+rest);
+  // Comments and scripts are matched first so that code is never read as an image tag.
+  const inert=/<!--[\s\S]*?(?:-->|$)|<script[\s/>][\s\S]*?(?:<\/script|$)/;
+  const image=/<(?:img|source)[\s/](?:[^>"']|"[^"]*"|'[^']*')*>/;
+  const rewriteImages=(html:string)=>html.replace(
+   new RegExp('('+inert.source+')|'+image.source,'gi'),
+   (tag,skipped)=>skipped?tag:tag.replace(/([^\s"'>/=]+)(\s*=\s*)(["'])([\s\S]*?)\3/g,
+    (all:string,name:string,equals:string,q:string,value:string)=>
+     name.toLowerCase()==='srcset'?name+equals+q+rewriteSrcset(value)+q:all));
   text=type==='text/html'
-   ?text.split(/(<!doctype\b[^>]*>)/gi).map((part,index)=>index%2===1?part:rewriteText(part)).join('')
+   ?rewriteImages(text).split(/(<!doctype\b[^>]*>)/gi).map((part,index)=>index%2===1?part:rewriteText(part)).join('')
    :rewriteText(text);
   if(type==='text/html') {
    text=text.replace(/<base\b[^>]*>/gi,'').replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh\b[^>]*>/gi,'');
