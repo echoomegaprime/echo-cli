@@ -89,11 +89,14 @@ const SECONDS='(?:s|secs?|seconds?)';
 const DECADE_GENRE='(?:synthwave|rock|pop|disco|funk|hip[- ]hop)';
 /** A bare m before one of these words is metres ("a 3 m tall robot", "5 m above a river"), not minutes. */
 const DISTANCE_WORD='(?:tall|above|below|away)';
+/** Minutes and seconds in clock form ("2:05 minutes"). The unit is required: a bare 7:30 is a time of day. */
+const CLOCK='(\\d+):([0-5]\\d)[- ]?(?:minutes?|mins?)';
 /** The first length in a brief. Seconds directly after the minutes ("2 minutes and 30 seconds") belong to the same length;
  * a length named later ("a 10 second clip, then a 5 second clip") does not. */
-const DURATION=new RegExp('(?<![A-Za-z0-9_])'+AMOUNT
+const DURATION=new RegExp('(?<![A-Za-z0-9_])(?:'+AMOUNT
  +'[- ]?(?:(minutes?|mins?|m(?!(?:-|\\s+)'+DISTANCE_WORD+'\\b))'
- +'(?:(?:-|\\s+)?(?:and(?:-|\\s+))?'+AMOUNT+'[- ]?(?!(?:s)\\s+'+DECADE_GENRE+'\\b)'+SECONDS+')?|'+SECONDS+')\\b','gi');
+ +'(?:(?:-|\\s+)?(?:and(?:-|\\s+))?'+AMOUNT+'[- ]?(?!(?:s)\\s+'+DECADE_GENRE+'\\b)'+SECONDS+')?|'+SECONDS+')|'
+ +CLOCK+')\\b','gi');
 const DECADE=/^(?:70|80|90)s$/i;
 /** "in the 90s" or "from the late 80s" names a decade when it closes the brief or a comma follows. */
 const DECADE_LEAD=/\b(?:in|from)\s+the\s+(?:(?:early|mid|late)[-\s]+)?$/i;
@@ -108,7 +111,8 @@ function duration(text:string):number|undefined{
   const start=m.index??0,after=text.slice(start+m[0].length);
   if(DECADE.test(m[0])&&(new RegExp('^\\s+'+DECADE_GENRE+'\\b','i').test(after)
    ||(DECADE_LEAD.test(text.slice(0,start))&&DECADE_END.test(after))))continue;
-  const n=amount(m[1]),seconds=m[2]?n*60+(m[3]?amount(m[3]):0):n;
+  const seconds=m[4]?Number(m[4])*60+Number(m[5])
+   :m[2]?amount(m[1])*60+(m[3]?amount(m[3]):0):amount(m[1]);
   if(seconds>=0.5&&seconds<=600)return seconds;
  }
  return undefined;
