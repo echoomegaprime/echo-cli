@@ -1027,6 +1027,51 @@ function extractTextFromPdfContentStream(
  return {lines:lines.filter(Boolean),unsupported};
 }
 
+function readPdfStreamData(body:string,compressed:boolean):string|null{
+ const stream=body.indexOf('stream');
+ if(stream<0)return null;
+ let start=stream+6;
+ if(body[start]==='\r'&&body[start+1]==='\n')start+=2;
+ else if(body[start]==='\n'||body[start]==='\r')start++;
+ else return null;
+ const end=body.indexOf('endstream',start);
+ if(end<0)return null;
+ let dataEnd=end;
+ if(body[dataEnd-2]==='\r'&&body[dataEnd-1]==='\n')dataEnd-=2;
+ else if(body[dataEnd-1]==='\n'||body[dataEnd-1]==='\r')dataEnd--;
+ const bytes=Buffer.from(body.slice(start,dataEnd),'latin1');
+ if(!compressed)return bytes.toString('latin1');
+ try{return inflateSync(bytes,{maxOutputLength:2*1024*1024}).toString('latin1');}catch{return null;}
+}
+
+function readPdfObjectStream(body:string):Map<string,string>|null{
+ const dictionary=readPdfDictionary(body);
+ const count=Number(dictionary.get('N'));
+ const first=Number(dictionary.get('First'));
+ const filter=dictionary.get('Filter');
+ if(dictionary.get('Type')!=='/ObjStm'||!Number.isSafeInteger(count)||count<0||count>100000||
+  !Number.isSafeInteger(first)||first<0||(filter!==undefined&&!/\/FlateDecode\b/.test(filter)))return null;
+ const decoded=readPdfStreamData(body,filter!==undefined);
+ if(decoded===null||first>decoded.length)return null;
+ const header=decoded.slice(0,first);
+ const numbers=[...header.matchAll(/\d+/g)].map(match=>Number(match[0]));
+ if(numbers.length<count*2)return null;
+ const entries:{key:string;offset:number}[]=[];
+ for(let i=0;i<count;i++){
+  const objectNumber=numbers[i*2],offset=numbers[i*2+1];
+  if(!Number.isSafeInteger(objectNumber)||!Number.isSafeInteger(offset)||offset<0||first+offset>decoded.length)return null;
+  entries.push({key:`${objectNumber} 0`,offset});
+ }
+ const objects=new Map<string,string>();
+ for(let i=0;i<entries.length;i++){
+  const start=first+entries[i].offset;
+  const end=i+1<entries.length?first+entries[i+1].offset:decoded.length;
+  if(end<start||end>decoded.length)return null;
+  objects.set(entries[i].key,decoded.slice(start,end).trim());
+ }
+ return objects;
+}
+
 /**
  * Dependency-free PDF text extractor using Node's built-in `zlib.inflateSync` for `/FlateDecode`
  * content streams and `BT...ET` text operator parsing. Reports honestly when a PDF is encrypted,
@@ -1041,6 +1086,10 @@ export function extractPdfText(
  }
  const objects=new Map<string,string>();
  for(const match of raw.matchAll(/(\d+)\s+(\d+)\s+obj\s*([\s\S]*?)endobj/g))objects.set(`${match[1]} ${match[2]}`,match[3]);
+ for(const body of [...objects.values()]){
+  const embedded=readPdfObjectStream(body);
+  if(embedded)for(const [key,value] of embedded)objects.set(key,value);
+ }
  // Decoders by font value (`5 0 R` or an inline dictionary); null marks a font without glyph codes.
  const decoders=new Map<string,PdfFontDecoder|null>();
  const decoderFor=(font:string):PdfFontDecoder|null=>{
