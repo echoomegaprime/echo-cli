@@ -233,12 +233,25 @@
  const ORB_DEEP_MS=8000,ORB_DEEP_TOOLS=3;
  function orbEvent(name,detail){try{if(typeof document.dispatchEvent==='function'&&typeof CustomEvent==='function')document.dispatchEvent(new CustomEvent(name,{detail}));}catch{}}
  function orb(mode,intensity){orbEvent('echo-orb-state',intensity===undefined?{mode,source:'chat'}:{mode,intensity,source:'chat'});}
+ // Attached files belong to one message: once it was sent they are let go, so the next message does not carry them again.
+ // A turn that failed or was cancelled keeps them for the retry, and a file attached meanwhile waits for the next message.
  async function send(text){
+  const carried=[...state.attachments],outcome=await sendTurn(text);
+  if(outcome?.sent===true&&carried.length){for(const id of carried)state.attachments.delete(id);updateContext();}
+  return outcome;
+ }
+ async function sendTurn(text){
   await ready;
   if(!state.enabled||$('#workspace-chat-kind').value!=='workspace')return {handled:false};
   if(state.turn)return {handled:true,sent:false,detail:'Wait for this turn or select Stop.'};
   if(!transport.session?.authenticated||transport.session.user?.status!=='approved'){await open('account');return {handled:true,sent:false,detail:'Sign in to your approved private Workspace first.'};}
-  if(!state.chat)await newChat();if(!state.chat)return {handled:true,sent:false,detail:'Conversation was not created.'};
+  if(!state.chat){
+   // Starting the conversation clears the page, files included; these were attached for the message being sent.
+   const waiting=[...state.attachments],account=state.accountEpoch;
+   await newChat();
+   if(state.chat&&account===state.accountEpoch&&waiting.length){for(const id of waiting)state.attachments.add(id);updateContext();}
+  }
+  if(!state.chat)return {handled:true,sent:false,detail:'Conversation was not created.'};
   // The model picker decides who answers an Echo conversation. Qwen (and Auto) keep the Workspace path with its memory and
   // tools; a vendor pick answers through Prime's vendor path; a pick that cannot be honoured is refused, never swapped.
   const route=await conversationRoute();
@@ -408,9 +421,10 @@
  }
  // Room hub.chat needs for the text it appends from each attached Prime upload: a text file's extract is at most its size;
  // a PDF's (or an upload this page has no record of) is unknown until extracted, so the history makes way for it entirely.
+ // A picture's description is bounded like imageTextShare in src/prime/vision.ts.
  function uploadRoom(ids){
   let known=0,unknown=false;
-  for(const id of ids){const meta=window.EchoPrimeLibrary?.uploadById?.(id),type=String(meta?.type||''),bytes=Number(meta?.bytes);known+=320;if(EXTRACTED_TYPES.has(type)&&bytes>=0)known+=Math.min(bytes,VENDOR_PROMPT_MAX);else if(!meta||type==='application/pdf')unknown=true;}
+  for(const id of ids){const meta=window.EchoPrimeLibrary?.uploadById?.(id),type=String(meta?.type||''),bytes=Number(meta?.bytes);known+=320;if(EXTRACTED_TYPES.has(type)&&bytes>=0)known+=Math.min(bytes,VENDOR_PROMPT_MAX);else if(type.startsWith('image/'))known+=Math.min(3500,Math.floor(7200/ids.length));else if(!meta||type==='application/pdf')unknown=true;}
   return {known,unknown};
  }
  // Workspace library files ticked for the next message. /api/chat reads only Prime uploads, so their text goes into the

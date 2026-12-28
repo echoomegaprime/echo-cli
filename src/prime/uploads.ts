@@ -7,6 +7,7 @@ import {debuglog} from 'node:util';
 import {deflateSync,inflateSync} from 'node:zlib';
 import {redact} from '../code/workspace.js';
 import {WorkspaceHttpError} from './workspace.js';
+import {IMAGE_TEXT_CAP,ImageReader,parseVisionConfig,type VisionConfig} from './vision.js';
 
 const debug=debuglog('echo-prime');
 
@@ -77,6 +78,8 @@ export interface UploadsConfig {
  root:string;
  maxBytes:number;
  types:AllowedUploadMime[];
+ /** On-prem model that reads attached pictures for a chat; absent, a picture reaches the chat by name only. */
+ vision?:VisionConfig;
 }
 
 export interface UploadMeta {
@@ -148,7 +151,7 @@ export function parseUploadsConfig(value:unknown):UploadsConfig{
  }
  const input=value as Record<string,unknown>;
  for(const key of Object.keys(input)){
-  if(!['root','maxBytes','types'].includes(key)){
+  if(!['root','maxBytes','types','vision'].includes(key)){
    throw new Error('Invalid uploads configuration: unknown field '+key);
   }
  }
@@ -173,7 +176,7 @@ export function parseUploadsConfig(value:unknown):UploadsConfig{
   }
   types=[...new Set(input.types.map(normalizeConfiguredType))];
  }
- return {root,maxBytes,types};
+ return {root,maxBytes,types,...(input.vision!==undefined?{vision:parseVisionConfig(input.vision)}:{})};
 }
 
 export function kindForMime(mime:string):UploadKind{
@@ -1050,8 +1053,15 @@ async function atomicWriteJson(targetPath:string,value:unknown):Promise<void>{
 
 export class UploadStore {
  readonly config:UploadsConfig;
+ private readonly images?:ImageReader;
  constructor(config:UploadsConfig){
   this.config=config;
+  if(this.config.vision)this.images=new ImageReader(this.config.vision);
+ }
+
+ /** Starts reading a picture that was just attached to a chat, so the answer is usually ready when the message is sent. */
+ prepareForChat(owner:string,meta:UploadMeta):void{
+  if(meta.kind==='image')void this.images?.read(meta.id,{path:join(this.uploadDir(owner,meta.id),'blob'),type:meta.type,bytes:meta.bytes});
  }
 
  private accountRoot(owner:string):string{
@@ -1425,6 +1435,7 @@ export class UploadStore {
  async remove(owner:string,id:string):Promise<{id:string;deleted:true}>{
   await this.readMeta(owner,id);
   await rm(this.uploadDir(owner,id),{recursive:true,force:true});
+  this.images?.forget(id);
   debug('%j',{schemaVersion:1,event:'prime_upload_deleted',uploadId:id});
   return {id,deleted:true};
  }
@@ -1493,9 +1504,10 @@ export class UploadStore {
   * Extracts bounded UTF-8 text for chat Q&A over uploaded documents (`pdf`, `txt`, `md`, `csv`, `json`).
   * Never Fabricates text: oversized or non-extractable files return `extracted: false` with an honest reason.
   */
- async extractForChat(owner:string,id:string):Promise<{meta:UploadMeta;extracted:boolean;text:string;truncated?:boolean;reason?:string}>{
+ async extractForChat(owner:string,id:string,options:{signal?:AbortSignal;imageChars?:number}={}):Promise<{meta:UploadMeta;extracted:boolean;text:string;truncated?:boolean;reason?:string}>{
   const meta=await this.readMeta(owner,id);
   const blobPath=join(this.uploadDir(owner,id),'blob');
+  if(meta.kind==='image'&&this.images)return {meta,...await this.readImage(this.images,meta,blobPath,options)};
   if(meta.bytes>TEXT_EXTRACT_FILE_CAP){
    const reason=`text not extracted: file size (${meta.bytes} bytes) exceeds ${TEXT_EXTRACT_FILE_CAP} byte extraction cap`;
    debug('%j',{schemaVersion:1,event:'prime_upload_text_extracted',uploadId:id,extracted:false,reason:'size_cap'});
@@ -1523,6 +1535,20 @@ export class UploadStore {
   const reason=`text not extracted: ${meta.type} does not support server-side text extraction in v1`;
   debug('%j',{schemaVersion:1,event:'prime_upload_text_extracted',uploadId:id,extracted:false,reason:'unsupported_type'});
   return {meta,extracted:false,text:'',reason};
+ }
+
+ private async readImage(images:ImageReader,meta:UploadMeta,path:string,{signal,imageChars=IMAGE_TEXT_CAP}:{signal?:AbortSignal;imageChars?:number}):Promise<{extracted:boolean;text:string;truncated?:boolean;reason?:string}>{
+  const reading=images.read(meta.id,{path,type:meta.type,bytes:meta.bytes});
+  let stop:(()=>void)|undefined;
+  const late=signal?new Promise<{reason:string}>(done=>{
+   stop=()=>done({reason:'image not read: it is still being read; ask again in a moment'});
+   if(signal.aborted)stop();else signal.addEventListener('abort',stop,{once:true});
+  }):undefined;
+  const result=await (late?Promise.race([reading,late]):reading);
+  if(stop)signal?.removeEventListener('abort',stop);
+  if('reason' in result)return {extracted:false,text:'',reason:result.reason};
+  const text=`What Echo's vision model (${images.config.model}) saw in this picture:\n${result.text}`,limit=Math.min(imageChars,IMAGE_TEXT_CAP);
+  return {extracted:true,text:text.slice(0,limit),...(text.length>limit?{truncated:true}:{})};
  }
 
  // ---- Artifact Center Registry ------------------------------------------------

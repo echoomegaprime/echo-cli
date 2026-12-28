@@ -21,6 +21,8 @@ import {BotsError,type BotsClient} from './bots.js';
 import {BrowserError,type BrowserClient} from './browser.js';
 import type {AutoAgents,ChatTool} from '../code/tools/autoagents.js';
 import {UPLOAD_ID_RE,UploadError,validateStudioInputs,type UploadStore} from './uploads.js';
+import {IMAGE_TURN_BUDGET_MS,imageTextShare} from './vision.js';
+import {deadlineSignal} from '../deadline.js';
 import type {ToolKit} from '../code/tools/index.js';
 import {BuildError,type BuildRunner} from './build.js';
 import {EshAutonomy,type AutonomyConfig} from '../code/tools/esh.js';
@@ -345,9 +347,9 @@ export class PrimeHub {
   const foreign=list.findIndex(id=>typeof id!=='string'||!UPLOAD_ID_RE.test(id));
   if(foreign>=0)throw new Refused(`Attachment ${foreign+1} is not a Prime upload: files from the Workspace library are read only by the Workspace conversation. Remove it and send again; nothing was sent`);
   if(!this.options.uploads)throw new Refused('File uploads are not configured on this host. Remove the attached files and send again; nothing was sent');
-  const blocks:string[]=[];
+  const blocks:string[]=[],budget=deadlineSignal(IMAGE_TURN_BUDGET_MS,signal),imageChars=imageTextShare(list.length);
   for(const id of list as string[]){
-   const extracted=await this.options.uploads.extractForChat(this.options.uploadsOwner??'local',id);
+   const extracted=await this.options.uploads.extractForChat(this.options.uploadsOwner??'local',id,{signal:budget,imageChars});
    blocks.push(`File: ${extracted.meta.name} (${extracted.meta.type})\n${extracted.extracted?extracted.text:`[${extracted.reason??'text not extracted'}]`}`);
   }
   if(typeof payload.prompt==='string'){
