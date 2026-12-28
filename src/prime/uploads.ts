@@ -1958,7 +1958,8 @@ export class UploadStore {
   }
   const ext=meta.type==='application/json'?'.json':meta.type==='text/markdown'?'.md':'.txt';
   const baseName=meta.title.replace(/[^A-Za-z0-9._ -]/g,'_').trim().slice(0,80)||meta.id;
-  const fileName=baseName.includes('.')?baseName:baseName+ext;
+  const hasFileExtension=/\.(?=[A-Za-z0-9]{1,8}$)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]+$/.test(baseName);
+  const fileName=hasFileExtension?baseName:baseName+ext;
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
   res.setHeader('Cache-Control','private, no-store');
