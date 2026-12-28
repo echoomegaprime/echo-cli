@@ -70,7 +70,7 @@ const MINOR_TERMS=[
  'grade[- ]?school\\w*','primary[- ]school','kindergarten\\w*','pre-?school\\w*',
  'nursery[- ]school','school[- ]?uniforms?',
  'daughters?','step-?daughters?','nieces?','nephews?','pedo\\w*','paedo\\w*',
- '(?:under|below)[- ](?:the age of )?(?:18|eighteen)','younger than (?:18|eighteen)',
+ '(?:under|below)[- ](?:the age of )?(?:1[0-7]|18s?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen)(?!\\w)','younger than (?:1[0-7]|18s?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen)(?!\\w)',
 ];
 const MINOR_WORDS=new RegExp('\\b(?:'+MINOR_TERMS.join('|')+')\\b','i');
 // Larger numbers around a small one: "twenty-one years of age" and "age: one hundred" are not ages under 18. Only one to nine
