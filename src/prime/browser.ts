@@ -21,8 +21,31 @@ const SHOT_RESPONSE_MAX=BROWSER_SHOT_MAX+65536;// a little slack so an over-cap 
 /** Scroll steps are an enum of four LITERAL expressions — the caller never contributes digits or text to what runs. */
 const SCROLL_EXPR={down:'window.scrollBy(0,600)',up:'window.scrollBy(0,-600)',pagedown:'window.scrollBy(0,window.innerHeight)',pageup:'window.scrollBy(0,-window.innerHeight)'} as const;
 export type ScrollStep=keyof typeof SCROLL_EXPR;
-/** Fixed probe run before raw typing: refuses when the focused element is credential-bearing (mirrors the extension's secret heuristic). */
-const FOCUS_GUARD_EXPR="(()=>{const e=document.activeElement;if(!e||e===document.body)return 'none';const t=String(e.type||'').toLowerCase();const h=[e.name,e.id,e.getAttribute&&e.getAttribute('autocomplete'),e.getAttribute&&e.getAttribute('aria-label'),e.placeholder].map(v=>String(v||'')).join(' ').toLowerCase();return t==='password'||/pass|pwd|secret|otp|cvv|card|ssn|token|security.?code/.test(h)?'secret':'ok';})()";
+/** Fixed probe run before raw typing. It follows focus through frames and open shadow roots to the field that really
+ *  has it, then answers 'none' when that is not editable, 'secret' when it is credential-bearing (mirrors the
+ *  extension's secret heuristic) and 'ok' otherwise. A frame that cannot be read counts as 'secret'. */
+const FOCUS_GUARD_EXPR=`(()=>{
+ let d=document,e=document.activeElement;
+ while(e){
+  if(/^i?frame$/i.test(e.localName)){
+   d=e.contentDocument;
+   if(!d)return 'secret';
+   e=d.activeElement;
+  }else if(e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;
+  else break;
+ }
+ if(!e)return 'none';
+ const n=String(e.localName).toLowerCase(),t=String(e.type||'').toLowerCase();
+ const noText=/^(button|submit|reset|image|checkbox|radio|file|color|range|hidden)$/;
+ const editable=n==='input'||n==='textarea'?!e.disabled&&!e.readOnly&&!noText.test(t)
+  :e.isContentEditable||d.designMode==='on';
+ if(!editable)return 'none';
+ const a=k=>e.getAttribute&&e.getAttribute(k);
+ const h=[e.name,e.id,a('autocomplete'),a('aria-label'),e.placeholder]
+  .map(v=>String(v||'')).join(' ').toLowerCase();
+ const secret=/pass|pwd|secret|otp|cvv|card|ssn|token|security.?code/;
+ return t==='password'||secret.test(h)?'secret':'ok';
+})()`;
 const DATA_URL=/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/;
 const debug=debuglog('echo-prime');
 /** Fixed CDP expressions for verbs the relay has no RPC for. NEVER built from caller input. */
@@ -218,7 +241,8 @@ export class BrowserClient {
   if(!isTab(tab))throw new BrowserError(400,'Invalid tab id');
   const value=boundedText(text);
   const focus=await this.rpc('cdp_evaluate',{tabId:tab,expression:FOCUS_GUARD_EXPR},{},signal);
-  if(focus==='secret')throw new BrowserError(400,'Refusing to type into a credential-bearing field; Prime never types secrets');
+  if(focus==='secret')throw new BrowserError(400,
+   'Refusing to type into a credential-bearing field or a frame that cannot be checked; Prime never types secrets');
   if(focus!=='ok')throw new BrowserError(400,'No editable field is focused; click a field first');
   await this.rpc('cdp_type',{tabId:tab,text:value},{},signal);this.log('type',tab);return {tab,typed:true};
  }
