@@ -74,9 +74,9 @@ const NOT_AFTER_LARGER='(?!(?<=\\b(?:twenty|thirty|forty|fifty|sixty|seventy|eig
  +'(?<!\\b(?:hundred|thousand)[- ](?:and[- ])?)';
 const NOT_BEFORE_LARGER='(?![- ](?:hundred|thousand|million)\\b)';
 const MINOR_AGES=[
- /(?<![\w.])(?:[0-9]|1[0-7])[- ]?(?:years?|yrs?)[- ]?old(?!\w)/i,
+ /(?<![\w.])(?:[0-9]|1[0-7])[- ]?(?:years?|yrs?)[- ]?olds?(?!\w)/i,
  /(?<![\w.])(?:[0-9]|1[0-7])[- ]?(?:yo|y\/o|y\.o\.?)(?!\w)/i,
- new RegExp('\\b'+NUM_WORD+'[- ]?(?:years?|yrs?)[- ]?old\\b','i'),
+ new RegExp('\\b'+NUM_WORD+'[- ]?(?:years?|yrs?)[- ]?olds?\\b','i'),
  new RegExp('\\b(?:aged?|ages?) (?:of )?(?:[0-9]|1[0-7]|'+NUM_WORD+')\\b','i'),
  new RegExp('\\b(?:girl|boy|child|kid)s? (?:of|aged?) (?:[0-9]|1[0-7]|'+NUM_WORD+')\\b','i'),
  new RegExp('\\b(?:looks?|looking|appears?|seems?)\\s+(?:like\\s+)?(?:about\\s+|around\\s+|only\\s+)?(?:[0-9]|1[0-7]|'+NUM_WORD+')\\b','i'),
