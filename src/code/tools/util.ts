@@ -156,6 +156,9 @@ export function compact(value: unknown, budgetChars: number): unknown {
   const text = JSON.stringify(shrink(value, smallest, 0));
   return { truncated: true, excerpt: clip(text, budgetChars - 60) };
 }
+/** The value itself when its JSON text fits the budget; only a larger one is shortened by `compact`. */
+export const fitted = (value: unknown, budgetChars: number): unknown =>
+  JSON.stringify(value).length <= budgetChars ? value : compact(value, budgetChars);
 /** Deep-redacts every string in a result (API keys, bearer tokens, private keys) before it is stored, shown or sent. */
 export function redactDeep(value: unknown): unknown {
   if (value === undefined || value === null) return null;

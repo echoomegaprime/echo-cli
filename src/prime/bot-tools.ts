@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {DEFAULT_TOOLS,type TurnExecutor,type ExecuteOutcome} from '../code/tools/index.js';
 import type {ToolAction,ToolCall,ToolEvent,ToolsBudget} from '../code/tools/types.js';
-import {compact,errorText,redactDeep,refuseSecrets} from '../code/tools/util.js';
+import {compact,errorText,fitted,redactDeep,refuseSecrets} from '../code/tools/util.js';
 import {AUTOAGENTS_PROMPT_FRAGMENT,AutoagentError,type AutoAgents,type ChatTool,type DelegatedTask,type ToolContext} from '../code/tools/autoagents.js';
 import {abortable,throwIfAborted} from '../code/cancellation.js';
 
@@ -136,7 +136,10 @@ export class OwnerBotTools implements TurnExecutor {
   this.started??=Date.now();
   if(this.exhausted&&this.warned)return {result:{ok:false,error:'Shared tool budget exhausted'},stop:true};
   if(action.action==='tool'){
-   const call={tool:action.tool,args:action.args},raw=await this.one(call,onEvent,signal),rendered=compact(raw,this.budget.resultChars);
+   const call={tool:action.tool,args:action.args},raw=await this.one(call,onEvent,signal);
+   // Owner bot results are always compacted: a long memory note must count as partly shown.
+   const render=this.definitions.has(call.tool)?compact:fitted;
+   const rendered=render(raw,this.budget.resultChars);
    this.rememberMemoryRead(call,raw,rendered);
    return {result:rendered,stop:false};
   }
