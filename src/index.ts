@@ -135,6 +135,7 @@ program
       printSuccess('CLI configured. Try: echo engine query "What is MACRS depreciation?"');
     } catch {
       spinner.fail('Failed to connect — check your API key');
+      process.exitCode = 1;
     }
   });
 
