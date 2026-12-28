@@ -76,11 +76,17 @@ export function prepareCheckpoint(store: SessionStore, workspace: Workspace, ses
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
+/** The field name marks these values as secret; their own text often has no credential pattern. */
+const NAMED_SECRET_KEY = /(?:password|secret|authorization|api[_-]?key|access[_-]?token)$/i;
 function redactRecall(value: unknown): unknown {
   if (typeof value === 'string') return redact(value);
   if (Array.isArray(value)) return value.map(redactRecall);
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactRecall(item)]));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+      key,
+      NAMED_SECRET_KEY.test(key) && typeof item === 'string' && item.length > 0
+        ? '[REDACTED]' : redactRecall(item),
+    ]));
   }
   return value;
 }
