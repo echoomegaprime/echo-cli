@@ -851,7 +851,49 @@ function makeType0Decoder(objectBody:string,objects:Map<string,string>):PdfFontD
  };
 }
 
-function extractTextFromPdfContentStream(content:string,fontDecoders:Map<string,PdfFontDecoder>):{lines:string[];unsupported:boolean}{
+/** Reads the top-level entries of a PDF dictionary; each value is its tokens joined by one space. */
+function readPdfDictionary(source:string):Map<string,string>{
+ const entries=new Map<string,string>();
+ const token=/%[^\r\n]*|<<|>>|[[\]()]|<[0-9a-f\s]*>?|\/?[^\s<>[\](){}/%]+/gi;
+ let depth=0,key='',value='';
+ let match:RegExpExecArray|null;
+ while((match=token.exec(source))){
+  let part=match[0];
+  if(part[0]==='%')continue;
+  if(depth===0){
+   if(part!=='<<')break;
+   depth=1;
+   continue;
+  }
+  if(part==='('){
+   // Only the extent of a string matters here; its text may contain delimiters.
+   let end=token.lastIndex;
+   for(let open=1;end<source.length&&open>0;end++){
+    if(source[end]==='\\')end++;
+    else if(source[end]==='(')open++;
+    else if(source[end]===')')open--;
+   }
+   token.lastIndex=end;
+   part='()';
+  }else if(part==='>>'||part===']'){
+   if(--depth===0)break;
+  }else if(part==='<<'||part==='['){
+   depth++;
+  }else if(depth===1&&part[0]==='/'&&(!key||value)){
+   if(key)entries.set(key,value);
+   key=part.slice(1);value='';
+   continue;
+  }
+  value=value?`${value} ${part}`:part;
+ }
+ if(key)entries.set(key,value);
+ return entries;
+}
+
+function extractTextFromPdfContentStream(
+ content:string,
+ findDecoder:(name:string)=>PdfFontDecoder|null|undefined,
+):{lines:string[];unsupported:boolean}{
  const lines:string[]=[];
  const btBlocks:string[]=[];
  let unsupported=false;
@@ -950,7 +992,7 @@ function extractTextFromPdfContentStream(content:string,fontDecoders:Map<string,
     let op='';
     while(i<block.length&&/[A-Za-z0-9*'"']/.test(block[i]))op+=block[i++];
     const operands=numericOperands.splice(0);
-    if(op==='Tf')currentFont=fontDecoders.get(pendingNames.pop()??'')??null;
+    if(op==='Tf')currentFont=findDecoder(pendingNames.pop()??'')??null;
     if(op==='Tj'||op==='TJ'){
      line+=pending.join('');pending.length=0;
     }else if(op==="'"||op==='"'){
@@ -999,17 +1041,50 @@ export function extractPdfText(
  }
  const objects=new Map<string,string>();
  for(const match of raw.matchAll(/(\d+)\s+(\d+)\s+obj\s*([\s\S]*?)endobj/g))objects.set(`${match[1]} ${match[2]}`,match[3]);
+ // Decoders by font value (`5 0 R` or an inline dictionary); null marks a font without glyph codes.
+ const decoders=new Map<string,PdfFontDecoder|null>();
+ const decoderFor=(font:string):PdfFontDecoder|null=>{
+  const known=decoders.get(font);
+  if(known!==undefined)return known;
+  const fontBody=font.startsWith('<<')?font:objects.get(font.slice(0,-2));
+  const made=fontBody?makeType0Decoder(fontBody,objects):null;
+  const decoder=made===undefined?()=>undefined:made;
+  decoders.set(font,decoder);
+  return decoder;
+ };
+ // Document-wide fonts serve streams and font names that no page resources account for.
  const fontDecoders=new Map<string,PdfFontDecoder>();
- for(const body of objects.values()){
+ const dictionaries=new Map<string,Map<string,string>>();
+ for(const [key,body] of objects){
+  dictionaries.set(key,readPdfDictionary(body));
   const fontDictionary=/\/Font\s*<<([\s\S]*?)>>/.exec(body)?.[1];
   if(!fontDictionary)continue;
   for(const ref of fontDictionary.matchAll(/\/(\w+)\s+(\d+)\s+(\d+)\s+R/g)){
-   const fontBody=objects.get(`${ref[2]} ${ref[3]}`);
-   if(!fontBody)continue;
-   const decoder=makeType0Decoder(fontBody,objects);
-   if(decoder!==null)fontDecoders.set(ref[1],decoder??(()=>undefined));
+   const decoder=decoderFor(`${ref[2]} ${ref[3]} R`);
+   if(decoder)fontDecoders.set(ref[1],decoder);
   }
  }
+ const contentPages=new Map<string,Map<string,string>>();
+ for(const page of dictionaries.values()){
+  if(page.get('Type')!=='/Page')continue;
+  let contents=page.get('Contents')??'';
+  const target=objects.get(contents.slice(0,-2));
+  if(target?.startsWith('['))contents=target;
+  for(const ref of contents.matchAll(/(\d+)\s+(\d+)\s+R/g)){
+   const key=`${ref[1]} ${ref[2]}`;
+   if(!contentPages.has(key))contentPages.set(key,page);
+  }
+ }
+ const dictionaryOf=(value=''):Map<string,string>|undefined=>
+  value.startsWith('<<')?readPdfDictionary(value):dictionaries.get(value.slice(0,-2));
+ const pageFontsOf=(content:string):Map<string,string>|undefined=>{
+  let node=contentPages.get(content);
+  // Resources are inherited from the nearest Pages node; the limit also ends a Parent cycle.
+  for(let level=0;level<64&&node&&!node.has('Resources');level++){
+   node=dictionaryOf(node.get('Parent'));
+  }
+  return dictionaryOf(dictionaryOf(node?.get('Resources'))?.get('Font'));
+ };
  let text='';
  let unsupportedFont=false;
  let pos=0;
@@ -1056,7 +1131,13 @@ export function extractPdfText(
    decoded=slice.toString('latin1');
   }
   if(decoded&&/\bBT\b/.test(decoded)){
-   const extracted=extractTextFromPdfContentStream(decoded,fontDecoders);
+   const header=raw.slice(Math.max(0,dictStart-40),dictStart);
+   const owner=/(\d+)\s+(\d+)\s+obj\s*$/.exec(header);
+   const pageFonts=owner?pageFontsOf(`${owner[1]} ${owner[2]}`):undefined;
+   const extracted=extractTextFromPdfContentStream(decoded,name=>{
+    const font=pageFonts?.get(name);
+    return font===undefined?fontDecoders.get(name):decoderFor(font);
+   });
    unsupportedFont ||= extracted.unsupported;
    for(const line of extracted.lines){
     const clean=[...line].filter(ch=>{
