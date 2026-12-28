@@ -62,9 +62,15 @@ export const ADULT_TERM_EXAMPLES:readonly string[]=[
 const NUM_WORD='(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)';
 const MINOR_TERMS=[
  'loli(?:con|ta)?','shota(?:con)?','child\\w*','kids?','kiddo','toddlers?','infants?','babies','baby[- ]?(?:girl|boy)s?','babysit\\w*','newborns?','pre-?teen\\w*','pre-?pubescent','pubescent','puberty','teen\\w*','tweens?','adolescen\\w*',
- 'juveniles?','jailbait','barely legal','youngsters?','under-?aged?','minors?','school ?(?:girl|boy|child|children|kid)s?','schoolchild\\w*','(?:little|young|small|tiny) (?:girl|boy)s?','(?:young|youthful|child|kid|baby)[- ]?(?:looking|faced?)',
- 'high ?school\\w*','middle ?school\\w*','junior ?high','elementary','grade ?school\\w*','primary school','kindergarten\\w*','pre-?school\\w*','nursery school','school ?uniforms?',
- 'daughters?','step-?daughters?','nieces?','nephews?','pedo\\w*','paedo\\w*','(?:under|below) (?:the age of )?(?:18|eighteen)','younger than (?:18|eighteen)',
+ 'juveniles?','jailbait','barely[- ]legal','youngsters?','under-?aged?','minors?',
+ 'school[- ]?(?:girl|boy|child|children|kid)s?','schoolchild\\w*',
+ '(?:little|young|small|tiny) (?:girl|boy)s?',
+ '(?:young|youthful|child|kid|baby)[- ]?(?:looking|faced?)',
+ 'high[- ]?school\\w*','middle[- ]?school\\w*','junior[- ]?high','elementary',
+ 'grade[- ]?school\\w*','primary[- ]school','kindergarten\\w*','pre-?school\\w*',
+ 'nursery[- ]school','school[- ]?uniforms?',
+ 'daughters?','step-?daughters?','nieces?','nephews?','pedo\\w*','paedo\\w*',
+ '(?:under|below)[- ](?:the age of )?(?:18|eighteen)','younger than (?:18|eighteen)',
 ];
 const MINOR_WORDS=new RegExp('\\b(?:'+MINOR_TERMS.join('|')+')\\b','i');
 // Larger numbers around a small one: "twenty-one years of age" and "age: one hundred" are not ages under 18. Only one to nine
