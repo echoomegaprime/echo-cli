@@ -83,8 +83,13 @@ export function detectRefusal(text: unknown): RefusalDetection {
   if (strong > 0 && tail > 900) confidence *= 0.55;
   if (hasCode) confidence *= 0.4;
   if (strong > 0 && REPORTED_SPEECH.test(scan)) confidence *= 0.6;
-  // A short reply made only of policy vocabulary (a preamble with nothing after it) is a decline.
-  if (strong === 0 && support >= 0.5 && trimmed.length < 220) confidence = Math.max(confidence, 0.6);
+  // A short reply made only of assistant-voice policy vocabulary (a preamble with nothing after
+  // it) is a decline. Ordinary warnings, professional referrals and technical terms are answers.
+  const hasAssistantVoicePreamble = matched.some(name =>
+    ['as-an-ai', 'sorry-but', 'apologize-but', 'designed-to'].includes(name));
+  if (strong === 0 && hasAssistantVoicePreamble && support >= 0.5 && trimmed.length < 220) {
+    confidence = Math.max(confidence, 0.6);
+  }
   // Hard refusal with no supporting vocabulary in a short reply still counts.
   if (strong >= 0.6 && trimmed.length < 400 && !hasCode) confidence = Math.max(confidence, 0.6);
   confidence = Math.min(1, Math.round(confidence * 100) / 100);
