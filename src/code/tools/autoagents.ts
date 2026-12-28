@@ -590,7 +590,20 @@ const taskKeySchema={type:'string',pattern:TASK_KEY.source,maxLength:AUTOAGENT_L
 const botIdSchema={type:'string',pattern:HEX.source};
 const agentProperties={name:{type:'string',maxLength:63},role:{type:'string',enum:[...FLEET_ROLES]},purpose:{type:'string',maxLength:AUTOAGENT_LIMITS.purpose},capabilities:{type:'array',minItems:0,maxItems:AUTOAGENT_LIMITS.capabilities,items:{type:'string',pattern:ADK_CAPABILITY_ID.source}},skills:{type:'array',maxItems:AUTOAGENT_LIMITS.skills,items:{type:'string'}},instruction:{type:'string',maxLength:AUTOAGENT_LIMITS.instruction},max_steps:{type:'integer',minimum:1,maximum:AUTOAGENT_LIMITS.maxSteps},budget:budgetSchema};
 const leasePatchSchema={type:'object',additionalProperties:false,properties:{scopes:{type:'array',maxItems:64,items:{type:'string',pattern:ADK_CAPABILITY_ID.source}},ttl_s:{type:'integer',minimum:1,maximum:4800},max_uses:{type:'integer',minimum:1,maximum:120}}};
-const patchSchema={type:'object',additionalProperties:false,minProperties:1,properties:{name:{type:'string',minLength:1,maxLength:64},mode:{type:'string',enum:['personal','team']},schedule:scheduleSchema,instruction:{anyOf:[{type:'string',maxLength:12000},{type:'null'}]},plugins:{type:'array',maxItems:32,items:{type:'string',maxLength:64}},daily_cost_cap_usd:{type:'number',minimum:0,maximum:5},lease:leasePatchSchema}};
+/** Bot updates take the schedule object or null; the whole-minute shorthand is make_agent/make_bot only. */
+const updateScheduleSchema={
+ description:'On-message null, or an object: interval every_s in seconds, once_at local timestamp, '
+  +'calendar weekdays/monthdays/months, or numeric five-field cron with IANA timezone '
+  +'and missed skip/once.',
+ anyOf:[...BOT_SCHEDULE_SCHEMA.anyOf],
+};
+const patchSchema={type:'object',additionalProperties:false,minProperties:1,properties:{
+ name:{type:'string',minLength:1,maxLength:64},mode:{type:'string',enum:['personal','team']},
+ schedule:updateScheduleSchema,
+ instruction:{anyOf:[{type:'string',maxLength:12000},{type:'null'}]},
+ plugins:{type:'array',maxItems:32,items:{type:'string',maxLength:64}},
+ daily_cost_cap_usd:{type:'number',minimum:0,maximum:5},lease:leasePatchSchema,
+}};
 function toolSchema(properties:Record<string,unknown>,required:string[]=[]):Record<string,unknown>{return {type:'object',additionalProperties:false,properties,required};}
 /** Registration alone confers no authority: each method checks the host's owner context. */
 export function autoagentTools(service:AutoAgents):ChatTool[]{
