@@ -478,8 +478,14 @@ export class BuildRunner {
    // New files must be explicitly reviewed/staged by the owner; never blindly add generated files.
    const staged=await this.command(e,{cmd:'git',args:['diff','--cached','--name-only','-z']},signal,true);
    const stagedNames=staged.split('\0').filter(Boolean);
+   const protectedName=(p:string)=>/(^|\/)(\.env[^/]*|credentials?[^/]*|secrets?[^/]*|id_rsa[^/]*|\.echo-build-prompt.txt)$|\.(pem|key|pfx|p12)$/i.test(p);
+   if(stagedNames.some(protectedName))throw new BuildError(400,'Protected files are staged; repository creation refused');
+   let head='';
+   try { head=(await this.command(e,{cmd:'git',args:['rev-parse','--verify','HEAD']},signal,true)).trim(); }
+   catch(error) { if(!(error instanceof BuildError)||error.status!==502)throw error; }
+   const history=head?await this.command(e,{cmd:'git',args:['log','--format=format:','--name-only','-z']},signal,true):'';
+   if(history.split('\0').filter(Boolean).some(protectedName))throw new BuildError(400,'Protected files exist in repository history; repository creation refused');
    if(!stagedNames.length)throw new BuildError(409,'Review and stage explicit app paths in this workspace before creating its repository');
-   if(stagedNames.some(p=>/(^|\/)(\.env[^/]*|credentials?[^/]*|secrets?[^/]*|id_rsa[^/]*|\.echo-build-prompt.txt)$|\.(pem|key|pfx|p12)$/i.test(p)))throw new BuildError(400,'Protected files are staged; repository creation refused');
    const branch=(await this.command(e,{cmd:'git',args:['branch','--show-current']},signal)).trim();
    if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(branch))throw new BuildError(400,'Invalid repository branch');
    await this.command(e,{cmd:'git',args:['-c','user.name=ECHO OMEGA PRIME','-c','user.email=bobbymcwilliams@echo-op.com','commit','-m','Initial Echo Build']},signal);
