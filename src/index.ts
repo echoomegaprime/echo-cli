@@ -4,10 +4,13 @@
  * Echo Prime Technologies CLI — Query engines, search knowledge, manage doctrines, deploy workers.
  * Commander: Bobby Don McWilliams II | Authority 11.0 SUPREME SOVEREIGN
  */
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import chalk from 'chalk';
 import ora from 'ora';
-import { config, configEntryForDisplay, configValueForDisplay, getApiKey, getGatewayUrl, safeConfigStore } from './config.js';
+import {
+  config, configEntryForDisplay, configValueForDisplay, getApiKey, getGatewayUrl, OUTPUT_FORMATS,
+  safeConfigStore,
+} from './config.js';
 import { EchoClient, EchoApiError } from './client.js';
 import { formatOutput, printSuccess, printError, printHeader, printWarning } from './formatters.js';
 
@@ -22,7 +25,7 @@ program
 // Global options
 program
   .option('-k, --api-key <key>', 'API key (overrides config)')
-  .option('-f, --format <fmt>', 'Output format: json, table, text')
+  .addOption(new Option('-f, --format <fmt>', 'Output format').choices(OUTPUT_FORMATS))
   .option('--verbose', 'Verbose output')
   .option('--gateway <url>', 'Gateway URL override');
 
@@ -102,6 +105,10 @@ configCmd
     const validKeys = ['apiKey', 'gatewayUrl', 'defaultDomain', 'defaultPersonality', 'outputFormat', 'verbose'];
     if (!validKeys.includes(key)) {
       printError(`Invalid key. Valid keys: ${validKeys.join(', ')}`);
+      process.exit(1);
+    }
+    if (key === 'outputFormat' && !(OUTPUT_FORMATS as readonly string[]).includes(value)) {
+      printError(`Invalid output format "${value}". Valid formats: ${OUTPUT_FORMATS.join(', ')}`);
       process.exit(1);
     }
     const castValue = key === 'verbose' ? value === 'true' : value;
