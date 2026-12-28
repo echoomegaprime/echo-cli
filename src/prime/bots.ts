@@ -116,6 +116,8 @@ export function parseBotSchedule(value:unknown):BotSchedule|null{
    const items=field.split(',');
    if(items.some(item=>!/^(?:\*(?:\/\d+)?|\d+(?:-\d+)?(?:\/\d+)?)$/.test(item)))throw new BotsError(400,'Cron contains an invalid expression');
    for(const item of items){
+    const step=item.split('/')[1];
+    if(step!==undefined&&/^0+$/.test(step))throw new BotsError(400,'Cron step must be positive');
     const base=item.split('/')[0];
     if(base==='*')continue;
     for(const value of base.split('-').map(Number))if(value<min||value>max)throw new BotsError(400,'Cron value is outside its field range');
