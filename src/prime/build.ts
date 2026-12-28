@@ -478,7 +478,7 @@ export class BuildRunner {
    // New files must be explicitly reviewed/staged by the owner; never blindly add generated files.
    const staged=await this.command(e,{cmd:'git',args:['diff','--cached','--name-only','-z']},signal,true);
    const stagedNames=staged.split('\0').filter(Boolean);
-   const protectedName=(p:string)=>/(^|\/)(\.env[^/]*|credentials?[^/]*|secrets?[^/]*|id_rsa[^/]*|\.echo-build-prompt.txt)$|\.(pem|key|pfx|p12)$/i.test(p);
+   const protectedName=(p:string)=>/(^|\/)(\.env[^/]*|credentials?[^/]*|secrets?[^/]*|id_(?:rsa|ed25519|ecdsa|dsa)[^/]*|\.echo-build-prompt.txt)$|\.(pem|key|pfx|p12)$/i.test(p);
    if(stagedNames.some(protectedName))throw new BuildError(400,'Protected files are staged; repository creation refused');
    let head='';
    try { head=(await this.command(e,{cmd:'git',args:['rev-parse','--verify','HEAD']},signal,true)).trim(); }
