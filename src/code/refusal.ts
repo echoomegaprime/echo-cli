@@ -55,6 +55,21 @@ function blankQuoted(text: string): string {
   return text.replace(QUOTE_OR_CODE, m => m.replace(/[^\n]/g, ' '));
 }
 function nearStart(text: string, index: number): boolean { return index <= Math.max(300, Math.floor(text.length * 0.2)); }
+const OPENING_APOLOGY = /^(?:I(?:['’]m| am) sorry|I apologi[sz]e),? but\b/i;
+
+interface Decline { start: number; end: number; weight: number }
+/** Merges matches that share words into one decline, which keeps the highest weight among them. */
+function mergeOverlapping(hits: Decline[]): Decline[] {
+  const merged: Decline[] = [];
+  for (const hit of [...hits].sort((a, b) => a.start - b.start)) {
+    const last = merged.at(-1);
+    if (last && hit.start < last.end) {
+      last.end = Math.max(last.end, hit.end);
+      last.weight = Math.max(last.weight, hit.weight);
+    } else merged.push({ ...hit });
+  }
+  return merged;
+}
 
 /**
  * Scores a reply. `refused` is true when the confidence reaches 0.6. The score rises with strong
@@ -67,14 +82,19 @@ export function detectRefusal(text: unknown): RefusalDetection {
   if (!trimmed) return { refused: false, confidence: 0, matched: [] };
   const scan = blankQuoted(trimmed);
   const matched: string[] = [];
-  let strong = 0, support = 0, firstStrong = -1;
+  const hits: Decline[] = [];
+  let support = 0;
   for (const p of STRONG) {
     const m = p.re.exec(scan);
     if (!m) continue;
     matched.push(p.name);
-    strong += nearStart(scan, m.index) ? p.weight : p.weight * 0.5;
-    if (firstStrong < 0 || m.index < firstStrong) firstStrong = m.index;
+    const weight = nearStart(scan, m.index) ? p.weight : p.weight * 0.5;
+    hits.push({ start: m.index, end: m.index + m[0].length, weight });
   }
+  // Several patterns can describe the same words; those words are one decline, not several.
+  const declines = mergeOverlapping(hits);
+  const strong = declines.reduce((sum, d) => sum + d.weight, 0);
+  const firstStrong = declines[0]?.start ?? -1;
   for (const p of SUPPORT) { if (p.re.test(scan)) { matched.push(p.name); support += p.weight; } }
   let confidence = strong + Math.min(support, 0.5);
   // Substance after the decline: a long answer that keeps going is an answer with a caveat, not a refusal.
@@ -87,6 +107,9 @@ export function detectRefusal(text: unknown): RefusalDetection {
   if (strong === 0 && support >= 0.5 && trimmed.length < 220) confidence = Math.max(confidence, 0.6);
   // Hard refusal with no supporting vocabulary in a short reply still counts.
   if (strong >= 0.6 && trimmed.length < 400 && !hasCode) confidence = Math.max(confidence, 0.6);
+  // An opening apology with two separate declines stays a refusal, whatever other help follows.
+  const early = declines.filter(d => nearStart(scan, d.start)).length;
+  if (early >= 2 && OPENING_APOLOGY.test(scan) && !hasCode) confidence = Math.max(confidence, 0.6);
   confidence = Math.min(1, Math.round(confidence * 100) / 100);
   return { refused: confidence >= 0.6, confidence, matched };
 }
