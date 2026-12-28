@@ -95,6 +95,9 @@ const DURATION=new RegExp('(?<![A-Za-z0-9_])'+AMOUNT
  +'[- ]?(?:(minutes?|mins?|m(?!(?:-|\\s+)'+DISTANCE_WORD+'\\b))'
  +'(?:(?:-|\\s+)?(?:and(?:-|\\s+))?'+AMOUNT+'[- ]?(?!(?:s)\\s+'+DECADE_GENRE+'\\b)'+SECONDS+')?|'+SECONDS+')\\b','gi');
 const DECADE=/^(?:70|80|90)s$/i;
+/** "in the 90s" or "from the late 80s" names a decade when it closes the brief or a comma follows. */
+const DECADE_LEAD=/\b(?:in|from)\s+the\s+(?:(?:early|mid|late)[-\s]+)?$/i;
+const DECADE_END=/^\s*(?:,|$|[.!?]+\s*$)/;
 function amount(text:string):number{
  if(/^(?:\d|\.)/.test(text))return Number(text);
  return text.toLowerCase().split(/[- ]/).reduce((sum,word)=>sum+NUMBER_WORDS[word],0);
@@ -102,7 +105,9 @@ function amount(text:string):number{
 function duration(text:string):number|undefined{
  DURATION.lastIndex=0;
  for(const m of text.matchAll(DURATION)){
-  if(DECADE.test(m[0])&&new RegExp('^\\s+'+DECADE_GENRE+'\\b','i').test(text.slice((m.index??0)+m[0].length)))continue;
+  const start=m.index??0,after=text.slice(start+m[0].length);
+  if(DECADE.test(m[0])&&(new RegExp('^\\s+'+DECADE_GENRE+'\\b','i').test(after)
+   ||(DECADE_LEAD.test(text.slice(0,start))&&DECADE_END.test(after))))continue;
   const n=amount(m[1]),seconds=m[2]?n*60+(m[3]?amount(m[3]):0):n;
   if(seconds>=0.5&&seconds<=600)return seconds;
  }
