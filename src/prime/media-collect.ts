@@ -161,7 +161,12 @@ export function findMedia(result:unknown):MediaSource[]{
   if(Array.isArray(value)){for(const item of value.slice(0,4))walk(item,depth+1);return;}
   const o=value as Record<string,unknown>;
   const hint=TYPE_KEYS.map(k=>normalizeType(o[k])).find(Boolean);
-  for(const key of B64_KEYS){const v=o[key];if(typeof v==='string'&&v.length>=16)inline.push({kind:'base64',data:v,type:hint,key});}
+  for(const key of B64_KEYS){
+   const v=o[key];if(typeof v!=='string'||v.length<16)continue;
+   // Some generators put a complete data URL here: read it as addUrl does, its own type first.
+   const m=DATA_URL.exec(v.slice(0,200)),type=(m&&normalizeType(m[1]))??hint;
+   inline.push({kind:'base64',data:m?v.slice(m[0].length):v,type,key});
+  }
   for(const key of BLOB_KEYS){
    const b=o[key];if(!b||typeof b!=='object'||Array.isArray(b))continue;
    const blob=b as Record<string,unknown>,type=normalizeType(blob.mimeType??blob.mime_type);
