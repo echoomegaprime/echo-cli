@@ -379,13 +379,16 @@ function paramsFor(shot:VideoShot,plan:VideoPlan):string{
  if(shot.generation.image_job_id)p.push('image_job_id '+shot.generation.image_job_id);
  return p.join(', ');
 }
+function wholeCharacters(value:string,max:number):string{
+ return value.slice(0,max).replace(/[\uD800-\uDBFF]$/,'');
+}
 /** The agent instruction carries the whole storyboard. Prompts and voice-overs are shortened before the brief, and the plan says
  * which shots or, only as a last resort, the brief were shortened; nothing else is cut. */
 export function videoInstruction(plan:VideoPlan):{instruction:string;shortened:string[];briefShortened:boolean}{
  const head=['You are '+plan.name+', an Echo video producer. Produce the storyboard below, shot by shot, in order.',
   'Rules: pass library, upload and artifact ids only. Never request or handle credentials, tokens, leases, raw bytes or base64 (never set return_b64 or force_video). If a capability is unavailable or refuses, stop that step, name the capability and its reason, and continue with the next shot. Never substitute another provider or capability.',
   'Brief: ','Style: '+(plan.style||'(none)')+'. Aspect '+plan.aspect+' at '+plan.resolution.width+'x'+plan.resolution.height+', '+plan.fps+' fps.',
-  'Inputs: '+(plan.inputs.map(i=>i.id+' ('+i.kind+(i.name?', '+i.name.replace(/\s+/g,' ').slice(0,60):'')+')').join('; ')||'(none)')+'.'];
+  'Inputs: '+(plan.inputs.map(i=>i.id+' ('+i.kind+(i.name?', '+wholeCharacters(i.name.replace(/\s+/g,' '),60):'')+')').join('; ')||'(none)')+'.'];
  const tail:string[]=[];
  const poller=plan.steps.find(s=>s.kind==='poll'&&s.capability)?.capability??null;
  if(poller)tail.push('Order of work (at most '+plan.max_steps+' steps in total, one capability call per step; keep the last step for the final answer): 1) submit every generated shot in shot order with wait false and note its job_id; 2) narrate the voice-over lines; 3) check each job once with '+poller+' in shot order, then re-check only the jobs still running while checks remain ('+plan.estimate.status_checks+' checks in total); '+(plan.stitch.capability?'4) stitch once every shot is done (skip the stitch if any shot is still rendering or failed); 5) deliver.':'4) deliver.')+' Never wait in a loop and never resubmit a shot: a shot still rendering when the checks run out is delivered as "still rendering" with its job_id.');
@@ -396,7 +399,7 @@ export function videoInstruction(plan:VideoPlan):{instruction:string;shortened:s
   'Deliver: a final answer listing, in shot order, each shot id with its state (done, still rendering or failed), its job id and output path (or the clip id used as-is), each narration audio reference, and every failed step with its capability and reason.');
  // `budget` is the per-shot character allowance shared by the prompt and the voice-over (null = no shortening).
  // A shot with a voice-over gives it at most 40% of the allowance; each field keeps at least 40 characters.
- const clip=(value:string,max:number)=>value.length>max?value.slice(0,Math.max(40,max))+'…':value;
+ const clip=(value:string,max:number)=>value.length>max?wholeCharacters(value,Math.max(40,max))+'…':value;
  const lines=(budget:number|null)=>plan.shots.map(s=>{
   const prompt=s.prompt.replace(/\s+/g,' '),voice=(s.voiceover??'').replace(/\s+/g,' ');
   const voiceBudget=budget===null||!voice?null:Math.max(40,Math.floor(budget*0.4));
@@ -424,8 +427,8 @@ export function videoInstruction(plan:VideoPlan):{instruction:string;shortened:s
     const middle=Math.ceil((low+high+1)/2);
     if(fits(normalizedBrief.slice(0,middle),minimumBudget))low=middle;else high=middle-1;
    }
-   briefForInstruction=normalizedBrief.slice(0,low);
-   if(briefForInstruction.length<normalizedBrief.length)briefForInstruction=normalizedBrief.slice(0,Math.max(0,low-1))+'…';
+   while(low>0&&!fits(wholeCharacters(normalizedBrief,low)+'…',minimumBudget))low--;
+   briefForInstruction=wholeCharacters(normalizedBrief,low)+'…';
    if(!fits(briefForInstruction,minimumBudget))fail('This storyboard is too long for one agent instruction ('+render(briefForInstruction,minimumBudget).length+' characters, limit '+VIDEO_LIMITS.instruction+') even after shortening the brief, prompts and voice-overs. Nothing was created.');
    shotBudget=minimumBudget;
   }
