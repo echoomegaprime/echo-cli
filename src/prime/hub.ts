@@ -107,11 +107,11 @@ export function unwrap(value:unknown):unknown {
   }
   if(v.ok===false||v.success===false||['denied','gated','blocked'].includes(String(v.verdict))){
    if(v.required)failure(v);
-   if(v.sdk_result){v=object(v.sdk_result);continue;}
+   if(v.sdk_result!==null&&typeof v.sdk_result==='object'&&!Array.isArray(v.sdk_result)){v=v.sdk_result as Json;continue;}
    if(typeof v.body==='string'){try{const b=object(JSON.parse(v.body));failure(object(b.detail??b));}catch(e){if(e instanceof Refused)throw e;}}
    failure(v);
   }
-  if(v.sdk_result){v=object(v.sdk_result);continue;}
+  if(v.sdk_result!==null&&typeof v.sdk_result==='object'&&!Array.isArray(v.sdk_result)){v=v.sdk_result as Json;continue;}
   if(v.status==='error'||v.status==='failed')failure(v);
   if(typeof v.status_code==='number'){
    if(v.status_code<200||v.status_code>=300)failure(v);
