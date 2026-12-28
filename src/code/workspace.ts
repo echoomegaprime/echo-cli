@@ -26,6 +26,8 @@ const AUTHORIZATION_SCHEME = new RegExp(
 const NAMED_SECRET = new RegExp(
   String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)`
   + String.raw`(?!\\["'])(["']?)` + PLAIN_VALUE, 'gi');
+/** No word boundary: the shape is distinct, and an escaped line break may put a letter before it. */
+const GITHUB_FINE_GRAINED_TOKEN = /github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59,}/g;
 export function redact(text: string): string {
   // Key blocks go first: a quoted value may hold only the BEGIN line of a key split over literals.
   text = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]')
@@ -34,6 +36,7 @@ export function redact(text: string): string {
     .replace(ESCAPED_QUOTED_SECRET, (_match, prefix: string, quote: string) => `${prefix}\\${quote}[REDACTED]\\${quote}`);
   return text.replace(AUTHORIZATION_SCHEME, '$1 $2[REDACTED]')
     .replace(NAMED_SECRET, '$1$2[REDACTED]')
+    .replace(GITHUB_FINE_GRAINED_TOKEN, '[REDACTED]')
     .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[REDACTED]')
     .replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
 }
