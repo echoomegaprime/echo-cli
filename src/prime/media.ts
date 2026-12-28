@@ -109,7 +109,10 @@ function duration(text:string):number|undefined{
 export function classifyPrompt(text:string,options:ClassifyOptions={}):Classification{
  if(typeof text!=='string')throw new MediaError(400,'Invalid media request');
  const raw=text.slice(0,MEDIA_MAX_TEXT),body=raw.replace(NEGATED,' '),styles=STYLE_RULES.filter(([,rx])=>rx.test(body)).map(([cue])=>cue);
- const aspect=ASPECT_RULES.find(([,rx])=>rx.test(body))?.[0],durationSeconds=duration(raw);
+ // A ratio the user wrote beats a descriptive word that belongs to another ratio ("a shop banner, 1:1").
+ const written=ASPECT_RULES.find(([ratio])=>new RegExp('\\b'+ratio+'\\b').test(body));
+ const aspect=(written??ASPECT_RULES.find(([,rx])=>rx.test(body)))?.[0];
+ const durationSeconds=duration(raw);
  const base={styles,...(aspect?{aspect}:{}),...(durationSeconds!==undefined?{durationSeconds}:{})};
  if(options.hint&&options.hint!=='auto'){
   if(!MEDIA_KINDS.includes(options.hint))throw new MediaError(400,'Invalid media mode');
