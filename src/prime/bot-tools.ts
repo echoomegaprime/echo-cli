@@ -15,6 +15,7 @@ const canonical=(value:unknown):unknown=>Array.isArray(value)?value.map(canonica
 export class OwnerBotTools implements TurnExecutor {
  readonly autoagents:unknown[]=[];readonly delegatedTasks:unknown[]=[];
  private ownEvents:ToolEvent[]=[];private calls=0;private started?:number;private exhausted=false;private warned=false;
+ private partialMemoryReads=new Set<string>();
  private definitions:Map<string,ChatTool>;private mutations=new Map<string,Promise<unknown>>();
  constructor(auto:Pick<AutoAgents,'tools'>,private context:ToolContext,private base?:TurnExecutor,private budget:ToolsBudget={...DEFAULT_TOOLS.budget}){
   this.context={...context};this.budget={...budget};
@@ -92,6 +93,7 @@ export class OwnerBotTools implements TurnExecutor {
   if(signal?.aborted||this.context.signal?.aborted)return {ok:false,error:'Interrupted before tool execution'};
   if(!call.args||typeof call.args!=='object'||Array.isArray(call.args)||JSON.stringify(call.args).length>16384)return {ok:false,error:'Tool arguments must be a bounded object'};
   try{refuseSecrets(call.args);}catch(error){return {ok:false,error:errorText(error)};}
+  if(call.tool==='bot_memory_edit'&&typeof (call.args as Record<string,unknown>).bot_id==='string'&&this.partialMemoryReads.has((call.args as Record<string,string>).bot_id))return {ok:false,error:'The bot memory note was only partially shown; read it completely before editing'};
   const mutationKey=tool&&tool.readOnly!==true&&tool.deduplicate!==false?JSON.stringify([call.tool,canonical(call.args)]):undefined;
   if(mutationKey&&this.mutations.has(mutationKey)){const prior=await this.mutations.get(mutationKey);return {...(prior&&typeof prior==='object'&&!Array.isArray(prior)?prior as Record<string,unknown>:{result:prior}),deduplicated:true};}
   if(this.used>=this.budget.calls||this.elapsed()>=this.budget.wallMs){this.exhausted=true;this.warned=true;return {ok:false,error:'Shared tool budget exhausted; finish with the returned evidence'};}
@@ -121,13 +123,28 @@ export class OwnerBotTools implements TurnExecutor {
   if(mutationKey&&notStarted&&this.mutations.get(mutationKey)===work)this.mutations.delete(mutationKey);
   return result;
  }
+ private rememberMemoryRead(call:ToolCall,raw:unknown,rendered:unknown){
+  if(call.tool!=='bot_memory_read'||!call.args||typeof call.args.bot_id!=='string')return;
+  const botId=call.args.bot_id,record=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw as Record<string,unknown>:undefined;
+  const data=record?.data&&typeof record.data==='object'&&!Array.isArray(record.data)?record.data as Record<string,unknown>:undefined;
+  const text=data?.text;
+  if(typeof text!=='string')return;
+  const complete=record?.memory_read_complete!==false&&typeof text==='string'&&JSON.stringify(rendered).includes(JSON.stringify(text));
+  if(complete)this.partialMemoryReads.delete(botId);else this.partialMemoryReads.add(botId);
+ }
  async execute(action:ToolAction,onEvent?:((event:ToolEvent)=>void),signal?:AbortSignal):Promise<ExecuteOutcome>{
   this.started??=Date.now();
   if(this.exhausted&&this.warned)return {result:{ok:false,error:'Shared tool budget exhausted'},stop:true};
-  if(action.action==='tool')return {result:compact(await this.one({tool:action.tool,args:action.args},onEvent,signal),this.budget.resultChars),stop:false};
-  const results=[];
-  for(const call of action.calls.slice(0,4))results.push({tool:call.tool,result:await this.one(call,onEvent,signal)});
-  return {result:compact({results,...(action.calls.length>4?{omitted:action.calls.length-4}: {})},this.budget.resultChars),stop:false};
+  if(action.action==='tool'){
+   const call={tool:action.tool,args:action.args},raw=await this.one(call,onEvent,signal),rendered=compact(raw,this.budget.resultChars);
+   this.rememberMemoryRead(call,raw,rendered);
+   return {result:rendered,stop:false};
+  }
+  const rawResults=[];
+  for(const call of action.calls.slice(0,4))rawResults.push({tool:call.tool,result:await this.one(call,onEvent,signal)});
+  const rendered=compact({results:rawResults,...(action.calls.length>4?{omitted:action.calls.length-4}: {})},this.budget.resultChars);
+  rawResults.forEach((row,index)=>this.rememberMemoryRead(action.calls[index],row.result,rendered));
+  return {result:rendered,stop:false};
  }
  summary(){
   const summaries=[...this.autoagents,...this.delegatedTasks].map(v=>(v as Record<string,unknown>).summary).filter((s):s is string=>typeof s==='string').slice(-8);
