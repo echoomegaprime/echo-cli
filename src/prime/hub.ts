@@ -135,7 +135,9 @@ export function unwrap(value:unknown):unknown {
    }
    v=body as Json;decoded=true;continue;
   }
-  if(v.result&&(v.run_id||v.status==='ok'||object(v.result).status_code)){v=object(v.result);continue;}
+  // Only an object result is a further envelope; a text or list result stays in the answer that holds it.
+  const result=object(v.result);
+  if(result===v.result&&(v.run_id||v.status==='ok'||result.status_code)){v=result;continue;}
   return v;
  }
  throw new Refused('Response nesting exceeds owner contract');
