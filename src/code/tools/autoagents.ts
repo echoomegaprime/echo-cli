@@ -129,8 +129,9 @@ export class AutoAgents {
   // Model replies are redacted, so an edit built from one must not replace the secrets it never saw.
   if(operation==='memory.edit'&&String((input as {text?:unknown}|null)?.text).includes('[REDACTED'))throw new AutoagentError(400,'The note contains a redaction placeholder; the owner must edit it in the Bots panel','invalid');
   const data=await this.options.bots.workspace(operation,input,ctx.signal);
-  return {kind:'bot_workspace',operation,untrusted:true,data:bounded(data)};
- }
+  const boundedData=bounded(data);
+  return {kind:'bot_workspace',operation,untrusted:true,data:boundedData,...(operation==='memory.read'&&data&&typeof data==='object'&&!Array.isArray(data)&&boundedData&&typeof boundedData==='object'&&!Array.isArray(boundedData)?{memory_read_complete:(boundedData as Record<string,unknown>).text===(data as Record<string,unknown>).text}: {})};
+}
  /** Never throws: says whether the feature can work and why not. */
  status(){
   const missing:string[]=[];
