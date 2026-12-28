@@ -74,6 +74,11 @@ const ASPECT_RULES:[Aspect,RegExp][]=[
  ['21:9',/\b(?:21:9|ultra-?wide|cinemascope|banner)\b/i],['16:9',/\b(?:16:9|landscape orientation|widescreen|youtube thumbnail|desktop wallpaper|horizontal)\b/i],
  ['9:16',/\b(?:9:16|vertical|portrait orientation|phone wallpaper|story format|reels?|tiktok|youtube shorts|\bshorts)\b/i],['4:3',/\b4:3\b/],['3:4',/\b3:4\b/],['1:1',/\b(?:1:1|square)\b/i],
 ];
+/** A shape word directly before banner describes the banner ("a vertical banner") and beats every
+ * other descriptive word; anywhere else ("a banner in the town square") the rules above decide. */
+const BANNER_SHAPE_RULES:[Aspect,RegExp][]=[
+ ['9:16',/\bvertical\s+banner\b/i],['1:1',/\bsquare\s+banner\b/i],
+];
 const NUMBER_WORDS:Record<string,number>={
  one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,
  ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,
@@ -123,7 +128,8 @@ export function classifyPrompt(text:string,options:ClassifyOptions={}):Classific
  const raw=text.slice(0,MEDIA_MAX_TEXT),body=raw.replace(NEGATED,' '),styles=STYLE_RULES.filter(([,rx])=>rx.test(body)).map(([cue])=>cue);
  // A ratio the user wrote beats a descriptive word that belongs to another ratio ("a shop banner, 1:1").
  const written=ASPECT_RULES.find(([ratio])=>new RegExp('\\b'+ratio+'\\b').test(body));
- const aspect=(written??ASPECT_RULES.find(([,rx])=>rx.test(body)))?.[0];
+ const described=[...BANNER_SHAPE_RULES,...ASPECT_RULES].find(([,rx])=>rx.test(body));
+ const aspect=(written??described)?.[0];
  const durationSeconds=duration(raw);
  const base={styles,...(aspect?{aspect}:{}),...(durationSeconds!==undefined?{durationSeconds}:{})};
  if(options.hint&&options.hint!=='auto'){
