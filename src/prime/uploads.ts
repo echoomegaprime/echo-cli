@@ -1333,7 +1333,8 @@ class StreamingFileWriter {
    const need=Math.min(512-this.head.length,chunk.length);
    this.head=Buffer.concat([this.head,chunk.subarray(0,need)]);
   }
-  if(!this.magicChecked&&this.head.length>=16){
+  // The PNG check reads 24 bytes; a shorter opening waits for the next piece or for finish().
+  if(!this.magicChecked&&this.head.length>=(this.mime==='image/png'?24:16)){
    verifyMagicAndHygiene(this.head,this.mime);
    this.magicChecked=true;
   }
