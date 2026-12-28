@@ -1,11 +1,12 @@
 import {createServer,type IncomingMessage} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {readFile,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {debuglog} from 'node:util';
 import {PrimeHub,object,type PrimeRequest} from './hub.js';
 import {redact} from '../code/workspace.js';
 import {WorkspaceBridge,WorkspaceHttpError,type WorkspaceConfig} from './workspace.js';
+import {InjectRelay,type InjectConfig} from './inject.js';
 import {ARTIFACT_ID_RE,UPLOAD_ID_RE,UploadStore,parseUploadsConfig,type UploadsConfig} from './uploads.js';
 const assets:Record<string,string>={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/orb.js':'orb.js','/app.js':'app.js','/chat.js':'chat.js','/integrations.js':'integrations.js','/catalog.js':'catalog.js','/steward.js':'steward.js','/workspace-client.js':'workspace-client.js','/workspace.js':'workspace.js','/models.js':'models.js'};
 assets['/swarm.js']='swarm.js';assets['/swarm.css']='swarm.css';
@@ -29,6 +30,7 @@ Object.assign(assets,{'/videoagent.js':'videoagent.js','/videoagent.css':'videoa
 assets['/favicon.svg']='favicon.svg';assets['/favicon.ico']='favicon.svg';
 assets['/sitemap.xml']='sitemap.xml';assets['/robots.txt']='robots.txt';
 // PWA: the install manifest, the service worker, its registration script, the offline fallback and the raster icons.
+assets['/lyra-inject.js']='lyra-inject.js';assets['/lyra-connect.js']='lyra-connect.js';
 Object.assign(assets,{'/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/pwa.js':'pwa.js','/offline.html':'offline.html','/apple-touch-icon.png':'apple-touch-icon.png','/icons/icon-192.png':'icons/icon-192.png','/icons/icon-512.png':'icons/icon-512.png','/icons/icon-maskable-512.png':'icons/icon-maskable-512.png'});
 const assetTypes:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.xml':'application/xml; charset=utf-8','.txt':'text/plain; charset=utf-8','.png':'image/png','.webmanifest':'application/manifest+json'};
 Object.assign(assets,{'/brain.js':'brain.js','/brain.css':'brain.css'});
@@ -40,7 +42,7 @@ async function body(req:IncomingMessage,maxBytes=131072){
  return object(JSON.parse(Buffer.concat(chunks).toString('utf8')));
 }
 /** `admission.waitMs`: how long a request that finds no free slot waits for one before 429 (default 3000; tests shorten it). */
-export interface PrimeServerOptions {workspace?:WorkspaceConfig;publicOrigin?:string;uploads?:UploadsConfig|UploadStore|unknown;admission?:{waitMs?:number}}
+export interface PrimeServerOptions {workspace?:WorkspaceConfig;publicOrigin?:string;uploads?:UploadsConfig|UploadStore|unknown;admission?:{waitMs?:number};inject?:InjectConfig}
 // Admission (live test 2026-11-06): the process-wide cap stays 8 concurrent non-media requests, but one client may hold at
 // most 6 of them and the last slot is kept for the /api/session admission read, so one page's long turns or boot burst can
 // never lock another visitor out of booting. A request that finds no slot waits briefly for one (first come, first served,
@@ -52,6 +54,20 @@ function publicOrigin(value:string|undefined):string|undefined{
  if(origin.protocol!=='https:'||origin.username||origin.password||origin.port||origin.pathname!=='/'||origin.search||origin.hash||! /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(origin.hostname)||origin.hostname.endsWith('.localhost'))throw new Error('Invalid public HTTPS origin');
  return origin.origin;
 }
+const versions=new Map<string,{seen:string;version:string}>();
+/** Adds `?v=<contents hash>` to the page's own scripts and stylesheets. A file is read again only when it changed. */
+async function versioned(html:string,uiDirectory:string):Promise<string>{
+ const reference=/(<(?:script|link)\b[^>]*?\s(?:src|href)=")\/?([^":?#]+\.(?:js|css))(")/g,found=new Map<string,string>();
+ await Promise.all([...new Set([...html.matchAll(reference)].map(match=>match[2]))].map(async name=>{
+  const file=assets['/'+name];if(!file)return;
+  try{
+   const full=join(uiDirectory,file),info=await stat(full),seen=info.mtimeMs+':'+info.size+':'+info.ino;let known=versions.get(full);
+   if(known?.seen!==seen){known={seen,version:createHash('sha256').update(await readFile(full)).digest('hex').slice(0,12)};versions.set(full,known);}
+   found.set(name,known.version);
+  }catch{/* A missing file keeps its plain name and answers 404 as before. */}
+ }));
+ return html.replace(reference,(whole,before:string,name:string,after:string)=>found.has(name)?before+(whole.slice(before.length).startsWith('/')?'/':'')+name+'?v='+found.get(name)+after:whole);
+}
 export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767,options:PrimeServerOptions={}){
  if(!Number.isInteger(port)||port<0||port>65535)throw new Error('Invalid port');
  const externalOrigin=publicOrigin(options.publicOrigin);
@@ -59,6 +75,7 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
  const uploadStore=options.uploads instanceof UploadStore?options.uploads:options.uploads!==undefined?new UploadStore(parseUploadsConfig(options.uploads)):hub.uploads;
  const workspace=options.workspace?new WorkspaceBridge(options.workspace,!!externalOrigin,uploadStore):undefined;
  if(workspace)await workspace.validateBackend();
+ const inject=new InjectRelay(options.inject,async req=>!!workspace&&workspace.ownerAccess(await workspace.session(req)));
  const token=randomBytes(32).toString('hex');let url='',active=0,mediaActive=0;
  const waitMs=Math.max(0,Math.min(10000,Number(options.admission?.waitMs??3000)||0));
  const perClient=new Map<string,number>(),waiting:{key:string;session:boolean;resolve:(ok:boolean)=>void;timer:NodeJS.Timeout}[]=[];
@@ -76,6 +93,8 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
  // Opaque-origin sandbox frames cannot send owner headers or SameSite cookies. A short-lived, build-only read ticket is
  // minted by an authenticated JSON POST. Its captured session is revalidated on every resource; never sent to the app.
  const previews=new Map<string,{id:string;expires:number;headers:IncomingMessage['headers']}>();
+ const pageCookie=(req:IncomingMessage)=>(req.headers.cookie??'').split(';').map(c=>c.trim()).find(c=>c.startsWith('echo_prime='))?.slice(11)??'';
+ const samePageSession=(supplied:string)=>/^[0-9a-f]{64}$/.test(supplied)&&timingSafeEqual(Buffer.from(supplied),Buffer.from(token));
  const server=createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');
   // Behind the public TLS proxy Cloudflare may inject its Web Analytics beacon; only a server with a public origin allows those two origins.
@@ -85,13 +104,16 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
   const expectedOrigin=externalOrigin??url;
   if(req.headers.host!==new URL(expectedOrigin).host){send(403,{error:'Unrecognized host'});return;}
   const path=new URL(req.url??'/',url).pathname;
+  if(path==='/inject'||path.startsWith('/inject/')){
+   const page=samePageSession(pageCookie(req)),site=req.headers['sec-fetch-site'];
+   await inject.handle(req,res,path.slice('/inject'.length),page&&(site===undefined||site==='same-origin')&&(req.headers.origin===undefined?req.method==='GET':req.headers.origin===expectedOrigin));return;
+  }
   if(path.startsWith('/api/')){
    const started=Date.now(),requestId=randomUUID();
    const operation=path.startsWith('/api/prime/media/')?'media':path==='/api/prime/enhance'?'enhance':path.startsWith('/api/workspace/')?'workspace':path.startsWith('/api/steward/')?'steward':path.startsWith('/api/prime/swarm/')?'swarm':path.startsWith('/api/prime/voice/')?'voice':path.startsWith('/api/prime/adk/')?'adk':path.startsWith('/api/prime/bots/')?'bots':path.startsWith('/api/prime/browser/')?'browser':path.startsWith('/api/prime/build/')?'build':path.startsWith('/api/prime/video/')?'video':path==='/api/prime/uploads'||path.startsWith('/api/prime/uploads/')?'uploads':path==='/api/prime/artifacts'||path.startsWith('/api/prime/artifacts/')?'artifacts':path==='/api/session'?'session':'owner';
    const record=(outcome:string)=>debug('%j',{schemaVersion:1,event:'prime_api_request',operation,requestId,status:res.statusCode,outcome,durationMs:Date.now()-started});
    res.once('finish',()=>record('returned'));res.once('close',()=>{if(!res.writableEnded)record('disconnected');});
-   const supplied=(req.headers.cookie??'').split(';').map(c=>c.trim()).find(c=>c.startsWith('echo_prime='))?.slice(11)??'';
-   const allowed=/^[0-9a-f]{64}$/.test(supplied)&&timingSafeEqual(Buffer.from(supplied),Buffer.from(token));
+   const supplied=pageCookie(req),allowed=samePageSession(supplied);
    const previewRoute=/^\/api\/prime\/build\/([a-f0-9]{32})\/preview\/([a-f0-9]{48})\/(.*)$/.exec(path);
    const previewTicket=previewRoute?previews.get(previewRoute[2]):undefined;
    const previewRead=!!previewRoute&&req.method==='GET'&&previewTicket?.id===previewRoute[1]&&previewTicket.expires>Date.now()&&[undefined,'null',expectedOrigin].includes(req.headers.origin);
@@ -314,9 +336,11 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
    send(404,{error:'Not found'});return;
   }
   try{
-   const file=assets[path],data=await readFile(join(uiDirectory,file));
-   // Static assets are the whole page weight on a repeat visit; a short shared-cache TTL with revalidation is the
-   // drift-safe middle ground while the asset names carry no version strings. HTML and the API stay no-store.
+   const file=assets[path];let data=await readFile(join(uiDirectory,file));
+   if(file==='index.html')data=Buffer.from(await versioned(data.toString('utf8'),uiDirectory));
+   // Static assets are the whole page weight on a repeat visit, so they are cached (the public proxy raises this to four
+   // hours). The page names each one with a version of its contents, so a release is never mixed with a cached older file.
+   // HTML and the API stay no-store.
    if(/\.(?:js|css|svg)$/.test(file)&&path!=='/sw.js')res.setHeader('Cache-Control','public, max-age=300, stale-while-revalidate=60');
    // The service worker script itself always revalidates, so a new worker is seen on the next load, not after a cache TTL.
    if(path==='/sw.js')res.setHeader('Cache-Control','no-cache');

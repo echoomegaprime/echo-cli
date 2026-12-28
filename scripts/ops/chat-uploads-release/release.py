@@ -163,13 +163,26 @@ def restore(backup: Path) -> None:
     verify({})
 
 
+def restartable() -> None:
+    """A restart that systemd refuses is an outage that no rollback of the app files can undo."""
+    if RESTART[-2:-1] != ['restart']:
+        return
+    shown = subprocess.run(['systemctl', 'show', RESTART[-1], '-p', 'EnvironmentFiles', '--value'], check=True, capture_output=True, text=True).stdout
+    for line in shown.splitlines():
+        name, _, flags = line.partition(' (ignore_errors=')
+        if name and flags.startswith('no') and not os.access(name, os.R_OK):
+            raise SystemExit(f'{RESTART[-1]} cannot be restarted: its environment file {name} is missing; nothing written')
+
+
 def check() -> dict:
+    restartable()
     files = planned()
     new_config()
     return {'files': sorted(files), 'model_read': probe()}
 
 
 def publish() -> dict:
+    restartable()
     files, config = planned(), new_config()
     read = probe()
     backup = BACKUPS / time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
