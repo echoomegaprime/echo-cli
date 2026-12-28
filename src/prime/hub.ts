@@ -78,6 +78,19 @@ function failure(v:Json):never {
  const detail=typeof v.required==='string'?'Scope required: '+v.required:typeof v.error==='string'?v.error:typeof v.reason==='string'?v.reason:'Owner refused the request';
  throw new Refused(redact(detail).slice(0,600));
 }
+/** A refused answer says why in its JSON body (top level or `detail`), else in its own fields.
+ * A body that is not a JSON object is never shown. */
+function refuse(v:Json):never {
+ const text=(f:unknown):f is string=>typeof f==='string'&&f.trim()!=='';
+ let parsed:unknown=v.body;
+ if(typeof parsed==='string'){try{parsed=JSON.parse(parsed);}catch{parsed=undefined;}}
+ const body=object(parsed),detail=object(body.detail);
+ const scope=[v.required,body.required,detail.required].find(text);
+ const why=[body.detail,detail.error,detail.reason,body.error,body.reason].filter(text);
+ if(scope!==undefined)why.unshift('Scope required: '+scope);
+ else why.push(...[text(v.error)?v.error:v.reason].filter(text));
+ failure(why.length?{error:[...new Set(why)].join('; ')}:{});
+}
 /** An MCP tool error says why in its own field, else in its first text block (a JSON refusal or a plain sentence). */
 function toolError(v:Json):never {
  if([v.required,v.error,v.reason].some(f=>typeof f==='string')||!Array.isArray(v.content))failure(v);
@@ -106,15 +119,14 @@ export function unwrap(value:unknown):unknown {
    if(!decoded||object(parsed)===parsed){v=object(parsed);decoded=true;continue;}
   }
   if(v.ok===false||v.success===false||['denied','gated','blocked'].includes(String(v.verdict))){
-   if(v.required)failure(v);
+   if(v.required)refuse(v);
    if(v.sdk_result){v=object(v.sdk_result);continue;}
-   if(typeof v.body==='string'){try{const b=object(JSON.parse(v.body));failure(object(b.detail??b));}catch(e){if(e instanceof Refused)throw e;}}
-   failure(v);
+   refuse(v);
   }
   if(v.sdk_result){v=object(v.sdk_result);continue;}
-  if(v.status==='error'||v.status==='failed')failure(v);
+  if(v.status==='error'||v.status==='failed')refuse(v);
   if(typeof v.status_code==='number'){
-   if(v.status_code<200||v.status_code>=300)failure(v);
+   if(v.status_code<200||v.status_code>=300)refuse(v);
    let body:unknown=v.body;
    if(typeof body==='string'){
     const bytes=Buffer.byteLength(body);
