@@ -34,7 +34,10 @@ export function frontmatter(text: string): { fields: Record<string, string>; bod
   }
   // Quotes come off the joined value, since they may close on a later line; in a block they are text.
   for (const [name, value] of Object.entries(fields)) {
-    if (!blocks.has(name)) fields[name] = value.replace(/^(["'])(.*)\1$/, '$2').trim();
+    if (blocks.has(name)) continue;
+    const inner = value.replace(/^(["'])(.*)\1$/, '$2').trim();
+    // Inside a wholly single-quoted value, YAML writes one apostrophe as two.
+    fields[name] = /^'(?:[^']|'')*'$/.test(value) ? inner.replace(/''/g, "'") : inner;
   }
   return { fields, body: text.slice(match[0].length) };
 }
