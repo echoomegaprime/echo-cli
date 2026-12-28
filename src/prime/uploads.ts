@@ -999,7 +999,10 @@ function extractTextFromPdfContentStream(
      if(line.trim())lines.push(line.trim());
      line=pending.slice(-1)[0]??'';pending.length=0;
     }else if(op==='T*'||op==='TD'||op==='Td'){
-     if(line.trim()){lines.push(line.trim());line='';}
+     const verticalMove=operands.length>=2?operands[1]:undefined;
+     if(op==='T*'||verticalMove===undefined||verticalMove!==0){
+      if(line.trim()){lines.push(line.trim());line='';}
+     }
      pending.length=0;
     }else if(op==='Tm'){
      const y=operands.length>=6?operands[operands.length-1]:undefined;
