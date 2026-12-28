@@ -109,6 +109,17 @@ function realPath(path: string): string {
   }
 }
 
+/** Node puts the absolute host path in its error text, so only the relative path is passed on. */
+function onDisk<T>(path: string, work: () => T): T {
+  try { return work(); }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    const reason = code === 'ENOENT' ? 'No such file or folder'
+      : code === 'ENOTDIR' ? 'Not a folder' : `File system error ${code ?? 'unknown'}`;
+    throw new Error(`${reason}: ${path}`);
+  }
+}
+
 /** Application boundary only; this is not an operating-system sandbox. */
 export class Workspace {
   readonly root: string;
@@ -135,7 +146,7 @@ export class Workspace {
     for (const part of relative(this.root, target).split(sep).filter(Boolean)) {
       current = join(current, part);
       // existsSync follows links, so it would miss a link whose destination does not exist.
-      const stat = lstatSync(current, { throwIfNoEntry: false });
+      const stat = onDisk(path, () => lstatSync(current, { throwIfNoEntry: false }));
       if (stat?.isSymbolicLink() || stat?.isFile() && stat.nlink > 1) {
         throw new Error('Linked paths are not allowed');
       }
@@ -146,15 +157,16 @@ export class Workspace {
   }
   canonicalPath(path: string): string { return this.target(path); }
   private raw(path: string): string {
-    const target = this.target(path), stat = lstatSync(target);
+    const target = this.target(path), stat = onDisk(path, () => lstatSync(target));
     if (!stat.isFile() || stat.size > MAX_FILE) throw new Error('File is not bounded text');
-    const content = readFileSync(target);
+    const content = onDisk(path, () => readFileSync(target));
     if (content.includes(0)) throw new Error('Binary file refused');
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(content);
   }
   read(path: string): string { return redact(this.raw(path)); }
   private names(path: string): string[] {
-    return readdirSync(this.target(path)).sort().filter(name => {
+    const target = this.target(path);
+    return onDisk(path, () => readdirSync(target)).sort().filter(name => {
       try { const p = path === '.' ? name : `${path}/${name}`; this.target(p); return true; } catch { return false; }
     });
   }
@@ -193,7 +205,9 @@ export class Workspace {
     if (typeof content !== 'string' || Buffer.byteLength(content) > MAX_FILE || content.includes('\0')) throw new Error('Invalid proposed text');
     const before = existsSync(target) ? this.raw(path) : null;
     if (redact(content) !== content || before !== null && redact(before) !== before) throw new Error('Potential secret in edit; review outside the agent');
-    if (!lstatSync(dirname(target)).isDirectory()) throw new Error('Parent directory must already exist');
+    const parent = dirname(target);
+    const stat = onDisk(relative(this.root, parent), () => lstatSync(parent, { throwIfNoEntry: false }));
+    if (!stat?.isDirectory()) throw new Error('Parent directory must already exist');
     return { id: randomUUID(), path, before, beforeHash: before === null ? null : hash(before), after: content, afterHash: hash(content), status: 'pending' };
   }
   currentHash(path: string): string | null { return existsSync(this.target(path)) ? hash(this.raw(path)) : null; }
