@@ -9,15 +9,17 @@ const MAX_FILE = 65536;
 const BLOCKED = /^(?:\.git|\.git-credentials|\.env(?:\..*)?|\.ssh|\.aws|\.azure|\.codex|\.claude|\.echo(?:-code|-prime)?|\.netrc|\.npmrc|\.pgpass|node_modules|appdata|credentials?(?:\..*)?|secrets?(?:\..*)?|id_rsa.*|id_ed25519.*|id_ecdsa.*|id_dsa.*|.*\.(?:pem|key|pfx|p12)|AGENTS\.md|CLAUDE\.md)$/i;
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
+const SECRET_NAME = String.raw`secret(?:[_-]?access[_-]?key)?`;
+const CREDENTIAL_NAME = String.raw`(?:api[_-]?key|access[_-]?token|${SECRET_NAME}|password|authorization)`;
 /** A credential name in quotes, as in JSON: the whole quoted value goes, escaped quotes included. */
 const QUOTED_SECRET = new RegExp(
-  String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)`
+  String.raw`(${CREDENTIAL_NAME}`
   + String.raw`["']\s*:\s*(["']))(?:\\(?:\r\n|[\s\S])|(?!\2)[^\\\r\n])+\2`, 'gi');
 const UNQUOTED_NAME_QUOTED_SECRET = new RegExp(
-  String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(["'])`
+  String.raw`(${CREDENTIAL_NAME}\s*[=:]\s*)(["'])`
   + String.raw`(?![\s,;}"'])(?:\\[^\r\n]|(?!\2)[^\\\r\n])+\2`, 'gi');
 const ESCAPED_QUOTED_SECRET = new RegExp(
-  String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)\\(["'])`
+  String.raw`(${CREDENTIAL_NAME}\s*[=:]\s*)\\(["'])`
   + String.raw`(?:\\(?:\r\n|[\s\S])|(?!\2)[^\\\r\n])+\\\2`, 'gi');
 export function redact(text: string): string {
   // Key blocks go first: a quoted value may hold only the BEGIN line of a key split over literals.
@@ -26,7 +28,7 @@ export function redact(text: string): string {
     .replace(UNQUOTED_NAME_QUOTED_SECRET, '$1$2[REDACTED]$2')
     .replace(ESCAPED_QUOTED_SECRET, (_match, prefix: string, quote: string) => `${prefix}\\${quote}[REDACTED]\\${quote}`);
   return text.replace(/(authorization\s*[=:])[ \t]*(["']?)[ \t]*(?:basic|bearer)\b[ \t]+[^\s"',;}]+(?=["'\s,;}]|$)/gi, '$1 $2[REDACTED]')
-    .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(?!\\["'])(["']?)[^\s"',;}]+/gi, '$1$2[REDACTED]')
+    .replace(new RegExp(String.raw`(${CREDENTIAL_NAME}\s*[=:]\s*)(?!\\["'])(["']?)[^\s"',;}]+`, 'gi'), '$1$2[REDACTED]')
     .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[REDACTED]')
     .replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
 }
