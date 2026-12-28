@@ -70,6 +70,12 @@ const supportedCharset = (label: string | undefined): string | undefined => {
   if (!label) return undefined;
   try { new TextDecoder(label); return label; } catch { return undefined; }
 };
+// A declaration readable as single bytes cannot be UTF-16, whatever it names.
+const declaredCharset = (label: string | undefined): string | undefined => {
+  const charset = supportedCharset(label);
+  return charset && !new TextDecoder(charset).encoding.startsWith('utf-16') ? charset : undefined;
+};
+const UTF8_MARK = Buffer.from([0xef, 0xbb, 0xbf]);
 const redirectLocation = (value: string): string => {
   const bytes = [...value].map(character => character.charCodeAt(0));
   if (!bytes.some(byte => byte >= 0x80) || bytes.some(byte => byte > 0xff)) return value;
@@ -90,11 +96,9 @@ const htmlCharset = (body: Buffer): string | undefined => {
 const XML_TYPE = /^[^;]*[/+]xml\s*(?:;|$)/i;
 const XML_ENCODING = /^<\?xml(?=\s)[^>]*?\sencoding\s*=\s*(?:"([^"]+)"|'([^']+)')/i;
 // The declaration must be the very first bytes, so a document that opens with a byte-order mark stays UTF-8.
-// A declaration readable as single bytes cannot be UTF-16, whatever it names.
 const xmlCharset = (body: Buffer): string | undefined => {
   const match = XML_ENCODING.exec(body.subarray(0, 1024).toString('latin1'));
-  const charset = supportedCharset(match?.[1] ?? match?.[2]);
-  return charset && !new TextDecoder(charset).encoding.startsWith('utf-16') ? charset : undefined;
+  return declaredCharset(match?.[1] ?? match?.[2]);
 };
 // Characters for the numeric references 128 to 159, which HTML reads through windows-1252.
 // The five numbers that table leaves undefined (129, 141, 143, 144 and 157) stand for themselves.
@@ -210,7 +214,10 @@ export const webFetch: ToolModule = {
       if (!TEXT_TYPES.test(contentType)) throw new ToolRefused(`This page is a binary download (${contentType.split(';')[0].slice(0, 80)}); only text, HTML, JSON and XML can be read`);
       if (response.body.includes(0)) throw new ToolRefused('This page is binary content; only text can be read');
       const html = /html/i.test(contentType) || /^\s*<(?:!doctype|html)/i.test(response.body.toString('latin1'));
-      const named = charsetFrom(contentType) ?? (html ? htmlCharset(response.body) : undefined);
+      // As in a browser, a UTF-8 byte-order mark wins over the header and every declaration.
+      const marked = response.body.subarray(0, 3).equals(UTF8_MARK) ? 'utf-8' : undefined;
+      const named = marked ?? charsetFrom(contentType)
+        ?? (html ? declaredCharset(htmlCharset(response.body)) : undefined);
       const xml = !html && XML_TYPE.test(contentType);
       const charset = supportedCharset(named) ?? (xml ? xmlCharset(response.body) : undefined);
       const raw = new TextDecoder(charset ?? 'utf-8').decode(response.body);
