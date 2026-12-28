@@ -7,7 +7,7 @@ import {runTurn,type TurnResult,type Persona} from '../code/agent.js';
 import {AUTO_ID,isChatProvider,isModelId,VARIANT_ARG,type ModelId,type ModelRouter,type AnswerInfo,type RouteInfo} from '../code/model-factory.js';
 import {ProviderDeclinedError} from '../code/providers.js';
 import {detectRefusal,type RefusalDetection} from '../code/refusal.js';
-import {checkClaims,extractClaims,type Claim} from '../code/claims.js';
+import {checkClaims,extractClaims,supportsClaim,type Claim} from '../code/claims.js';
 import type {Model} from '../code/model.js';
 import {abortable,throwIfAborted} from '../code/cancellation.js';
 import type {PersonalityForge,CatalogLoader,Selection} from './personality.js';
@@ -242,9 +242,8 @@ export class SharedChat {
    const verified=!unverified.has(c.start);
    let source:string|null=null;
    if(verified){
-    const needle=c.value.toLowerCase();
-    const hit=tools.findIndex(t=>t.detail.toLowerCase().includes(needle)||(c.kind==='path'&&t.detail.toLowerCase().includes(needle.split(/[\\/]/).at(-1)!)));
-    source=hit>=0?`tool result ${hit+1} (${tools[hit].action})`:prompt.toLowerCase().includes(needle)?'the user\'s message':'this turn\'s evidence';
+    const hit=tools.findIndex(t=>supportsClaim(c,t.detail));
+    source=hit>=0?`tool result ${hit+1} (${tools[hit].action})`:supportsClaim(c,prompt)?'the user\'s message':null;
    }
    return {...c,verified,source};
   });

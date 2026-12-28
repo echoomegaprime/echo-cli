@@ -75,22 +75,27 @@ export function supported(claim: Claim, corpus: string): boolean {
   return corpus.includes(value);
 }
 
+/** True when one evidence item supports the claim under the same normalization used by checkClaims. */
+export function supportsClaim(claim: Claim, evidence: string): boolean {
+  if (typeof evidence !== 'string' || !evidence) return false;
+  const given = evidence.toLowerCase();
+  const plain = (s: string) => s.replace(/\\/g, '/').replace(CONTROL, ' ');
+  const corpus = plain(given);
+  const unescaped = plain(given.replace(/\\[ntr]/g, ' '));
+  return supported(claim, corpus)
+    || (!claim.value.startsWith('#') && supported(claim, unescaped));
+}
+
 /** Checks every claim in `answer` against the texts the model was given this turn. Counts are safe to log; `unverified` carries the values for the UI only. */
 export function checkClaims(answer: string, context: readonly string[]): ClaimReport {
   const given = context.filter(c => typeof c === 'string').join('\n').toLowerCase();
-  const plain = (s: string) => s.replace(/\\/g, '/').replace(CONTROL, ' ');
-  const corpus = plain(given);
-  // `\n` is a line break in JSON text but a separator plus a letter in a Windows path, so names are
-  // looked up in both readings. Ticket numbers keep the first reading only.
-  const unescaped = plain(given.replace(/\\[ntr]/g, ' '));
   const claims = extractClaims(answer);
   const byKind: ClaimReport['byKind'] = {};
   const unverified: Claim[] = [];
   for (const claim of claims) {
     const entry = (byKind[claim.kind] ??= { total: 0, unverified: 0 });
     entry.total++;
-    const found = supported(claim, corpus)
-      || (!claim.value.startsWith('#') && supported(claim, unescaped));
+    const found = supportsClaim(claim, given);
     if (!found) { entry.unverified++; unverified.push(claim); }
   }
   return { total: claims.length, verified: claims.length - unverified.length, unverified, byKind };
