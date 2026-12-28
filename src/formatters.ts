@@ -121,7 +121,8 @@ function formatTextValue(value: unknown): string {
 
 function truncate(str: string, max: number): string {
   if (str.length <= max) return str;
-  return str.slice(0, max - 3) + '...';
+  // Drop a high surrogate left at the cut so a character is never split in half.
+  return str.slice(0, max - 3).replace(/[\uD800-\uDBFF]$/, '') + '...';
 }
 
 function indent(str: string, spaces: number): string {
