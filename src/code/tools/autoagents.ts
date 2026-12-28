@@ -55,7 +55,9 @@ export function promptSha256(prompt:string):string{return createHash('sha256').u
 /** Turns the model's suggested name into the contract slug (`^[a-z0-9][a-z0-9-]{1,62}$`), or undefined when nothing usable remains. */
 export function slugName(value:unknown):string|undefined{
  if(typeof value!=='string')return undefined;
- const slug=value.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').replace(/-{2,}/g,'-').slice(0,AUTOAGENT_LIMITS.name);
+ const plain=value.normalize('NFKD').replace(/[̀-ͯ]/g,'').toLowerCase();
+ const slug=plain.replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').replace(/-{2,}/g,'-')
+  .slice(0,AUTOAGENT_LIMITS.name);
  return ADK_CREATE_NAME.test(slug)?slug:undefined;
 }
 /** Builds the lookup over the authenticated SDK broker. Tier comes from the verified cap detail (`sdk.read`), not a search hint;
