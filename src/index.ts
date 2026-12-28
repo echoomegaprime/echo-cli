@@ -235,6 +235,11 @@ engineCmd
       if (cmdOpts.domain !== undefined) {
         return client.engineDomainQuery(cmdOpts.domain, question);
       }
+      // The built-in default "general" names no particular domain, so it stays a broad query
+      const savedDomain = config.get('defaultDomain');
+      if (savedDomain && savedDomain !== 'general') {
+        return client.engineDomainQuery(savedDomain, question);
+      }
       // Use search for broad queries (semantic + keyword across all engines)
       return client.engineSearch(question, 5);
     }, opts);
