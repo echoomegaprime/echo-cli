@@ -76,6 +76,14 @@ describe('offline helper',()=>{
  });
 });
 
+describe('malformed request targets',()=>{
+ it('answers 400 and keeps serving',async()=>{
+  const w=await world();
+  for(const path of ['//','//[','///','http://['])expect(await new Promise<number>((resolve,reject)=>{const {hostname,port}=new URL(w.server.url);const req=httpRequest({hostname,port,path},res=>{res.resume();resolve(res.statusCode!);});req.on('error',reject);req.end();}),path).toBeGreaterThanOrEqual(400);
+  expect((await fetch(w.server.url)).status).toBe(200);
+ });
+});
+
 describe('Lyra relay admission',()=>{
  it('puts no bridge credential on the page',async()=>{
   const w=await world();expect(w.html).not.toContain(SECRET);

@@ -103,7 +103,9 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
   const send=(status:number,value:unknown)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};
   const expectedOrigin=externalOrigin??url;
   if(req.headers.host!==new URL(expectedOrigin).host){send(403,{error:'Unrecognized host'});return;}
-  const path=new URL(req.url??'/',url).pathname;
+  // A target such as // or //[ has no usable host, so it does not parse; a throw here would end the process.
+  let path:string;
+  try{path=new URL(req.url??'/',url).pathname;}catch{send(400,{error:'Invalid request target'});return;}
   if(path==='/inject'||path.startsWith('/inject/')){
    const page=samePageSession(pageCookie(req)),site=req.headers['sec-fetch-site'];
    await inject.handle(req,res,path.slice('/inject'.length),page&&(site===undefined||site==='same-origin')&&(req.headers.origin===undefined?req.method==='GET':req.headers.origin===expectedOrigin));return;
