@@ -71,8 +71,11 @@ function boundedText(value:unknown):string{
  if(Buffer.byteLength(value,'utf8')>BROWSER_TEXT_MAX)throw new BrowserError(400,'Text exceeds the 64 KiB limit'); // bytes, not UTF-16 units
  return value;
 }
-/** Bounded JSON body read shared by /rpc and /status: the relay never gets to stream more than `maxBytes` into memory. */
-async function readJson(response:Response,maxBytes:number):Promise<unknown>{
+/** Bounded JSON body read shared by /rpc and /status: the relay never gets to stream more than `maxBytes` into memory.
+ *  `ended` names the error to report when the caller or the time limit stopped the body. */
+async function readJson(
+ response:Response,maxBytes:number,ended:()=>BrowserError|undefined=()=>undefined,
+):Promise<unknown>{
  const reader=response.body?.getReader();const chunks:Uint8Array[]=[];let size=0;
  try{
   if(reader)for(;;){
@@ -80,9 +83,17 @@ async function readJson(response:Response,maxBytes:number):Promise<unknown>{
    if(size>maxBytes)throw new BrowserError(502,'Relay response exceeds the '+Math.round(maxBytes/1024)+' KiB limit');
    chunks.push(value);
   }
- }catch(error){if(error instanceof BrowserError)throw error;throw new BrowserError(504,'Relay response was interrupted');}
+ }catch(error){
+  if(error instanceof BrowserError)throw error;
+  throw ended()??new BrowserError(504,'Relay response was interrupted');
+ }
  finally{await reader?.cancel().catch(()=>undefined);}
- try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return undefined;}
+ try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}
+ catch{
+  // An abort can end the body early without a read error.
+  const stopped=ended();if(stopped)throw stopped;
+  return undefined;
+ }
 }
 export interface BrowserTab {id:number;url:string;title:string;active:boolean;windowId?:number;incognito?:boolean}
 export interface BrowserSnapshot {tab:number;url:string;title:string;text:string;nodes:unknown[];screenshot?:string;metrics?:Record<string,number>;screenshotReason?:string}
@@ -98,15 +109,22 @@ export class BrowserClient {
   const url=new URL('/rpc',this.origin);
   if(url.origin!==this.origin.origin)throw new BrowserError(400,'Relay route refused');
   let response:Response;
+  // The caller's signal and the time limit also cover the body, so both phases report them alike.
+  const limit=deadlineSignal(ms,signal);
+  const ended=():BrowserError|undefined=>{
+   if(signal?.aborted)return new BrowserError(499,'Interrupted');
+   if(!limit.aborted)return undefined;
+   const seconds=Math.round(ms/1000);
+   return new BrowserError(504,'ShadowGlass relay timed out after '+seconds+' s; outcome unknown');
+  };
   try{
    response=await fetch(url,{method:'POST',redirect:'error',headers:{accept:'application/json','content-type':'application/json'},
-    body:JSON.stringify({type,...args}),signal:deadlineSignal(ms,signal)});
-  }catch(error){
-   if(signal?.aborted)throw new BrowserError(499,'Interrupted');
-   if(error instanceof Error&&error.name==='TimeoutError')throw new BrowserError(504,'ShadowGlass relay timed out after '+Math.round(ms/1000)+' s; outcome unknown');
+    body:JSON.stringify({type,...args}),signal:limit});
+  }catch{
+   const stopped=ended();if(stopped)throw stopped;
    throw new BrowserError(502,'ShadowGlass relay unreachable at '+this.origin.origin+' (is the EchoShadowGlass-Relay-Forge tunnel up and the side panel open?)');
   }
-  const data=obj(await readJson(response,maxBytes));
+  const data=obj(await readJson(response,maxBytes,ended));
   if(response.status===503||data.error==='ext_offline')throw new BrowserError(502,'ShadowGlass extension is not connected; open the side panel on the Commander\'s Chrome');
   if(!response.ok)throw new BrowserError(response.status<500?400:502,'Relay answered HTTP '+response.status);
   if(data.ok!==true){
