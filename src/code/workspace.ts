@@ -28,6 +28,10 @@ const NAMED_SECRET = new RegExp(
   + String.raw`(?!\\["'])(["']?)` + PLAIN_VALUE, 'gi');
 /** No word boundary: the shape is distinct, and an escaped line break may put a letter before it. */
 const GITHUB_FINE_GRAINED_TOKEN = /github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59,}/g;
+/** Not inside a word, as in task_test_, but directly after an escaped line break or tab, as in JSON. */
+const STRIPE_OR_SLACK_TOKEN = new RegExp(
+  String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))`
+  + String.raw`(?:sk_(?:live|test)_[A-Za-z0-9]{16,}|xox[abopsr]-[A-Za-z0-9-]{10,})`, 'g');
 export function redact(text: string): string {
   // Key blocks go first: a quoted value may hold only the BEGIN line of a key split over literals.
   text = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]')
@@ -38,6 +42,7 @@ export function redact(text: string): string {
     .replace(NAMED_SECRET, '$1$2[REDACTED]')
     .replace(GITHUB_FINE_GRAINED_TOKEN, '[REDACTED]')
     .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[REDACTED]')
+    .replace(STRIPE_OR_SLACK_TOKEN, '[REDACTED]')
     .replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
 }
 type RedactionSpan = { startLine: number; extraLines: number };
