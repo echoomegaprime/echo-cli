@@ -90,7 +90,7 @@ const DECADE_GENRE='(?:synthwave|rock|pop|disco|funk|hip[- ]hop)';
 /** The first length in a brief. Seconds directly after the minutes ("2 minutes and 30 seconds") belong to the same length;
  * a length named later ("a 10 second clip, then a 5 second clip") does not. */
 const DURATION=new RegExp('\\b'+AMOUNT+'[- ]?(?:(m|mins?|minutes?)'
- +'(?:(?:-|\\s+)?(?:and(?:-|\\s+))?'+AMOUNT+'[- ]?(?!(?:s)\\s+'+DECADE_GENRE+'\\b)'+SECONDS+')?|'+SECONDS+')\\b','gi');
+ +'(?![- ]?(?:tall|above|below|away)\\b)(?:(?:-|\\s+)?(?:and(?:-|\\s+))?'+AMOUNT+'[- ]?(?!(?:s)\\s+'+DECADE_GENRE+'\\b)'+SECONDS+')?|'+SECONDS+')\\b','gi');
 const DECADE=/^(?:70|80|90)s$/i;
 function amount(text:string):number{
  if(/^\d/.test(text))return Number(text);
