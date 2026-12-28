@@ -52,8 +52,12 @@ const hasWhole = (corpus: string, name: string, joins: string) => {
   const before = name.startsWith('/') ? '' : `(?<!${joins})`; // a rooted path may follow a host name
   return new RegExp(`${before}${escapeRegExp(name)}(?!\\w)`).test(corpus);
 };
+/** Spaces out the leading numbers of a compact JSON list, whose commas separate values and never group digits. */
+const separateListValues = (s: string) =>
+  s.replace(/\[[-+.\de,]+(?:\]|,(?=[^\s\d]))/g, list => list.replace(/,/g, ', '));
 const normalizeGroupedNumbers = (s: string) =>
-  s.replace(/(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(?!\d)/g, value => value.replace(/,/g, ''));
+  separateListValues(s)
+    .replace(/(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(?!\d)/g, value => value.replace(/,/g, ''));
 
 /** True when the claim's value can be read from the evidence corpus (case-insensitive; paths also by basename; quantities by their number). */
 export function supported(claim: Claim, corpus: string): boolean {
