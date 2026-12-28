@@ -13,6 +13,7 @@ export const echoMemory: ToolModule = {
       kind: { type: 'string', max: 40, description: 'Optional kind filter, e.g. decision, fact, lesson' },
     },
   },
+  cacheResult: result => !('crystal_error' in result),
   available: env => env.sdk ? { available: true } : { available: false, reason: 'SDK gate not attached; memory needs ' + RECALL_CAP },
   async run(args, env, signal) {
     if (!env.sdk) throw new Error('SDK gate not attached');
