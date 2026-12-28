@@ -13,6 +13,9 @@ const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVA
 const QUOTED_SECRET = new RegExp(
   String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)`
   + String.raw`["']\s*:\s*(["']))(?:\\(?:\r\n|[\s\S])|(?!\2)[^\\\r\n])+\2`, 'gi');
+const UNQUOTED_NAME_QUOTED_SECRET = new RegExp(
+  String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(["'])`
+  + String.raw`(?![\s,;}"'])(?:\\[^\r\n]|(?!\2)[^\\\r\n])+\2`, 'gi');
 const ESCAPED_QUOTED_SECRET = new RegExp(
   String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)\\(["'])`
   + String.raw`(?:\\(?:\r\n|[\s\S])|(?!\2)[^\\\r\n])+\\\2`, 'gi');
@@ -20,6 +23,7 @@ export function redact(text: string): string {
   // Key blocks go first: a quoted value may hold only the BEGIN line of a key split over literals.
   text = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]')
     .replace(QUOTED_SECRET, '$1[REDACTED]$2')
+    .replace(UNQUOTED_NAME_QUOTED_SECRET, '$1$2[REDACTED]$2')
     .replace(ESCAPED_QUOTED_SECRET, (_match, prefix: string, quote: string) => `${prefix}\\${quote}[REDACTED]\\${quote}`);
   return text.replace(/(authorization\s*[=:])[ \t]*(["']?)[ \t]*(?:basic|bearer)\b[ \t]+[^\s"',;}]+(?=["'\s,;}]|$)/gi, '$1 $2[REDACTED]')
     .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(?!\\["'])(["']?)[^\s"',;}]+/gi, '$1$2[REDACTED]')
@@ -53,6 +57,7 @@ function redactionSpans(text: string): RedactionSpan[] {
   }
   const inKey = (start: number, end: number) => keySpans.some(span => start < span.end && end > span.start);
   addMatches(QUOTED_SECRET, inKey);
+  addMatches(UNQUOTED_NAME_QUOTED_SECRET, inKey);
   addMatches(ESCAPED_QUOTED_SECRET, inKey);
   return spans.sort((a, b) => a.startLine - b.startLine);
 }
