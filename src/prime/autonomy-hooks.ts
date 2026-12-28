@@ -8,13 +8,19 @@ import {abortable,throwIfAborted} from '../code/cancellation.js';
 
 export interface AutonomyActivity {state:string;message:string;receiptId?:string}
 export interface BeforeTurn {context:string;role?:RoleState;activity:AutonomyActivity[]}
+/** Cuts at max units, but leaves out a character whose two halves lie on both sides of the cut. */
+function wholeCharacters(value:string,max:number):string{
+ return value.slice(0,(value.codePointAt(max-1)??0)>0xffff?max-1:max);
+}
 /** Deliberately narrow extraction: tentative prose and questions are not decisions. */
 export function replyCapture(reply:string):{kind:'decision'|'task';content:string}|undefined{
  const lines=reply.split('\n').map(s=>s.trim()).filter(Boolean);
  for(const line of lines){
   if(/\b(might|maybe|could|consider|propos\w*)\b|\?/i.test(line))continue;
-  if(/^(?:[-*]\s*)?(?:decision|decided|we decided):\s*\S/i.test(line))return {kind:'decision',content:line.slice(0,1500)};
-  if(/^(?:[-*]\s*)?(?:task|todo|next step):\s*\S/i.test(line))return {kind:'task',content:line.slice(0,1500)};
+  if(/^(?:[-*]\s*)?(?:decision|decided|we decided):\s*\S/i.test(line))
+   return {kind:'decision',content:wholeCharacters(line,1500)};
+  if(/^(?:[-*]\s*)?(?:task|todo|next step):\s*\S/i.test(line))
+   return {kind:'task',content:wholeCharacters(line,1500)};
  }return undefined;
 }
 export class PrimeAutonomyHooks {
@@ -51,8 +57,12 @@ export class PrimeAutonomyHooks {
   throwIfAborted(ctx.signal);
   const answers=messages.filter(m=>m.role==='assistant').flatMap(m=>{try{const a=record(JSON.parse(m.content));return a.action==='final'&&typeof a.content==='string'?[a.content]:[];}catch{return [];}});
   if(answers.length&&answers.length%this.summaryEvery===0){
-   const summary='session_summary: Recent assistant assertions, not independently verified.\n'+answers.slice(-this.summaryEvery).map(a=>a.slice(0,500)).join('\n');
-   activity.push(this.activity(await abortable(()=>this.ecf.capture({kind:'note',content:summary.slice(0,3900)},ctx),ctx.signal)));
+   const recent=answers.slice(-this.summaryEvery).map(a=>wholeCharacters(a,500)).join('\n');
+   const summary='session_summary: Recent assistant assertions, not independently verified.\n'
+    +recent;
+   const content=wholeCharacters(summary,3900);
+   activity.push(this.activity(await abortable(
+    ()=>this.ecf.capture({kind:'note',content},ctx),ctx.signal)));
   }
   return activity;
  }
