@@ -78,6 +78,8 @@ function redact(text: string): string {
 }
 
 const SECRET_FIELD_RE = /^(?:x-echo-api-key|authorization|api[_-]?key)$/i;
+/** Prefixed names (openai_api_key, Proxy-Authorization) also label flags and schemas: only text is secret. */
+const PREFIXED_SECRET_FIELD_RE = /(?:authorization|api[_-]?key)$/i;
 
 function redactResult(value: unknown): unknown {
   if (typeof value === 'string') return redact(value);
@@ -86,7 +88,8 @@ function redactResult(value: unknown): unknown {
     const result: Json = {};
     for (const [key, entry] of Object.entries(value)) {
       const redactedKey = redact(key);
-      const secretField = SECRET_FIELD_RE.test(key);
+      const secretField = SECRET_FIELD_RE.test(key)
+        || (typeof entry === 'string' && entry !== '' && PREFIXED_SECRET_FIELD_RE.test(key));
       const liveKeyField = apiKey.length >= 6 && key === apiKey;
       result[redactedKey] = secretField || liveKeyField ? '[REDACTED]' : redactResult(entry);
     }
