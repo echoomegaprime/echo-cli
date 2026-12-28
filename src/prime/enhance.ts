@@ -89,10 +89,11 @@ function extractJson(text:string):string{
 const normalise=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 /** Phrases of the enhanced text that do not appear in the original: the honest "what I added" list when the model gives none. */
 export function derivedAdditions(original:string,enhanced:string):string[]{
- const base=normalise(original),out:string[]=[];
+ // The spaces around both sides keep the match on whole words: "rain" is not in "train".
+ const base=' '+normalise(original)+' ',out:string[]=[];
  for(const part of enhanced.split(/[,;.\n]+|\s[-–—]\s|\[|\]/)){
   const phrase=part.trim();if(phrase.length<3)continue;
-  const key=normalise(phrase);if(!key||base.includes(key))continue;
+  const key=normalise(phrase);if(!key||base.includes(' '+key+' '))continue;
   if(!out.some(o=>normalise(o)===key))out.push(phrase.slice(0,120));
   if(out.length>=12)break;
  }
