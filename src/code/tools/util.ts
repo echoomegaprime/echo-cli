@@ -102,7 +102,7 @@ function shrink(value: unknown, limits: Limits, depth: number): unknown {
       limits.room -= 1;
       items.push(shrink(item, limits, depth + 1));
     }
-    return value.length > perArray ? [...items, `…[${value.length - perArray} more items omitted]`] : items;
+    return items.length < value.length ? [...items, `…[${value.length - items.length} more items omitted]`] : items;
   }
   if (value && typeof value === 'object') {
     const before = lost.get(value);
@@ -136,11 +136,11 @@ export function compact(value: unknown, budgetChars: number): unknown {
     return limits.room >= 0 && JSON.stringify(out).length <= budgetChars ? { out } : undefined;
   };
   const render = (perObject: number) => {
-    let perString = Math.max(200, Math.floor(budgetChars / 2)), perArray = 20;
+    let perString = Math.max(200, Math.floor(budgetChars / 2)), perArray = Infinity;
     let found = attempt(perString, perArray, perObject);
     while (!found && (perString > 80 || perArray > 3)) {
       perString = Math.max(80, Math.floor(perString / 2));
-      perArray = Math.max(3, Math.floor(perArray / 2));
+      perArray = perArray === Infinity ? 20 : Math.max(3, Math.floor(perArray / 2));
       found = attempt(perString, perArray, perObject);
     }
     return found;
