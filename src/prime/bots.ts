@@ -27,6 +27,7 @@ const AGENT=/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 const PLUGIN=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 const CAPABILITY=/^echo\.[A-Za-z0-9_.-]{1,180}$/;
 const MODES=['personal','team'] as const;
+const REDACTION_PLACEHOLDER=/\[REDACTED/;
 const debug=debuglog('echo-prime');
 /** Carries an HTTP status so the Prime server answers 4xx/5xx instead of a blanket 400, plus the contract error code when the service named one. */
 export class BotsError extends WorkspaceHttpError {constructor(status:number,message:string,public code?:string,public outcomeUnknown=false,public details?:unknown){super(status,message);}}
@@ -149,7 +150,11 @@ export function parseBotUpdate(input:unknown):BotUpdateBody{
  if('name' in data)body.name=requiredText(data.name,'bot name',BOTS_LIMITS.name).trim();
  if('mode' in data){if(!(MODES as readonly unknown[]).includes(data.mode))throw new BotsError(400,'Invalid bot mode');body.mode=data.mode as 'personal'|'team';}
  if('schedule' in data)body.schedule=parseBotSchedule(data.schedule);
- if('instruction' in data)body.instruction=data.instruction===null?null:optionalText(data.instruction,'instruction',BOTS_LIMITS.text);
+ if('instruction' in data){
+  const instruction=data.instruction===null?null:optionalText(data.instruction,'instruction',BOTS_LIMITS.text);
+  if(typeof instruction==='string'&&REDACTION_PLACEHOLDER.test(instruction))throw new BotsError(400,'Bot instruction contains a redaction placeholder; edit the complete instruction before saving');
+  body.instruction=instruction;
+ }
  if('plugins' in data){
   if(!Array.isArray(data.plugins)||data.plugins.length>BOTS_LIMITS.plugins||data.plugins.some(p=>typeof p!=='string'||!PLUGIN.test(p)))throw new BotsError(400,'Invalid bot plugins');
   body.plugins=[...new Set(data.plugins as string[])];
