@@ -87,9 +87,12 @@ const AMOUNT='(\\d{1,3}(?:\\.\\d+)?|(?:'+TENS_WORD+')(?:[- ](?:'+UNIT_WORD+'))?|
  +TEEN_WORD+'|'+UNIT_WORD+')';
 const SECONDS='(?:s|secs?|seconds?)';
 const DECADE_GENRE='(?:synthwave|rock|pop|disco|funk|hip[- ]hop)';
+/** A bare m before one of these words is metres ("a 3 m tall robot", "5 m above a river"), not minutes. */
+const DISTANCE_WORD='(?:tall|above|below|away)';
 /** The first length in a brief. Seconds directly after the minutes ("2 minutes and 30 seconds") belong to the same length;
  * a length named later ("a 10 second clip, then a 5 second clip") does not. */
-const DURATION=new RegExp('\\b'+AMOUNT+'[- ]?(?:(m|mins?|minutes?)'
+const DURATION=new RegExp('\\b'+AMOUNT
+ +'[- ]?(?:(m(?!(?:-|\\s+)'+DISTANCE_WORD+'\\b)|mins?|minutes?)'
  +'(?:(?:-|\\s+)?(?:and(?:-|\\s+))?'+AMOUNT+'[- ]?(?!(?:s)\\s+'+DECADE_GENRE+'\\b)'+SECONDS+')?|'+SECONDS+')\\b','gi');
 const DECADE=/^(?:70|80|90)s$/i;
 function amount(text:string):number{
