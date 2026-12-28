@@ -70,6 +70,11 @@ const supportedCharset = (label: string | undefined): string | undefined => {
   if (!label) return undefined;
   try { new TextDecoder(label); return label; } catch { return undefined; }
 };
+const redirectLocation = (value: string): string => {
+  const bytes = [...value].map(character => character.charCodeAt(0));
+  if (!bytes.some(byte => byte >= 0x80) || bytes.some(byte => byte > 0xff)) return value;
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bytes)); } catch { return value; }
+};
 const htmlCharset = (body: Buffer): string | undefined => {
   const start = body.subarray(0, 8192).toString('latin1');
   const direct = /<meta\b[^>]*\bcharset\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'/>]+))/i.exec(start);
@@ -183,7 +188,7 @@ export const webFetch: ToolModule = {
         const location = response.headers.location;
         if (!location) throw new Error(`Redirect (HTTP ${response.status}) without a Location header`);
         if (hop === FETCH_MAX_REDIRECTS) throw new ToolRefused(`The page redirected more than ${FETCH_MAX_REDIRECTS} times`);
-        current = new URL(location, url).toString(); continue;
+        current = new URL(redirectLocation(location), url).toString(); continue;
       }
       if (response.status !== 200) throw new Error(`Web page returned HTTP ${response.status}`);
       const contentType = response.headers['content-type'] ?? 'application/octet-stream';
