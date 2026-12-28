@@ -97,7 +97,7 @@
     var attrs = ['data-view', 'data-testid', 'data-action', 'name'];
     for (var i = 0; i < attrs.length; i++) {
       var v = el.getAttribute && el.getAttribute(attrs[i]);
-      if (v) return el.tagName.toLowerCase() + '[' + attrs[i] + '="' + v.replace(/"/g, '\\"') + '"]';
+      if (v) return el.tagName.toLowerCase() + '[' + attrs[i] + '="' + v.replace(/["\\]/g, '\\$&') + '"]';
     }
     var parts = [], cur = el;
     while (cur && cur !== document.body && parts.length < 6) {
