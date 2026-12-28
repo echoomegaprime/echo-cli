@@ -14,6 +14,9 @@ export interface TaskClassification { task: TaskClass; confidence: number; reaso
 /** A rule with several patterns counts once, however many of them match. */
 interface Rule { name: string; weight: number; re: RegExp | RegExp[] }
 const CODE_FENCE = /```[\s\S]*?```/g;
+const CODE_EXT = 'ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|cs|cpp|cc|c|h|hpp|rb|php|sh|ps1'
+  + '|sql|css|scss|html|vue|svelte|toml|yaml|yml';
+const CODE_FILE = String.raw`[\w.-]+\.(?:${CODE_EXT})\b`;
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -118,7 +121,12 @@ const RULES: Record<TaskClass, Rule[]> = {
       // The Go language: capital G, and not the verb opening a sentence ("Go home").
       /\bGo\b(?<!(?:^|[.!?\n"'“‘])[\s*-]*Go)/,
     ] },
-    { name: 'code path', weight: 2, re: /(?:^|[\s"'(`])(?:[\w.-]+\/)*[\w.-]+\.(?:ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|cs|cpp|cc|c|h|hpp|rb|php|sh|ps1|sql|css|scss|html|vue|svelte|toml|yaml|yml)\b/ },
+    { name: 'code path', weight: 2, re: [
+      new RegExp(/(?:^|[\s"'(`])(?:[\w.-]+\/)*/.source + CODE_FILE),
+      // A full path starts at /, ~ or a drive. A folder named next.js does not make notes.txt code.
+      new RegExp(/(?:^|[\s"'(`])(?:\/|(?:~|[A-Za-z]:)[\\/])(?:[\w.-]+[\\/])*/.source
+        + CODE_FILE + /(?![\w-]*[\\/.]\w)/.source),
+    ] },
     { name: 'error message', weight: 1.5, re: /\b(?:error|failing|fails|failed|broken|crash(?:es|ed|ing)?)\b.{0,40}\b(?:test|build|compile|import|module|function|script|deploy|ci)\b/i },
     // Grok draft (wrap.sh, 2026-11-04): "fix/debug/refactor/implement ... function/class/bug/error/test", and inline code (an assignment or a call).
     { name: 'fix target', weight: 2.5, re: /\b(?:fix|debug|refactor|implement|patch)\b.{0,48}\b(?:function|class|bug|error|test|build|module|handler|endpoint)s?\b/i },
