@@ -167,13 +167,20 @@ export function findMedia(result:unknown):MediaSource[]{
    const blob=b as Record<string,unknown>,type=normalizeType(blob.mimeType??blob.mime_type);
    if(type&&typeof blob.data==='string'&&blob.data.length>=16)inline.push({kind:'base64',data:blob.data,type,key});
   }
-  for(const key of URL_KEYS){
-   const v=o[key];if(typeof v!=='string'||!v)continue;
-   if(v.startsWith('data:')){const m=DATA_URL.exec(v.slice(0,200));if(m)inline.push({kind:'base64',data:v.slice(m[0].length),type:normalizeType(m[1])??hint,key});continue;}
-   if(v.length>4096)continue;
+  const addUrl=(v:unknown,key:string)=>{
+   if(typeof v!=='string'||!v)return;
+   if(v.startsWith('data:')){
+    const m=DATA_URL.exec(v.slice(0,200));
+    if(m)inline.push({kind:'base64',data:v.slice(m[0].length),type:normalizeType(m[1])??hint,key});
+    return;
+   }
+   if(v.length>4096)return;
    if(/^https?:\/\//i.test(v)||v.startsWith('/'))links.push({kind:'url',url:v,type:hint,key});
+  };
+  for(const key of URL_KEYS)addUrl(o[key],key);
+  for(const key of URL_LIST_KEYS){
+   const v=o[key];if(Array.isArray(v))for(const u of v.slice(0,4))addUrl(u,key);
   }
-  for(const key of URL_LIST_KEYS){const v=o[key];if(Array.isArray(v))for(const u of v.slice(0,4))if(typeof u==='string'&&u.length<=4096&&(/^https?:\/\//i.test(u)||u.startsWith('/')))links.push({kind:'url',url:u,type:hint,key});}
   for(const key of PATH_KEYS){const v=o[key];if(typeof v==='string'&&isAbsolute(v)&&!v.startsWith('//')&&v.length<=1024&&EXT_TYPE[extname(v).toLowerCase()])paths.push({kind:'path',path:v,type:hint??EXT_TYPE[extname(v).toLowerCase()],key});}
   for(const [key,v] of Object.entries(o))if(v&&typeof v==='object'&&!TYPE_KEYS.includes(key))walk(v,depth+1);
  };
