@@ -93,10 +93,12 @@ function compact(value:unknown,depth=0,marks={changed:false}):unknown{
  if(entries.length>200){marks.changed=true;out['[not shown]']=(entries.length-200)+' more keys not shown';}
  return out;
 }
-function redactJson(value:unknown):unknown{
+const NAMED_SECRET_KEY=/(?:password|secret|authorization|api[_-]?key|access[_-]?token)$/i;
+function redactJson(value:unknown,key?:string):unknown{
+ if(typeof value==='string'&&key&&value.length>0&&NAMED_SECRET_KEY.test(key))return '[REDACTED]';
  if(typeof value==='string')return redact(value);
- if(Array.isArray(value))return value.map(redactJson);
- if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([key,item])=>[redact(key),redactJson(item)]));
+ if(Array.isArray(value))return value.map(item=>redactJson(item));
+ if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([name,item])=>[redact(name),redactJson(item,name)]));
  return value;
 }
 const seconds=(ms:number)=>Math.round(ms/1000);
