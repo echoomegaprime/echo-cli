@@ -17,6 +17,7 @@ import {BotsClient,parseBotsConfig} from './bots.js';
 import {BrowserClient,parseBrowserConfig} from './browser.js';
 import {AutoAgents,brokerCapabilityLookup} from '../code/tools/autoagents.js';
 import {UploadStore,parseUploadsConfig} from './uploads.js';
+import {parseInjectConfig} from './inject.js';
 import {BuildRunner,parseBuildConfig} from './build.js';
 import {StdioMcp,type StdioConfig} from './stdio.js';
 import {sdkBroker,sdkConnectionConfig,type SdkTools} from './sdk.js';
@@ -32,7 +33,7 @@ import {PrimeAutonomyHooks} from './autonomy-hooks.js';
 import {FleetRoles,parseRolesConfig} from './roles.js';
 import {parseMediaConfig,resolveMediaHost} from './media-collect.js';
 import {MediaOutcomes,prepareOutcomesFile} from './media-outcomes.js';
-interface PrimeConfig {esh?:StdioConfig;sdk?:StdioConfig&{tools:SdkTools;fixedArguments?:Json};steward?:StdioConfig&{tools:StewardTools};workspace?:WorkspaceConfig;publicOrigin?:string;models?:unknown;chat?:unknown;swarm?:unknown;voice?:unknown;adk?:unknown;bots?:unknown;browser?:unknown;uploads?:unknown;tools?:unknown;build?:unknown;autonomy?:unknown;roles?:unknown;media?:unknown}
+interface PrimeConfig {esh?:StdioConfig;sdk?:StdioConfig&{tools:SdkTools;fixedArguments?:Json};steward?:StdioConfig&{tools:StewardTools};workspace?:WorkspaceConfig;publicOrigin?:string;models?:unknown;chat?:unknown;swarm?:unknown;voice?:unknown;adk?:unknown;bots?:unknown;browser?:unknown;uploads?:unknown;tools?:unknown;build?:unknown;autonomy?:unknown;roles?:unknown;media?:unknown;inject?:unknown}
 export function registerPrimeCommands(code:Command){
  code.command('prime').description('Open the local ECHO Prime interface with explicitly configured owner connections')
  .option('--config <file>','Reviewed local MCP connection configuration; never imported automatically')
@@ -85,7 +86,7 @@ export function registerPrimeCommands(code:Command){
    // The reviewed `adk` section (loopback echo-adk-api, default 127.0.0.1:8378) is opt-in like `swarm`: absent = Agents view says it is off.
    // Autonomous agent/bot creation from chat needs all three: the ADK service, echoBots and the live catalog (to verify capability ids).
    const hub=new PrimeHub({capabilities:snapshot.capabilities,esh,steward,models:router,chat,tools,build:builds,autonomy,ecf,swarm:config.swarm!==undefined?new SwarmClient(parseSwarmConfig(config.swarm)):undefined,voice:config.voice!==undefined?new VoiceClient(parseVoiceConfig(config.voice)):undefined,adk,bots,uploads,uploadsOwner:config.workspace?.ownerUid??'local',browser:config.browser!==undefined?new BrowserClient(parseBrowserConfig(config.browser)):undefined,sdk:broker,autoagents,mediaConfig,outcomes});
-   const server=await startPrimeServer(hub,ui,Number(opts.port),{workspace:config.workspace,publicOrigin:config.publicOrigin,uploads});
+   const server=await startPrimeServer(hub,ui,Number(opts.port),{workspace:config.workspace,publicOrigin:config.publicOrigin,uploads,...(config.inject!==undefined?{inject:parseInjectConfig(config.inject)}:{})});
    process.stdout.write(JSON.stringify({url:server.url,publicOrigin:config.publicOrigin??null,esh:!!esh,sdk:!!sdk,steward:!!steward,media:{localRoots:mediaConfig.localRoots.length,origins:mediaConfig.origins.length,warnings:media.warnings.length},scope:'loopback host; public ingress requires configured TLS proxy and release evidence'})+'\n');
    const close=async()=>{await server.close();await builds?.close();connections.forEach(c=>c.close());};
    process.once('SIGINT',()=>void close());process.once('SIGTERM',()=>void close());

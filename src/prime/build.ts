@@ -16,6 +16,8 @@ export type BuildEngine = typeof BUILD_ENGINES[number];
 export type BuildStatus = 'queued'|'scaffolding'|'building'|'qa'|'running'|'deployed'|'hibernated'|'failed';
 export interface BuildConfig {
  root: string; engines: BuildEngine[]; previewBase?: string; maxConcurrent?: number;
+ /** Model per engine; without one the engine's CLI uses its own default. */
+ models?: Partial<Record<BuildEngine,string>>;
  deploy?: {forge?: {unitPrefix: string}; vercel?: boolean};
 }
 export interface BuildEvent {seq: number; at: string; event: string; message: string}
@@ -48,7 +50,7 @@ export function buildId(id: unknown): string {
  return id;
 }
 export function parseBuildConfig(value: unknown): BuildConfig {
- const v = object(value,['root','engines','previewBase','maxConcurrent','deploy'],'build configuration');
+ const v = object(value,['root','engines','previewBase','maxConcurrent','models','deploy'],'build configuration');
  if (typeof v.root !== 'string' || !isAbsolute(v.root) || [...v.root].some(c=>c.charCodeAt(0)<32) || resolve(v.root) === resolve(v.root,'..')) throw new BuildError(400,'build root must be an absolute, dedicated directory');
  if(process.platform==='win32'&&/[&|<>^%!"]/.test(v.root))throw new BuildError(400,'build root contains characters unsafe for Windows CLI shims');
  if (!Array.isArray(v.engines) || !v.engines.length || v.engines.some(e => !BUILD_ENGINES.includes(e)) || new Set(v.engines).size !== v.engines.length) throw new BuildError(400,'build engines must be distinct gpt, grok, gemini or claude');
@@ -61,6 +63,14 @@ export function parseBuildConfig(value: unknown): BuildConfig {
  }
  const url = new URL(previewBase), port = Number(url.port);
  if (url.protocol !== 'http:' || !port || port < 1024 || port + BUILD_LIMITS.poolSize > 65536) throw new BuildError(400,'build previewBase must be HTTP with a port in 1024..65516');
+ let models: BuildConfig['models'];
+ if (v.models !== undefined) {
+  const m = object(v.models,[...BUILD_ENGINES],'build models'); models={};
+  for (const [engine,name] of Object.entries(m)) {
+   if (typeof name !== 'string' || !/^[A-Za-z0-9][\w.:/-]{0,79}$/.test(name)) throw new BuildError(400,'Invalid build model for '+engine);
+   models[engine as BuildEngine]=name;
+  }
+ }
  let deploy: BuildConfig['deploy'];
  if (v.deploy !== undefined) {
   const d = object(v.deploy,['forge','vercel'],'build deploy'); deploy={};
@@ -71,7 +81,7 @@ export function parseBuildConfig(value: unknown): BuildConfig {
    deploy.forge={unitPrefix:f.unitPrefix};
   }
  }
- return {root:resolve(v.root), engines:[...v.engines] as BuildEngine[], previewBase, maxConcurrent, ...(deploy?{deploy}:{})};
+ return {root:resolve(v.root), engines:[...v.engines] as BuildEngine[], previewBase, maxConcurrent, ...(models?{models}:{}), ...(deploy?{deploy}:{})};
 }
 /** Includes bearer/cookie forms the shared code redactor does not cover. Never log raw CLI chunks. */
 export function redactBuild(text: string): string {
@@ -103,12 +113,12 @@ export function buildContract(build: Build): string {
  `8. Emit useful progress and structured debug logs without secrets. Report actual results and remaining dependencies. Never claim a deploy or repository push.\n`;
 }
 export interface BuildCommand {cmd: string; args: string[]; input?: string; projectEnv?: {VERCEL_ORG_ID:string;VERCEL_PROJECT_ID:string}}
-export function engineCommand(engine: BuildEngine, workspace: string, promptFile: string, prompt: string): BuildCommand {
+export function engineCommand(engine: BuildEngine, workspace: string, promptFile: string, prompt: string, model?: string): BuildCommand {
  switch(engine) {
-  case 'gpt': return {cmd:'codex',args:['exec','-C',workspace,'-s','workspace-write','--skip-git-repo-check','-'],input:prompt};
-  case 'grok': return {cmd:'grok',args:['--cwd',workspace,'--always-approve','--prompt-file',promptFile]};
-  case 'gemini': return {cmd:'agy',args:['--mode','auto','--dangerously-skip-permissions','--add-dir',workspace,'-p=Read AGENTS.md and '+promptFile+' and implement the requested build.']};
-  case 'claude': return {cmd:'claude',args:['-p','--permission-mode','acceptEdits','--output-format','text','--setting-sources','project','--strict-mcp-config'],input:prompt};
+  case 'gpt': return {cmd:'codex',args:['exec',...(model?['-m',model]:[]),'-C',workspace,'-s','workspace-write','--skip-git-repo-check','-'],input:prompt};
+  case 'grok': return {cmd:'grok',args:[...(model?['-m',model]:[]),'--cwd',workspace,'--always-approve','--prompt-file',promptFile]};
+  case 'gemini': return {cmd:'agy',args:[...(model?['--model',model]:[]),'--mode','auto','--dangerously-skip-permissions','--add-dir',workspace,'-p=Read AGENTS.md and '+promptFile+' and implement the requested build.']};
+  case 'claude': return {cmd:'claude',args:['-p',...(model?['--model',model]:[]),'--permission-mode','acceptEdits','--output-format','text','--setting-sources','project','--strict-mcp-config'],input:prompt};
  }
 }
 /** Resolve Windows npm shims without shell:true or interpolated command strings. PowerShell receives only encoded literal argv. */
@@ -363,7 +373,7 @@ export class BuildRunner {
    if(existsSync(join(e.build.workspace,'.git')))this.safe(join(e.build.workspace,'.git'),true);
    await this.command(e,{cmd:'git',args:['init','--initial-branch=main']},signal);
    this.status(e,'building','Running '+e.build.engine+' in the build workspace');
-   await this.command(e,(this.options.engine??engineCommand)(e.build.engine,e.build.workspace,promptFile,e.nextPrompt),signal);
+   await this.command(e,(this.options.engine??engineCommand)(e.build.engine,e.build.workspace,promptFile,e.nextPrompt,this.config.models?.[e.build.engine]),signal);
    this.safe(join(e.build.workspace,'package.json'));
    await this.command(e,{cmd:'npm',args:['run','build']},signal);
   }

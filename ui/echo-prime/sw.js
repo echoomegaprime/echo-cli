@@ -57,7 +57,11 @@ self.addEventListener('fetch', (event) => {
       const cache = await caches.open(CACHE);
       const cached = await cache.match(request);
       const network = fetch(request).then((response) => {
-        if (response && response.status === 200) cache.put(request, response.clone());
+        if (response && response.status === 200) {
+          // The page names files with a version (?v=); only the newest version of each is kept.
+          const copy = response.clone();
+          cache.delete(request, { ignoreSearch: true }).then(() => cache.put(request, copy)).catch(() => {});
+        }
         return response;
       }).catch(() => cached);
       return cached || network;

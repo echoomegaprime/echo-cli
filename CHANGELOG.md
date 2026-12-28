@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased -- page versions, Lyra relay and vendor lanes (2026-12-28)
+
+- Name every script and stylesheet on the page with a hash of its contents. The public proxy keeps assets for four hours, so a
+  browser could run an older script after a release. The offline helper keeps only the newest version of each.
+- Add the Lyra embed and its `/inject` relay to the source (they existed only as edits on the host). The bridge credential
+  stays in the server (`inject: {url, surface, tokenFile}`); only the signed-in primary owner's page is relayed, and everyone
+  else is told to stand down.
+- Show the vendor CLI's own first error line when a turn fails, so a signed-out CLI is reported as signed out.
+- Add `build.models` to name the model an Echo Build engine uses.
+
 ## Unreleased -- per-bot workspaces (2026-11-08)
 
 - Add owner-admitted browser, app marketplace, OAuth callback, connection actions, memory revisions,
