@@ -49,7 +49,7 @@ export function parseSwarmConfig(value:unknown):SwarmConfig{
  return {baseUrl:new URL(baseUrl).origin,defaultBudget};
 }
 /** Field names whose text is a credential whatever it looks like; same rule as the tool results in code/tools/util.ts. */
-const NAMED_SECRET_KEY=/(?:password|secret|authorization|api[_-]?key|access[_-]?token)$/i;
+const NAMED_SECRET_KEY=/(?:password|secret|authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|passphrase|private[_-]?key)$/i;
 /** Recursively redacts every string and bounds depth, breadth and string length before anything reaches the browser. */
 export function sanitize(value:unknown,depth=0):unknown{
  if(typeof value==='string'){
