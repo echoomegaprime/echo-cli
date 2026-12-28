@@ -3,6 +3,7 @@ import { promises as dns } from 'node:dns';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { TextDecoder } from 'node:util';
+import { constants, createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import type { FetchResponse, FetchTransport, Lookup, ToolModule } from './types.js';
 import { ToolRefused } from './types.js';
 import { clip, isGlobalIp, stamp } from './util.js';
@@ -192,6 +193,38 @@ export function pageText(html: string): { title: string | null; text: string } {
     .replace(preToken, (_match, index: string) => preformatted[Number(index)]);
   return { title: title ? decode(title[1]).replace(/\s+/g, ' ').trim().slice(0, 300) || null : null, text };
 }
+// A body the transport cut off ends with a flush, which gives out what it holds instead of an error.
+const decompressor = (encoding: string | undefined, cut: boolean) => {
+  const zlibEnd = { finishFlush: cut ? constants.Z_SYNC_FLUSH : undefined };
+  const brotliEnd = { finishFlush: cut ? constants.BROTLI_OPERATION_FLUSH : undefined };
+  switch (encoding?.trim().toLowerCase()) {
+    case 'gzip': return createGunzip(zlibEnd);
+    case 'deflate': return createInflate(zlibEnd);
+    case 'br': return createBrotliDecompress(brotliEnd);
+    default: return undefined;
+  }
+};
+/** The body without its Content-Encoding; decompression stops once it passes FETCH_MAX_BYTES. */
+const plainBody = async (response: FetchResponse): Promise<{ body: Buffer; truncated: boolean }> => {
+  const { headers, body, truncated } = response;
+  const stream = body.length ? decompressor(headers['content-encoding'], truncated) : undefined;
+  if (!stream) return { body, truncated };
+  const chunks: Buffer[] = []; let size = 0;
+  try {
+    stream.end(body);
+    for await (const chunk of stream) {
+      chunks.push(chunk); size += chunk.length;
+      if (size > FETCH_MAX_BYTES) break;
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.slice(0, 120) : 'invalid data';
+    throw new Error(`The page could not be decompressed (${reason})`);
+  }
+  return {
+    body: Buffer.concat(chunks).subarray(0, FETCH_MAX_BYTES),
+    truncated: truncated || size > FETCH_MAX_BYTES,
+  };
+};
 export const webFetch: ToolModule = {
   spec: {
     name: 'web_fetch', family: 'web', cacheTtlMs: 60 * 60 * 1000,
@@ -216,19 +249,24 @@ export const webFetch: ToolModule = {
       if (response.status !== 200) throw new Error(`Web page returned HTTP ${response.status}`);
       const contentType = response.headers['content-type'] ?? 'application/octet-stream';
       if (!TEXT_TYPES.test(contentType)) throw new ToolRefused(`This page is a binary download (${contentType.split(';')[0].slice(0, 80)}); only text, HTML, JSON and XML can be read`);
-      if (response.body.includes(0)) throw new ToolRefused('This page is binary content; only text can be read');
-      const html = /html/i.test(contentType) || /^\s*<(?:!doctype|html)/i.test(response.body.toString('latin1'));
+      const { body, truncated } = await plainBody(response);
+      if (body.includes(0)) {
+        throw new ToolRefused('This page is binary content; only text can be read');
+      }
+      const html = /html/i.test(contentType)
+        || /^\s*<(?:!doctype|html)/i.test(body.toString('latin1'));
       // As in a browser, a UTF-8 byte-order mark wins over the header and every declaration.
-      const marked = response.body.subarray(0, 3).equals(UTF8_MARK) ? 'utf-8' : undefined;
+      const marked = body.subarray(0, 3).equals(UTF8_MARK) ? 'utf-8' : undefined;
       const named = marked ?? charsetFrom(contentType)
-        ?? (html ? declaredCharset(htmlCharset(response.body)) : undefined);
+        ?? (html ? declaredCharset(htmlCharset(body)) : undefined);
       const xml = !html && XML_TYPE.test(contentType);
-      const charset = supportedCharset(named) ?? (xml ? xmlCharset(response.body) : undefined);
-      const raw = new TextDecoder(charset ?? 'utf-8').decode(response.body);
+      const charset = supportedCharset(named) ?? (xml ? xmlCharset(body) : undefined);
+      const raw = new TextDecoder(charset ?? 'utf-8').decode(body);
       const page = html ? pageText(raw) : { title: null, text: raw.replace(/\r\n?/g, '\n') };
       return {
         ok: true, url: url.toString(), requested_url: requested, redirects: hop, http_status: 200, content_type: contentType.split(';')[0].trim().slice(0, 80),
-        title: page.title, text: clip(page.text, TEXT_MAX), fetched_at: stamp(env.now), bytes: response.body.length, truncated: response.truncated || page.text.length > TEXT_MAX,
+        title: page.title, text: clip(page.text, TEXT_MAX), fetched_at: stamp(env.now),
+        bytes: response.body.length, truncated: truncated || page.text.length > TEXT_MAX,
         sha256: createHash('sha256').update(response.body).digest('hex'), javascript_executed: false,
       };
     }
