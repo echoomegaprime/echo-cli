@@ -268,13 +268,21 @@ export class BotsClient {
   const method=init.method??(init.body===undefined?'GET':'POST');
   const uncertain=preserveErrors&&method!=='GET',unknownNote=uncertain?'; outcome unknown':'';
   let response:Response;
+  // The caller's signal and the time limit also cover the body, so both phases report them alike.
+  const limit=deadlineSignal(ms,signal);
+  const ended=():BotsError|undefined=>{
+   if(signal?.aborted)return new BotsError(499,'Interrupted'+unknownNote,'cancelled',uncertain);
+   if(!limit.aborted)return undefined;
+   const after=Math.round(ms/1000)+' s';
+   const text='echoBots service timed out after '+after+'; outcome unknown';
+   return new BotsError(504,text,'timeout',uncertain);
+  };
   try{
    response=await fetch(url,{method,redirect:'error',headers:init.body===undefined?{accept:'application/json'}:{accept:'application/json','content-type':'application/json'},
-    body:init.body===undefined?undefined:JSON.stringify(init.body),signal:deadlineSignal(ms,signal)});
-  }catch(error){
-   if(signal?.aborted)throw new BotsError(499,'Interrupted'+unknownNote,'cancelled',uncertain);
-   if(error instanceof Error&&error.name==='TimeoutError')throw new BotsError(504,'echoBots service timed out after '+Math.round(ms/1000)+' s; outcome unknown','timeout',uncertain);
-   throw new BotsError(502,'echoBots service unreachable at '+this.origin.origin+unknownNote,'unavailable',uncertain);
+    body:init.body===undefined?undefined:JSON.stringify(init.body),signal:limit});
+  }catch{
+   const text='echoBots service unreachable at '+this.origin.origin+unknownNote;
+   throw ended()??new BotsError(502,text,'unavailable',uncertain);
   }
   const reader=response.body?.getReader();
   const chunks:Uint8Array[]=[];let size=0;
@@ -284,10 +292,19 @@ export class BotsClient {
     if(size>1048576)throw new BotsError(502,'echoBots service response exceeds the 1 MiB limit'+unknownNote,'invalid_receipt',uncertain);
     chunks.push(value);
    }
-  }catch(error){if(error instanceof BotsError)throw error;throw new BotsError(504,'echoBots service response was interrupted'+unknownNote,'interrupted',uncertain);}
+  }catch(error){
+   if(error instanceof BotsError)throw error;
+   const text='echoBots service response was interrupted'+unknownNote;
+   throw ended()??new BotsError(504,text,'interrupted',uncertain);
+  }
   finally{await reader?.cancel().catch(()=>undefined);}
   let parsed:unknown;
-  try{parsed=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{parsed=undefined;}
+  try{parsed=JSON.parse(Buffer.concat(chunks).toString('utf8'));}
+  catch{
+   // An abort can end the body early without a read error.
+   const stopped=ended();if(stopped)throw stopped;
+   parsed=undefined;
+  }
   if(!response.ok){
    // Contract errors are {error:<code>, message:<redacted text>}; a gated step also names what it needs and how to grant it.
    const body=obj(parsed),code=typeof body.error==='string'?redact(body.error).slice(0,40):undefined;
