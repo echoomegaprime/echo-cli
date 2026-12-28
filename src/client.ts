@@ -116,7 +116,7 @@ export class EchoClient {
   }
 
   async engineGet(engineId: string) {
-    return this.request(`/engine/${engineId}`);
+    return this.request(`/engine/${encodeURIComponent(engineId)}`);
   }
 
   // Knowledge endpoints
@@ -263,7 +263,7 @@ export class EchoClient {
   }
 
   async botLogs(deploymentId: string) {
-    return this.workerCall('echo-bot-factory', `/deployments/${deploymentId}/logs`, 'GET');
+    return this.workerCall('echo-bot-factory', `/deployments/${encodeURIComponent(deploymentId)}/logs`, 'GET');
   }
 
   // Scraper Orchestrator endpoints
@@ -281,7 +281,7 @@ export class EchoClient {
   }
 
   async scraperResults(jobId: string) {
-    return this.workerCall('echo-scraper-orchestrator', `/jobs/${jobId}/results`, 'GET');
+    return this.workerCall('echo-scraper-orchestrator', `/jobs/${encodeURIComponent(jobId)}/results`, 'GET');
   }
 
   // Dashboard endpoints
@@ -396,13 +396,13 @@ export class EchoClient {
   }
 
   async webhooksDelete(webhookId: string) {
-    return this.request(`/webhooks/${webhookId}`, {
+    return this.request(`/webhooks/${encodeURIComponent(webhookId)}`, {
       method: 'DELETE',
     });
   }
 
   async webhooksTest(webhookId: string) {
-    return this.request(`/webhooks/${webhookId}/test`, {
+    return this.request(`/webhooks/${encodeURIComponent(webhookId)}/test`, {
       method: 'POST',
     });
   }
