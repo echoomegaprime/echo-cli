@@ -99,7 +99,9 @@ function compact(value:unknown,depth=0,marks={changed:false}):unknown{
  if(entries.length>200){marks.changed=true;out['[not shown]']=(entries.length-200)+' more keys not shown';}
  return out;
 }
-const NAMED_SECRET_KEY=/(?:password|secret|authorization|api[_-]?key|access[_-]?token)$/i;
+const NAMED_SECRET_KEY=new RegExp(
+ String.raw`(?:password|passphrase|secret|authorization|(?:api|private)[_-]?key`
+ +String.raw`|(?:access|refresh)[_-]?token)$`,'i');
 function redactJson(value:unknown,key?:string):unknown{
  if(typeof value==='string'&&key&&value.length>0&&NAMED_SECRET_KEY.test(key))return '[REDACTED]';
  if(typeof value==='string')return redact(value);
