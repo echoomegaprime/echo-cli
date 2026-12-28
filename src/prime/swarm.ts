@@ -82,13 +82,19 @@ export class SwarmClient {
   const url=new URL(route,this.origin);
   if(url.origin!==this.origin.origin)throw new SwarmError(400,'Swarm route refused');
   let response:Response;
+  // The caller's signal and the time limit also cover the body, so both phases report them alike.
+  const limit=deadlineSignal(ms,signal);
+  const ended=():SwarmError|undefined=>{
+   if(signal?.aborted)return new SwarmError(499,'Interrupted');
+   if(!limit.aborted)return undefined;
+   const after=Math.round(ms/1000)+' s';
+   return new SwarmError(504,'Swarm worker timed out after '+after+'; outcome unknown');
+  };
   try{
    response=await fetch(url,{method:body===undefined?'GET':'POST',redirect:'error',headers:body===undefined?{accept:'application/json'}:{accept:'application/json','content-type':'application/json'},
-    body:body===undefined?undefined:JSON.stringify(body),signal:deadlineSignal(ms,signal)});
-  }catch(error){
-   if(signal?.aborted)throw new SwarmError(499,'Interrupted');
-   if(error instanceof Error&&error.name==='TimeoutError')throw new SwarmError(504,'Swarm worker timed out after '+Math.round(ms/1000)+' s; outcome unknown');
-   throw new SwarmError(502,'Swarm worker unreachable at '+this.origin.origin);
+    body:body===undefined?undefined:JSON.stringify(body),signal:limit});
+  }catch{
+   throw ended()??new SwarmError(502,'Swarm worker unreachable at '+this.origin.origin);
   }
   const reader=response.body?.getReader();
   const chunks:Uint8Array[]=[];let size=0;
@@ -98,10 +104,18 @@ export class SwarmClient {
     if(size>1048576)throw new SwarmError(502,'Swarm worker response exceeds the 1 MiB limit');
     chunks.push(value);
    }
-  }catch(error){if(error instanceof SwarmError)throw error;throw new SwarmError(504,'Swarm worker response was interrupted');}
+  }catch(error){
+   if(error instanceof SwarmError)throw error;
+   throw ended()??new SwarmError(504,'Swarm worker response was interrupted');
+  }
   finally{await reader?.cancel().catch(()=>undefined);}
   let parsed:unknown;
-  try{parsed=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{parsed=undefined;}
+  try{parsed=JSON.parse(Buffer.concat(chunks).toString('utf8'));}
+  catch{
+   // An abort can end the body early without a read error.
+   const stopped=ended();if(stopped)throw stopped;
+   parsed=undefined;
+  }
   if(!response.ok){
    const raw=obj(parsed).detail??obj(parsed).error;
    const detail=typeof raw==='string'?': '+redact(raw).slice(0,200):'';
