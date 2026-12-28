@@ -99,6 +99,8 @@ export function unwrap(value:unknown):unknown {
    let parsed:unknown;
    try{parsed=JSON.parse(String(object(first).text));}
    catch{if(!decoded)throw new Refused('Unrecognized MCP response');}
+   // A tool that lists or searches items answers with a JSON list; it has no envelope left to decode.
+   if(!decoded&&Array.isArray(parsed))return parsed;
    // Inside a decoded answer, content is the owner's own message unless its text is a JSON object;
    // the message still passes the refusal checks below.
    if(!decoded||object(parsed)===parsed){v=object(parsed);decoded=true;continue;}

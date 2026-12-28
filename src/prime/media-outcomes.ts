@@ -95,9 +95,12 @@ export class MediaOutcomes {
   * refusal counts for every tool of the same provider (one account pays for all of them) unless that tool ran fine since. */
  demotion(cap:string,provider:string):Demotion|undefined{
   const now=this.now(),own=this.caps.get(cap);
-  if(own&&own.category!=='ok'&&now-own.at<this.ttl)return {weight:WEIGHT[own.category]??0.7,category:own.category,own:true,reason:'its last run ('+when(own.at)+') failed: '+OUTCOME_LABEL[own.category]+(own.reason?' ('+own.reason.slice(0,140)+')':'')};
   let worst:OutcomeEntry|undefined;
-  for(const e of this.caps.values())if(e.cap!==cap&&e.provider===provider&&e.category==='billing'&&now-e.at<this.ttl&&(!own||own.at<e.at)&&(!worst||e.at>worst.at))worst=e;
+  for(const e of this.caps.values())if(e.cap!==cap&&e.provider===provider&&e.category==='billing'&&now-e.at<this.ttl&&(!worst||e.at>worst.at))worst=e;
+  if(own?.category==='ok')return undefined;
+  const ownWeight=own?WEIGHT[own.category]??0.7:undefined;
+  if(worst&&ownWeight!==undefined&&ownWeight>WEIGHT.billing!)return {weight:WEIGHT.billing!,category:'billing',own:false,reason:provider+' refused '+worst.cap.replace(/^echo\./,'')+' for billing ('+when(worst.at)+'), and the same account pays for this tool'+(worst.reason?' ('+worst.reason.slice(0,120)+')':'')};
+  if(own&&now-own.at<this.ttl)return {weight:ownWeight??0.7,category:own.category,own:true,reason:'its last run ('+when(own.at)+') failed: '+OUTCOME_LABEL[own.category]+(own.reason?' ('+own.reason.slice(0,140)+')':'')};
   if(worst)return {weight:WEIGHT.billing!,category:'billing',own:false,reason:provider+' refused '+worst.cap.replace(/^echo\./,'')+' for billing ('+when(worst.at)+'), and the same account pays for this tool'+(worst.reason?' ('+worst.reason.slice(0,120)+')':'')};
   return undefined;
  }
