@@ -83,7 +83,7 @@ const NUMBER_WORDS:Record<string,number>={
 const UNIT_WORD='one|two|three|four|five|six|seven|eight|nine';
 const TEEN_WORD='ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen';
 const TENS_WORD='twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety';
-const AMOUNT='(\\d{1,3}(?:\\.\\d+)?|(?:'+TENS_WORD+')(?:[- ](?:'+UNIT_WORD+'))?|'
+const AMOUNT='((?:\\d{1,3}(?:\\.\\d+)?|(?<!\\.)\\.\\d+)|(?:'+TENS_WORD+')(?:[- ](?:'+UNIT_WORD+'))?|'
  +TEEN_WORD+'|'+UNIT_WORD+')';
 const SECONDS='(?:s|secs?|seconds?)';
 const DECADE_GENRE='(?:synthwave|rock|pop|disco|funk|hip[- ]hop)';
@@ -91,12 +91,12 @@ const DECADE_GENRE='(?:synthwave|rock|pop|disco|funk|hip[- ]hop)';
 const DISTANCE_WORD='(?:tall|above|below|away)';
 /** The first length in a brief. Seconds directly after the minutes ("2 minutes and 30 seconds") belong to the same length;
  * a length named later ("a 10 second clip, then a 5 second clip") does not. */
-const DURATION=new RegExp('\\b'+AMOUNT
- +'[- ]?(?:(m(?!(?:-|\\s+)'+DISTANCE_WORD+'\\b)|mins?|minutes?)'
+const DURATION=new RegExp('(?<![A-Za-z0-9_])'+AMOUNT
+ +'[- ]?(?:(minutes?|mins?|m(?!(?:-|\\s+)'+DISTANCE_WORD+'\\b))'
  +'(?:(?:-|\\s+)?(?:and(?:-|\\s+))?'+AMOUNT+'[- ]?(?!(?:s)\\s+'+DECADE_GENRE+'\\b)'+SECONDS+')?|'+SECONDS+')\\b','gi');
 const DECADE=/^(?:70|80|90)s$/i;
 function amount(text:string):number{
- if(/^\d/.test(text))return Number(text);
+ if(/^(?:\d|\.)/.test(text))return Number(text);
  return text.toLowerCase().split(/[- ]/).reduce((sum,word)=>sum+NUMBER_WORDS[word],0);
 }
 function duration(text:string):number|undefined{
@@ -104,7 +104,7 @@ function duration(text:string):number|undefined{
  for(const m of text.matchAll(DURATION)){
   if(DECADE.test(m[0])&&new RegExp('^\\s+'+DECADE_GENRE+'\\b','i').test(text.slice((m.index??0)+m[0].length)))continue;
   const n=amount(m[1]),seconds=m[2]?n*60+(m[3]?amount(m[3]):0):n;
-  if(seconds>=1&&seconds<=600)return seconds;
+  if(seconds>=0.5&&seconds<=600)return seconds;
  }
  return undefined;
 }
