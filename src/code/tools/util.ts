@@ -75,26 +75,64 @@ export const argsKey = (tool: string, args: ToolArgs): string => {
 /** Keys whose values are kept verbatim when a result is compacted for the model: a source must stay citable. */
 const VERBATIM = /^(?:url|source|link|href|doc_id|id|path|request_id|sha256|fetched_at|retrieved_at|provider|date)$/i;
 const NAMED_SECRET_KEY = /(?:password|secret|authorization|api[_-]?key|access[_-]?token)$/i;
-function shrink(value: unknown, perString: number, perArray: number, depth: number): unknown {
+/** Objects with more fields than this may lose fields when the result is over budget. */
+const WIDE = 60;
+/** Field limits tried for wide objects, once shorter strings and lists are not enough. */
+const FIELD_LIMITS = [WIDE, 45, 30, 20, 12, 8, 5, 3, 2, 1, 0];
+const OMITTED_KEY = /^omitted_fields_*$/;
+const OMITTED_TEXT = /^…\[([1-9]\d{0,8}) more fields omitted\]$/;
+/** Fields already lost in an earlier compaction, as stated by the last field of the object. */
+function lostBefore([key, text]: [string, unknown] = ['', '']): number {
+  const stated = OMITTED_KEY.test(key) && typeof text === 'string' ? OMITTED_TEXT.exec(text) : null;
+  return stated ? Number(stated[1]) : 0;
+}
+function shrink(
+  value: unknown, perString: number, perArray: number, perObject: number, depth: number,
+): unknown {
   if (depth > 8) return '[depth limit]';
   if (typeof value === 'string') return clip(value, perString);
   if (Array.isArray(value)) {
-    const items = value.slice(0, perArray).map(v => shrink(v, perString, perArray, depth + 1));
+    const items = value.slice(0, perArray)
+      .map(v => shrink(v, perString, perArray, perObject, depth + 1));
     return value.length > perArray ? [...items, `…[${value.length - perArray} more items omitted]`] : items;
   }
   if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value as Record<string, unknown>).slice(0, 60)) out[key] = VERBATIM.test(key) && typeof item === 'string' ? clip(item, 2048) : shrink(item, perString, perArray, depth + 1);
-    return out;
+    const entries = Object.entries(value as Record<string, unknown>);
+    const before = lostBefore(entries.at(-1));
+    let name = before ? entries.pop()![0] : 'omitted_fields';
+    const total = entries.length + before;
+    const kept = total > WIDE ? entries.slice(0, perObject) : entries;
+    const out: Array<[string, unknown]> = kept.map(([key, item]) => [
+      key,
+      VERBATIM.test(key) && typeof item === 'string'
+        ? clip(item, 2048) : shrink(item, perString, perArray, perObject, depth + 1),
+    ]);
+    if (total > kept.length) {
+      while (entries.some(([key]) => key === name)) name += '_';
+      out.push([name, `…[${total - kept.length} more fields omitted]`]);
+    }
+    return Object.fromEntries(out);
   }
   return value;
 }
 /** Token-budgeted rendering for the model: long strings are clipped, arrays bounded, source URLs kept verbatim. */
 export function compact(value: unknown, budgetChars: number): unknown {
-  let perString = Math.max(200, Math.floor(budgetChars / 2)), perArray = 20, out = shrink(value, perString, perArray, 0);
-  for (let i = 0; i < 12 && JSON.stringify(out).length > budgetChars; i++) {
-    perString = Math.max(80, Math.floor(perString / 2)); perArray = Math.max(3, Math.floor(perArray / 2));
-    out = shrink(value, perString, perArray, 0);
+  const fits = (candidate: unknown) => JSON.stringify(candidate).length <= budgetChars;
+  const render = (perObject: number): unknown => {
+    let perString = Math.max(200, Math.floor(budgetChars / 2)), perArray = 20;
+    let candidate = shrink(value, perString, perArray, perObject, 0);
+    for (let i = 0; i < 12 && !fits(candidate); i++) {
+      perString = Math.max(80, Math.floor(perString / 2));
+      perArray = Math.max(3, Math.floor(perArray / 2));
+      candidate = shrink(value, perString, perArray, perObject, 0);
+    }
+    return candidate;
+  };
+  let out = render(Infinity);
+  if (!fits(out)) {
+    // Find how many fields fit at the shortest strings, then give those fields the most room.
+    const limit = FIELD_LIMITS.find(count => fits(shrink(value, 80, 3, count, 0)));
+    if (limit !== undefined) out = render(limit);
   }
   if (JSON.stringify(out).length > budgetChars) return { truncated: true, excerpt: clip(JSON.stringify(out), budgetChars - 60) };
   return out;
