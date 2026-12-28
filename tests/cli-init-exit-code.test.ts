@@ -43,14 +43,26 @@ function savedKey(): string {
   return (JSON.parse(readFileSync(path, 'utf8')) as { apiKey: string }).apiKey;
 }
 
-function writeFetchPreload(statement: string): string {
-  const preload = join(root, 'fetch-preload.mjs');
-  writeFileSync(preload, `globalThis.fetch = async () => { ${statement} };\n`);
-  return preload;
+interface FetchAnswer {
+  response?: string;
+  status?: number;
+  networkError?: string;
 }
 
-function respondWith(body: string, status: number): string {
-  return `return new Response(${JSON.stringify(body)}, { status: ${status} });`;
+const PRELOAD = `
+import { readFileSync } from 'node:fs';
+const answer = JSON.parse(readFileSync(new URL('./fetch-answer.json', import.meta.url), 'utf8'));
+globalThis.fetch = async () => {
+  if (answer.networkError) throw new TypeError(answer.networkError);
+  return new Response(answer.response, { status: answer.status });
+};
+`;
+
+function writeFetchPreload(answer: FetchAnswer): string {
+  const preload = join(root, 'fetch-preload.mjs');
+  writeFileSync(join(root, 'fetch-answer.json'), JSON.stringify(answer));
+  writeFileSync(preload, PRELOAD);
+  return preload;
 }
 
 const unauthorized = JSON.stringify({
@@ -76,19 +88,20 @@ describe('CLI init exit code', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it.each([
-    ['the gateway answers with HTTP 401', respondWith(unauthorized, 401)],
-    ['the request fails at the network level', "throw new TypeError('fetch failed');"],
-    ['the answer is not valid JSON', respondWith('not-json', 200)],
-  ])('exits with 1 and keeps the saved key when %s', (_name, statement) => {
-    const result = runCli(['init', newKey], writeFetchPreload(statement));
+  it.each<[string, FetchAnswer]>([
+    ['the gateway answers with HTTP 401', { response: unauthorized, status: 401 }],
+    ['the request fails at the network level', { networkError: 'fetch failed' }],
+    ['the answer is not valid JSON', { response: 'not-json', status: 200 }],
+  ])('exits with 1 and keeps the saved key when %s', (_name, answer) => {
+    const result = runCli(['init', newKey], writeFetchPreload(answer));
     expect(result.output).toContain('Failed to connect');
     expect(result.status).toBe(1);
     expect(savedKey()).toBe(oldKey);
   }, TEST_TIMEOUT);
 
   it('exits with 0 and saves the key when the gateway accepts it', () => {
-    const result = runCli(['init', newKey], writeFetchPreload(respondWith(healthy, 200)));
+    const preload = writeFetchPreload({ response: healthy, status: 200 });
+    const result = runCli(['init', newKey], preload);
     expect(result.output).toContain('Connected to Echo Prime Gateway');
     expect(result.status).toBe(0);
     expect(savedKey()).toBe(newKey);
