@@ -1,7 +1,9 @@
 import {debuglog} from 'node:util';
 import {redact} from '../code/workspace.js';
 import type {Json} from './hub.js';
-import {MediaCollector,TYPE_EXT,findMedia,type InvokeKind,type MediaConfig} from './media-collect.js';
+import {
+ MediaCollector,TYPE_EXT,findMedia,type InvokeKind,type MediaConfig,type Medium,
+} from './media-collect.js';
 import type {MediaOutcomes} from './media-outcomes.js';
 import type {ArtifactKind,UploadStore} from './uploads.js';
 import {adultFlagsOf,isRouterCap,isRouterPolicyRefusal,promptOfArguments} from './adult.js';
@@ -51,6 +53,10 @@ const DONE=new Set(['done','completed','succeeded','success','finished','ok']);
 const FAILED=new Set(['failed','error','cancelled','canceled','expired','rejected']);
 const MEDIA_KINDS=new Set<InvokeKind>(['image','image-edit','video','music','sfx','voice']);
 const ARTIFACT_KIND:Record<InvokeKind,ArtifactKind>={image:'image','image-edit':'image',video:'video',music:'music',sfx:'sound',voice:'voice',other:'other'};
+/** The medium each kind makes, so a cover or preview picture in the answer never replaces the result. */
+const MADE_MEDIUM:Partial<Record<InvokeKind,Medium>>={
+ image:'image','image-edit':'image',video:'video',music:'audio',sfx:'audio',voice:'audio',
+};
 const REQUEST_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Finished non-media jobs whose full answer is kept (each is at most 1 MiB); older ones are compacted, marked as such. */
 const FULL_RESULTS=20;
@@ -228,7 +234,11 @@ export class MediaJobs {
   }
   try{
    const short=job.capability.replace(/^echo\./,'').replace(/[^A-Za-z0-9.-]+/g,'-').slice(0,60);
-   const got=await this.deps.collector.collectInto(job.capability,body,file=>uploads.ingestStream(this.deps.owner,{name:short+'-'+job.requestId.slice(0,8)+'.'+TYPE_EXT[file.type],type:file.type,chunks:file.chunks,tags:['studio',job.describe.kind]}));
+   const got=await this.deps.collector.collectInto(job.capability,body,
+    file=>uploads.ingestStream(this.deps.owner,{
+     name:short+'-'+job.requestId.slice(0,8)+'.'+TYPE_EXT[file.type],type:file.type,
+     chunks:file.chunks,tags:['studio',job.describe.kind],
+    }),undefined,MADE_MEDIUM[job.describe.kind]);
    if(!got){job.mediaErrorKind='no_media';job.mediaError=job.describe.label+' answered without a media file, inline data or link Prime recognises; its answer is shown below.';return;}
    const meta=got.value;
    job.media={uploadId:meta.id,url:'/api/prime/uploads/'+meta.id+'/file',type:meta.type,kind:meta.kind,bytes:meta.bytes,name:meta.name,...(meta.width?{width:meta.width}:{}),...(meta.height?{height:meta.height}:{}),...(meta.duration?{duration:meta.duration}:{})};
