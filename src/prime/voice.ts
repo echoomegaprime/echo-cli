@@ -55,8 +55,20 @@ export class VoiceClient {
  }
  private mapped(error:unknown,signal:AbortSignal|undefined,ms:number):VoiceError{if(error instanceof VoiceError)return error;if(signal?.aborted)return new VoiceError(499,'Interrupted');if(error instanceof Error&&error.name==='TimeoutError')return new VoiceError(504,'Voice gateway timed out after '+Math.round(ms/1000)+' s; outcome unknown');return new VoiceError(502,'Voice gateway unreachable at '+this.origin.origin);}
  private async synthesis(text:string,signal?:AbortSignal){
-  let response:Response;try{response=await fetch(new URL('/speak',this.origin),{method:'POST',redirect:'error',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify({text,persona:this.config.persona,provider:'elevenlabs',format:this.config.format,model:this.config.model,provider_opts:{allow_fallback:false,voice_settings:{stability:0.5,similarity_boost:0.75,style:0.6,use_speaker_boost:true}}}),signal:deadlineSignal(this.config.timeoutMs,signal)});}catch(e){throw this.mapped(e,signal,this.config.timeoutMs);}
-  let parsed:unknown;try{parsed=await this.json(response);}catch(e){throw this.mapped(e,signal,this.config.timeoutMs);}const body=obj(parsed);
+  const ms=this.config.timeoutMs,limit=deadlineSignal(ms,signal);let response:Response;
+  try{
+   response=await fetch(new URL('/speak',this.origin),{method:'POST',redirect:'error',
+    headers:{accept:'application/json','content-type':'application/json'},
+    body:JSON.stringify({text,persona:this.config.persona,provider:'elevenlabs',
+     format:this.config.format,model:this.config.model,provider_opts:{allow_fallback:false,
+      voice_settings:{stability:0.5,similarity_boost:0.75,style:0.6,use_speaker_boost:true}}}),
+    signal:limit});
+  }catch(e){throw this.mapped(e,signal,ms);}
+  let parsed:unknown;
+  try{parsed=await this.json(response);}catch(e){throw this.mapped(e,signal,ms);}
+  // An abort can end the body early without a read error.
+  if(limit.aborted)throw this.mapped(limit.reason,signal,ms);
+  const body=obj(parsed);
   if(!response.ok){if(response.status===429)throw new VoiceError(429,'ElevenLabs quota or rate limit reached (voice gateway HTTP 429)');const detail=typeof body.error==='string'?': '+redact(body.error).slice(0,120):'';throw new VoiceError(502,'Voice gateway answered HTTP '+response.status+detail);}
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new VoiceError(502,'Voice gateway returned an unrecognized response');
   if(body.provider!=='elevenlabs')throw new VoiceError(502,'Voice gateway answered with provider '+String(body.provider).slice(0,40)+', not ElevenLabs; refusing a substitute voice');
@@ -66,11 +78,16 @@ export class VoiceClient {
  }
  private async audio(id:string,signal?:AbortSignal):Promise<Buffer>{
   const url=new URL('/public/audio/'+id,this.origin);if(url.origin!==this.origin.origin)throw new VoiceError(502,'Voice gateway returned no loopback audio artifact');
-  const ms=Math.min(this.config.timeoutMs,30000);let response:Response;try{response=await fetch(url,{redirect:'error',signal:deadlineSignal(ms,signal)});}catch(e){throw this.mapped(e,signal,ms);}
+  const ms=Math.min(this.config.timeoutMs,30000),limit=deadlineSignal(ms,signal);
+  let response:Response;
+  try{response=await fetch(url,{redirect:'error',signal:limit});}
+  catch(e){throw this.mapped(e,signal,ms);}
   if(!response.ok)throw new VoiceError(502,'Voice gateway audio artifact HTTP '+response.status);
   const declared=Number(response.headers.get('content-length'));if(Number.isFinite(declared)&&declared>VOICE_MAX_AUDIO_BYTES)throw new VoiceError(502,'Speech audio exceeds the 5 MiB limit');
   const reader=response.body?.getReader(),chunks:Uint8Array[]=[];let size=0;
   try{if(reader)for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>VOICE_MAX_AUDIO_BYTES)throw new VoiceError(502,'Speech audio exceeds the 5 MiB limit');chunks.push(value);}}catch(e){if(e instanceof VoiceError)throw e;throw this.mapped(e,signal,ms);}finally{await reader?.cancel().catch(()=>undefined);}
+  // Audio cut off by an abort can still start like a valid file, so the bytes cannot show it.
+  if(limit.aborted)throw this.mapped(limit.reason,signal,ms);
   return Buffer.concat(chunks);
  }
  async speak(input:unknown,signal?:AbortSignal):Promise<{audio:Buffer;contentType:'audio/mpeg'|'audio/wav';bytes:number;provider:'elevenlabs';persona:string;label:string;model:string;format:string;chars:number;durationS?:number}>{
