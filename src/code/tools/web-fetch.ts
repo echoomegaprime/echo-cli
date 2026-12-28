@@ -126,6 +126,8 @@ const ATTRIBUTE_VALUE = /=\s*(?:"[^">]*"|'[^'>]*'|[^\s"'<>]+(?=[\s>]))/.source;
 const REMAINING_TAG = new RegExp(
   `</?[a-z][^>]{0,2000}>|<![^>]{0,2000}>|<\\?[^>]{0,2000}>|<[a-z](?:[^<>"'=]|${ATTRIBUTE_VALUE}){0,1000}(?:=\\s*["'][^>]{0,1000})?>`, 'gi',
 );
+// Formatting tags that a browser shows without any space of their own; the whole name must match.
+const INLINE_TAG = /^<\/?(?:b|strong|i|em|mark|span|wbr)(?=[\s/>])/i;
 const SCRIPT_END = /<\/script\s*>/.source;
 // After a comment opener a script may write a whole nested script (old document.write pages);
 // as in a browser, the closing tag of that nested script does not end the outer one.
@@ -176,7 +178,9 @@ export function pageText(html: string): { title: string | null; text: string } {
     return `\n${preMarker}${index}\u0000\n`;
   });
   body = body.replace(/<(?:br|hr)\b[^>]*\/?>/gi, '\n').replace(/<\/?(?:p|div|li|ul|ol|h[1-6]|tr|td|th|table|section|article|header|footer|nav|blockquote|pre|dd|dt|dl|figure|figcaption|main|aside)\b[^>]*>/gi, '\n');
-  body = body.replace(REMAINING_TAG, ' ');
+  // An ampersand whose name is cut off by a tag is literal; joining the text must not make it a reference.
+  body = body.replace(/&(?=[#\w]*<)/g, '&amp;')
+    .replace(REMAINING_TAG, tag => INLINE_TAG.test(tag) ? '' : ' ');
   const normalize = (value: string) => value.replace(/[ \t\r\f\v]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n');
   const preToken = new RegExp(`${preMarker}(\\d+)\\u0000`, 'g');
   let text = '', last = 0, match: RegExpExecArray | null;
