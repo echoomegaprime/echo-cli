@@ -11,7 +11,7 @@ import {
   config, configEntryForDisplay, configValueForDisplay, getApiKey, getGatewayUrl, OUTPUT_FORMATS,
   safeConfigStore,
 } from './config.js';
-import { EchoClient, EchoApiError } from './client.js';
+import { EchoClient, EchoApiError, resolveUrl } from './client.js';
 import { formatOutput, printSuccess, printError, printHeader, printWarning } from './formatters.js';
 
 import { PACKAGE_VERSION as VERSION } from './version.js';
@@ -952,7 +952,7 @@ program
     const spinner = ora('Creating your account...').start();
     try {
       const baseUrl = getGatewayUrl(program.opts().gateway);
-      const resp = await fetch(`${baseUrl}/auth/signup`, {
+      const resp = await fetch(resolveUrl('/auth/signup', baseUrl).toString(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, name: opts.name || email.split('@')[0] }),
@@ -1035,7 +1035,9 @@ program
     const baseUrl = getGatewayUrl(program.opts().gateway);
     const spinner = ora('Loading plans...').start();
     try {
-      const resp = await fetch(`${baseUrl}/auth/plans`, { headers: { 'Content-Type': 'application/json' } });
+      const resp = await fetch(resolveUrl('/auth/plans', baseUrl).toString(), {
+        headers: { 'Content-Type': 'application/json' },
+      });
       const json = await resp.json() as {
         success: boolean;
         data: {
@@ -1093,7 +1095,7 @@ program
       const client = getClient({ apiKey: key, gateway: baseUrl });
       const whoami = await client.authWhoami() as { tenant_id: string };
 
-      const resp = await fetch(`${baseUrl}/auth/checkout`, {
+      const resp = await fetch(resolveUrl('/auth/checkout', baseUrl).toString(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -449,7 +449,7 @@ export class EchoClient {
 }
 
 /** Resolve a request path below the gateway address, keeping any path the address contains. */
-function resolveUrl(path: string, baseUrl: string): URL {
+export function resolveUrl(path: string, baseUrl: string): URL {
   const base = new URL(baseUrl);
   base.pathname = base.pathname.replace(/\/*$/, '/');
   return new URL(path.replace(/^\//, './'), base);
