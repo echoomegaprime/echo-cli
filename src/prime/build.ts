@@ -521,9 +521,15 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
   if(reader)for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>BUILD_LIMITS.previewBytes)throw new BuildError(502,'Preview exceeds 5 MiB');chunks.push(value);}
  }catch(error){if(error instanceof BuildError)throw error;throw new BuildError(504,'Preview response interrupted');}
  finally{await reader?.cancel().catch(()=>{});}
- let data:Buffer=Buffer.concat(chunks);const type=(r.headers.get('content-type')??'application/octet-stream').split(';')[0].toLowerCase();
+ let data:Buffer=Buffer.concat(chunks);
+ const sent=r.headers.get('content-type')??'application/octet-stream';
+ const type=sent.split(';')[0].trim().toLowerCase();
+ const label=/;\s*charset\s*=["'\s]*([^"';\s]+)/i.exec(sent)?.[1];
+ let charset:string|undefined;
+ try{if(label)charset=new TextDecoder(label).encoding;}
+ catch{/* An unrecognised label is dropped; rewritten text is then read as UTF-8. */}
  if(['text/html','text/css','text/javascript','application/javascript','image/svg+xml'].includes(type)) {
-  let text=data.toString('utf8');
+  let text=charset?new TextDecoder(charset).decode(data):data.toString('utf8');
   const rewrite=(value:string)=>value.startsWith(base)?value:base+value.replace(/^\//,'');
   const rewriteText=(value:string)=>value.replace(/(["'`])\/(?!\/)([^"'`\s<>]*)\1/g,(_all,q,tail,offset,source)=>{
    const value='/'+tail,prefix=source.slice(0,offset);
@@ -554,8 +560,11 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
    const insertion=floor+(resource<0 ? 0 : resource);
    text=text.slice(0,insertion)+'<base href="'+base+'">'+text.slice(insertion);
   }
-  data=Buffer.from(text);if(data.length>BUILD_LIMITS.previewBytes)throw new BuildError(502,'Rewritten preview exceeds 5 MiB');
+  // Rewritten text is always sent as UTF-8, whatever character set the app declared.
+  data=Buffer.from(text);if(label)charset='utf-8';
+  if(data.length>BUILD_LIMITS.previewBytes)
+   throw new BuildError(502,'Rewritten preview exceeds 5 MiB');
  }
  trace('preview',{port,status:r.status,bytes:data.length});
- return {status:r.status,data,type};
+ return {status:r.status,data,type:charset?type+'; charset='+charset:type};
 }
