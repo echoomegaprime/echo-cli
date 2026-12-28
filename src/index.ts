@@ -766,7 +766,11 @@ program
     try {
       const cmd = cmdOpts?.dryRun ? 'npx wrangler deploy --dry-run' : 'npx wrangler deploy';
       execSync(cmd, { cwd, stdio: 'inherit' });
-      printSuccess('Deployed successfully.');
+      if (cmdOpts?.dryRun) {
+        printSuccess('Dry run finished. Nothing was deployed.');
+      } else {
+        printSuccess('Deployed successfully.');
+      }
     } catch {
       printError('Deploy failed. Check wrangler output above.');
       process.exit(1);
