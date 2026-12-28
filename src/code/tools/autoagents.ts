@@ -102,16 +102,32 @@ function textArg(value:unknown,what:string,max:number):string{if(typeof value!==
  *  `rows` is the entry cap for a list directly on the result; deeper arrays always stop at 40. */
 function bounded(value:unknown,max:number=AUTOAGENT_LIMITS.resultChars,rows=40):unknown{
  let left=max;
- const visit=(v:unknown,depth:number):unknown=>{
-  if(left<=0)return '[truncated]';
-  if(typeof v==='string'){const clean=redact(v),out=clean.slice(0,Math.min(left,10000));left-=out.length+8;return out.length<clean.length?out+'…':out;}
-  if(v===null||typeof v==='boolean'||typeof v==='number'){left-=16;return v;}
-  if(depth>6)return '[depth limit]';
-  if(Array.isArray(v))return v.slice(0,depth===1?rows:40).map(x=>visit(x,depth+1));
-  if(v&&typeof v==='object'){const out:Record<string,unknown>={};for(const [key,item] of Object.entries(v).slice(0,40)){if(left<=0){out.truncated=true;break;}left-=key.length+8;out[key]=visit(item,depth+1);}return out;}
-  return null;
+ type VisitResult={value:unknown;listCut:boolean};
+ const visit=(v:unknown,depth:number):VisitResult=>{
+  if(left<=0)return {value:'[truncated]',listCut:false};
+  if(typeof v==='string'){const clean=redact(v),out=clean.slice(0,Math.min(left,10000));left-=out.length+8;return {value:out.length<clean.length?out+'…':out,listCut:false};}
+  if(v===null||typeof v==='boolean'||typeof v==='number'){left-=16;return {value:v,listCut:false};}
+  if(depth>6)return {value:'[depth limit]',listCut:false};
+  if(Array.isArray(v)){
+   const limit=depth===1?rows:40,items=v.slice(0,limit);
+   return {value:items.map(x=>visit(x,depth+1).value),listCut:v.length>limit};
+  }
+  if(v&&typeof v==='object'){
+   const out:Record<string,unknown>={};
+   const entries=Object.entries(v),fieldCut=entries.length>40;
+   let objectCut=fieldCut;
+   for(const [key,item] of entries.slice(0,40)){
+    if(left<=0){objectCut=true;break;}
+    left-=key.length+8;
+    const child=visit(item,depth+1);out[key]=child.value;
+    if(Array.isArray(item)&&child.listCut)objectCut=true;
+   }
+   if(objectCut)out.truncated=true;
+   return {value:out,listCut:false};
+  }
+  return {value:null,listCut:false};
  };
- return visit(value,0);
+ return visit(value,0).value;
 }
 export class AutoAgents {
  /** Legacy prompt identity, or session/request/task identity, backed by agent origin and durable event receipts. */
