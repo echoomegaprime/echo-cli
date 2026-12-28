@@ -18,9 +18,15 @@ const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
     { name: 'stack trace', weight: 3, re: /\b(?:Traceback \(most recent call last\)|at [\w$.<>]+ \([^)]*:\d+:\d+\)|Exception in thread|error TS\d{4}|\bE\d{4}\b|panic:|segmentation fault|NullPointerException|TypeError:|ReferenceError:|SyntaxError:|ModuleNotFoundError|npm ERR!|\bexit code \d+)/i },
-    { name: 'code verb', weight: 2, re: /\b(?:refactor|debug|implement|fix (?:the|this|my|a) (?:bug|test|build|error|function|code|lint)|write (?:a|the|some|me) (?:function|class|script|test|unit test|module|component|regex|query|migration)|add (?:a |the )?(?:test|unit test|type|types|typing)s?\b|unit tests?|code review|review (?:this|my|the) (?:pr|pull request|diff|patch|code)|lint(?:ing|er)?|compile|compiler|typecheck|type-?check|stack ?trace|exception|null pointer|segfault|merge conflict|rebase|git (?:bisect|blame|cherry-pick|diff)|pull request|why does this throw|regression test|failing test|build (?:fails|failure|is failing|broke)|broken build)\b/i },
+    { name: 'code verb', weight: 2, re: [
+      /\b(?:refactor|debug|implement|fix (?:the|this|my|a) (?:bug|test|build|error|function|code|lint)|write (?:a|the|some|me) (?:function|class|script|test|unit test|module|component|regex|query|migration)|add (?:a |the )?(?:test|unit test|type|types|typing)s?\b|unit tests?|code review|review (?:this|my|the) (?:pr|pull request|diff|patch|code)|lint(?:ing|er)?|compiler|typecheck|type-?check|stack ?trace|null pointer|segfault|merge conflict|rebase|git (?:bisect|blame|cherry-pick|diff)|pull request|why does this throw|regression test|failing test|build (?:fails|failure|is failing|broke)|broken build)\b/i,
+      /\b(?:compile|compilation)\b.{0,40}\b(?:code|program|source|file|project|package|binary|c\+\+|rust|java|python|typescript|javascript)\b|\b(?:code|program|source|file|project|package|binary|c\+\+|rust|java|python|typescript|javascript)\b.{0,40}\bcompile\b/i,
+      /\b(?:catch|throw|handle|raise)\s+(?:an?\s+)?exception\b|\bexception\b.{0,30}\b(?:in|from|using)\s+(?:python|java|javascript|typescript|c\+\+|rust)\b/i,
+    ] },
     { name: 'code noun', weight: 1.5, re: [
-      /\b(?:function|variable|interface|typescript|javascript|python|rust)\b/i,
+      /\b(?:function|variable|interface|typescript|javascript|python)\b/i,
+      /\bRust\b/,
+      /\b(?:rust|borrow checker|ownership|lifetimes?|cargo|crate|trait)s?\b.{0,30}\b(?:code|program|function|loop|language|ownership|borrow|compile|write|explain)\b/i,
       /\b(?:golang|java|kotlin|bash|powershell|sql|regex|json|yaml|dockerfile)\b/i,
       /\b(?:docker-compose|kubernetes|vue|svelte|node\.?js|npm|pnpm|yarn|pip|cargo)\b/i,
       /\b(?:vitest|jest|pytest|mypy|ruff|eslint|tsc|webpack|vite|api endpoint|unit test)\b/i,
