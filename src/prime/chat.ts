@@ -57,7 +57,7 @@ const VERIFY_SYSTEM='You are reviewing your own previous answer for evidence. Yo
  * a vendor that DECLINES is re-run on Qwen and the reply is labelled (never for an outage); the
  * Personality Forge picks a personality per turn; every completed reply carries a claim check. */
 export class SharedChat {
- private busy=false;private used=new Set<string>();private options:SharedChatOptions;private readonly turnTimeoutMs:number;
+ private busy=false;private used=new Set<string>();private readonly preparedContexts=new Map<string,string>();private options:SharedChatOptions;private readonly turnTimeoutMs:number;
  constructor(options:SharedChatOptions){
   if(!options.models&&!(typeof options.invoke==='function'&&options.admission))throw new Error('Shared chat needs a model router or an authenticated host invoker with owner admission');
   this.turnTimeoutMs=parseChatConfig({turnTimeoutMs:options.turnTimeoutMs}).turnTimeoutMs;
@@ -108,6 +108,10 @@ export class SharedChat {
   const s=this.options.store.get(sessionId);
   if(s.messages.length>length){s.messages.length=length;s.status='idle';this.options.store.save(s);}
  }
+ private rememberPreparedContext(sessionId:string,context?:string){
+  if(context)this.preparedContexts.set(sessionId,context.slice(0,28000));
+  else this.preparedContexts.delete(sessionId);
+ }
  async submit(input:unknown,signal?:AbortSignal,context:SubmitContext={}):Promise<ChatReply>{
   if(!input||typeof input!=='object'||Array.isArray(input))throw new Error('Invalid chat request');
   const data=input as Record<string,unknown>;
@@ -150,12 +154,13 @@ export class SharedChat {
    const stepBudget={remaining:botTools?30:10};
    const finish=async(result:TurnResult,before?:BeforeTurn)=>{
     const controlled={...result,...(botTools?{autoagents:[...botTools.autoagents],delegatedTasks:[...botTools.delegatedTasks]}:{})};
-    if(!hooks||!before)return controlled;
+    if(!hooks||!before){this.rememberPreparedContext(session.id);return controlled;}
     if(controller.signal.aborted)return {...controlled,role:before.role,activity:[...before.activity]};
     let after:AutonomyActivity[];
     try{after=await abortable(()=>hooks.after(ctx,result,store.get(session.id).messages),controller.signal);}
     catch(error){if(!controller.signal.aborted)throw error;after=[{state:'unavailable',message:'Continuity capture interrupted; any dispatched write has an unknown outcome. Inspect its receipt before retrying.'}];}
     const activity=[...before.activity,...after];
+    this.rememberPreparedContext(session.id,before.context);
     return {...controlled,role:before.role,activity};
    };
    debug('%j',{event:'prime_chat_started',requestId,sessionId:session.id,mode:'read-only',...(variant?{variant}:{}),...(provider?{provider}:{})});
@@ -236,14 +241,16 @@ export class SharedChat {
   for(let i=finalIndex-1;i>=0;i--){const m=messages[i];if(m.role==='user'&&!m.content.startsWith(TOOL_PREFIX)){promptIndex=i;break;}}
   const prompt=promptIndex>=0?messages[promptIndex].content:'';
   const tools=messages.slice(promptIndex+1,finalIndex).filter(m=>m.role==='user'&&m.content.startsWith(TOOL_PREFIX)).map(m=>{const close=m.content.indexOf(')');return {action:m.content.slice(TOOL_PREFIX.length,close),detail:m.content.slice(m.content.indexOf('\n')+1)};});
-  const report=checkClaims(answer,[prompt,...tools.map(t=>t.detail)]);
+  const preparedContext=this.preparedContexts.get(sessionId);
+  const evidence=[prompt,...tools.map(t=>t.detail),...(preparedContext?[preparedContext]:[])];
+  const report=checkClaims(answer,evidence);
   const unverified=new Set(report.unverified.map(c=>c.start));
   const claims:VerifiedClaim[]=extractClaims(answer).map(c=>{
    const verified=!unverified.has(c.start);
    let source:string|null=null;
    if(verified){
     const hit=tools.findIndex(t=>supportsClaim(c,t.detail));
-    source=hit>=0?`tool result ${hit+1} (${tools[hit].action})`:supportsClaim(c,prompt)?'the user\'s message':null;
+    source=hit>=0?`tool result ${hit+1} (${tools[hit].action})`:supportsClaim(c,prompt)?'the user\'s message':preparedContext&&supportsClaim(c,preparedContext)?'the prepared turn context':null;
    }
    return {...c,verified,source};
   });
