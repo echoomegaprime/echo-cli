@@ -47,8 +47,11 @@ function redactionSpans(text: string): RedactionSpan[] {
     while ((match = pattern.exec(text)) !== null) {
       const end = match.index + match[0].length;
       if (!skip(match.index, end)) {
-        const extraLines = (match[0].match(/\r\n|\r|\n/g) ?? []).length;
-        if (extraLines) spans.push({ startLine: text.slice(0, match.index).split(/\r\n|\r|\n/).length, extraLines });
+        // Group 1 is the text before the value, which redact keeps together with its line breaks.
+        const valueStart = match.index + match[1].length;
+        const extraLines = (text.slice(valueStart, end).match(/\r\n|\r|\n/g) ?? []).length;
+        const startLine = text.slice(0, valueStart).split(/\r\n|\r|\n/).length;
+        if (extraLines) spans.push({ startLine, extraLines });
       }
       if (!match[0].length) pattern.lastIndex++;
     }
