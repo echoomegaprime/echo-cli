@@ -82,6 +82,15 @@ const htmlCharset = (body: Buffer): string | undefined => {
   }
   return undefined;
 };
+const XML_TYPE = /^[^;]*[/+]xml\s*(?:;|$)/i;
+const XML_ENCODING = /^<\?xml(?=\s)[^>]*?\sencoding\s*=\s*(?:"([^"]+)"|'([^']+)')/i;
+// The declaration must be the very first bytes, so a document that opens with a byte-order mark stays UTF-8.
+// A declaration readable as single bytes cannot be UTF-16, whatever it names.
+const xmlCharset = (body: Buffer): string | undefined => {
+  const match = XML_ENCODING.exec(body.subarray(0, 1024).toString('latin1'));
+  const charset = supportedCharset(match?.[1] ?? match?.[2]);
+  return charset && !new TextDecoder(charset).encoding.startsWith('utf-16') ? charset : undefined;
+};
 // Characters for the numeric references 128 to 159, which HTML reads through windows-1252.
 // The five numbers that table leaves undefined (129, 141, 143, 144 and 157) stand for themselves.
 const WINDOWS_1252 = '€\u0081‚ƒ„…†‡'
@@ -181,7 +190,9 @@ export const webFetch: ToolModule = {
       if (!TEXT_TYPES.test(contentType)) throw new ToolRefused(`This page is a binary download (${contentType.split(';')[0].slice(0, 80)}); only text, HTML, JSON and XML can be read`);
       if (response.body.includes(0)) throw new ToolRefused('This page is binary content; only text can be read');
       const html = /html/i.test(contentType) || /^\s*<(?:!doctype|html)/i.test(response.body.toString('latin1'));
-      const charset = supportedCharset(charsetFrom(contentType) ?? (html ? htmlCharset(response.body) : undefined));
+      const named = charsetFrom(contentType) ?? (html ? htmlCharset(response.body) : undefined);
+      const xml = !html && XML_TYPE.test(contentType);
+      const charset = supportedCharset(named) ?? (xml ? xmlCharset(response.body) : undefined);
       const raw = new TextDecoder(charset ?? 'utf-8').decode(response.body);
       const page = html ? pageText(raw) : { title: null, text: raw.replace(/\r\n?/g, '\n') };
       return {
