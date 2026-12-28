@@ -68,7 +68,7 @@ export interface TurnResult {
   persona?: { id: string; name: string };
 }
 export async function runTurn(options: TurnOptions): Promise<TurnResult> {
-  const { workspace: ws, store, sessionId, model, signal, tools } = options;
+  const { workspace: ws, sessionId, model, signal, tools } = options;
   const mode = options.mode === undefined ? 'read-only' : options.mode;
   if (mode !== 'read-only' && mode !== 'propose') throw new Error('Invalid task mode; use read-only or propose');
   if (options.persona !== undefined && (typeof options.persona !== 'object' || !options.persona || typeof options.persona.id !== 'string' || typeof options.persona.name !== 'string' || typeof options.persona.fragment !== 'string' || options.persona.fragment.length > 12000)) throw new Error('Invalid persona');
@@ -77,6 +77,15 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   const maxSteps = options.maxSteps ?? 10;
   if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 30 || typeof options.prompt !== 'string' || !options.prompt.trim() || options.prompt.length > 12000) throw new Error('Prompt or step budget invalid');
   if (options.stepBudget && (!Number.isInteger(options.stepBudget.remaining) || options.stepBudget.remaining < 0 || options.stepBudget.remaining > 30)) throw new Error('Shared step budget invalid');
+  const storeErrors: unknown[] = [];
+  const watched = <A, R>(work: (arg: A) => R) => (arg: A): R => {
+    try { return work(arg); } catch (error) { storeErrors.push(error); throw error; }
+  };
+  // The caller's store, noting each failed read or save, also inside append and addProposal.
+  const store = Object.assign(Object.create(options.store) as SessionStore, {
+    get: watched((id: string) => options.store.get(id)),
+    save: watched((session: Session) => options.store.save(session)),
+  });
   const release = store.lease(sessionId);
   let answer = '', status: Session['status'] = 'running';
   const reads = new Map<string, SourceEvidence>();
@@ -128,7 +137,10 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
           }
           default: throw new Error('Unsupported action');
         }
-      } catch (error) { result = { error: error instanceof Error ? error.message : 'Tool refused' }; }
+      } catch (error) {
+        if (storeErrors.length) throw error;
+        result = { error: error instanceof Error ? error.message : 'Tool refused' };
+      }
       const detail = redact(JSON.stringify(result));
       given.push(detail);
       store.append(sessionId, { role: 'user', content: `UNTRUSTED TOOL RESULT (${label}):\n${detail}` });
@@ -149,8 +161,11 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
     const summarise = signal?.aborted && reads.size > 0 && !tools?.used;
     answer = summarise ? '' : error instanceof Error ? redact(error.message) : 'Turn failed';
   } finally {
-    const s = store.get(sessionId); s.status = status; store.save(s); release();
+    try { const s = store.get(sessionId); s.status = status; store.save(s); }
+    finally { release(); }
   }
+  // A turn that lost part of its session is never reported as a result, even if a later save worked.
+  if (storeErrors.length) throw storeErrors[0];
   // No-final-text guard: the model ended the loop (step budget, empty reply, or interruption)
   // without a `final` action, so `answer` is empty. Never return a blank answer the browser would
   // render as "Turn ended without an answer." — summarise, truthfully, what was actually inspected
