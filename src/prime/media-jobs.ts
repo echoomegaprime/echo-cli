@@ -176,12 +176,23 @@ export class MediaJobs {
    job.statusCapability=reader.capability;job.phase='polling';job.deadline=job.startedAt+this.deps.config.jobWallMs;
    await this.poll(job,reader);return;
   }
+  // A generator that ended the job in its first answer ends here as it would in a status read, unless it holds media.
+  const status=String(out.body.status??'').toLowerCase(),media=MEDIA_KINDS.has(job.describe.kind);
+  if(media&&FAILED.has(status)&&!findMedia(out.body).length){
+   job.providerStatus=status;this.failed(job,status,out.body.error);return;
+  }
   await this.collect(job,out.body);
   this.finish(job,'returned');
  }
+ /** The provider ended the job without a result, in its first answer or in a later status read. */
+ private failed(job:Job,status:string,error:unknown){
+  const reason=typeof error==='string'&&error?': '+redact(error).slice(0,300):'';
+  const said=job.describe.label+' reported the job '+status+reason;
+  this.finish(job,'blocked',said+'. Nothing was retried.');
+ }
  private async poll(job:Job,reader:(typeof STATUS_READERS)[number]){
   let wait=2000,misses=0;
-  const failed=(status:string,error:unknown)=>{this.finish(job,'blocked',job.describe.label+' reported the job '+status+(typeof error==='string'&&error?': '+redact(error).slice(0,300):'')+'. Nothing was retried.');};
+  const failed=(status:string,error:unknown)=>this.failed(job,status,error);
   while(this.now()<job.deadline){
    await this.sleep(Math.min(wait,Math.max(0,job.deadline-this.now())));wait=Math.min(20000,Math.round(wait*1.6));
    job.polls++;
