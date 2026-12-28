@@ -504,6 +504,29 @@ export class BuildRunner {
  }
 }
 
+/** Yields the real tags of a page with their unquoted values; text, comments and code are passed. */
+function *htmlTags(html:string) {
+ const markup=/<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<[!?/][^>]*|<([a-z][^\s/>]*)/gi;
+ const attribute=
+  /[\s/]*(?:>|([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"[^"]*"|'[^']*'|["'][\s\S]*|([^\s>]+)))?)/y;
+ for(let found=markup.exec(html);found;found=markup.exec(html)) {
+  if(!found[1])continue;
+  const name=found[1].toLowerCase(),unquoted:{name:string;value:string;start:number}[]=[];
+  attribute.lastIndex=markup.lastIndex;
+  let part=attribute.exec(html);
+  for(;part?.[1];part=attribute.exec(html))if(part[2])
+   unquoted.push({name:part[1].toLowerCase(),value:part[2],start:attribute.lastIndex-part[2].length});
+  if(!part)return; // The page ends inside this tag, so a browser drops it.
+  markup.lastIndex=attribute.lastIndex;
+  yield {name,index:found.index,unquoted};
+  if(/^(?:script|style|textarea|title|xmp|iframe|noembed|noframes)$/.test(name)) {
+   const close=new RegExp('</'+name+'(?=[\\s/>])','gi');close.lastIndex=markup.lastIndex;
+   const end=close.exec(html);if(!end)return;
+   markup.lastIndex=end.index;
+  }
+ }
+}
+
 /** Fixed loopback destination, GET only, no request credentials, redirects or upstream cookies. */
 export async function proxyPreview(port:number,path:string,base:string,signal?:AbortSignal) {
  if(!Number.isInteger(port)||port<1024||port>65535)throw new BuildError(400,'Invalid preview port');
@@ -548,16 +571,27 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
    (tag,skipped)=>skipped?tag:tag.replace(/([^\s"'>/=]+)(\s*=\s*)(["'])([\s\S]*?)\3/g,
     (all:string,name:string,equals:string,q:string,value:string)=>
      name.toLowerCase()==='srcset'?name+equals+q+rewriteSrcset(value)+q:all));
+  const rewriteUnquoted=(html:string)=>{
+   let done=0,out='';
+   for(const tag of htmlTags(html))for(const {name,value,start} of tag.unquoted) {
+    const rooted=/^(?:src|href|poster|action)$/.test(name)&&/^\/(?!\/)/.test(value);
+    out+=html.slice(done,start)
+     +(name==='srcset'?rewriteSrcset(value):rooted?rewrite(value):value);
+    done=start+value.length;
+   }
+   return out+html.slice(done);
+  };
   text=type==='text/html'
-   ?rewriteImages(text).split(/(<!doctype\b[^>]*>)/gi).map((part,index)=>index%2===1?part:rewriteText(part)).join('')
+   ?rewriteUnquoted(rewriteImages(text)).split(/(<!doctype\b[^>]*>)/gi).map((part,index)=>index%2===1?part:rewriteText(part)).join('')
    :rewriteText(text);
   if(type==='text/html') {
    text=text.replace(/<base\b[^>]*>/gi,'').replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh\b[^>]*>/gi,'');
    // A base fixes relative document links; absolute app paths in scripts/styles are rebased above.
    const doctype=text.match(/<!doctype\b[^>]*>/i);
    const floor=doctype ? doctype.index!+doctype[0].length : 0;
-   const resource=text.slice(floor).search(/<(?:link|script|img|a)\b[^>]*>/i);
-   const insertion=floor+(resource<0 ? 0 : resource);
+   let insertion=floor;
+   for(const tag of htmlTags(text))
+    if(tag.index>=floor&&/^(?:link|script|img|a)$/.test(tag.name)){insertion=tag.index;break;}
    text=text.slice(0,insertion)+'<base href="'+base+'">'+text.slice(insertion);
   }
   // Rewritten text is always sent as UTF-8, whatever character set the app declared.
