@@ -164,9 +164,24 @@ export function pageText(html: string): { title: string | null; text: string } {
   // Read the title only after comments and scripts are gone, and before <head> is dropped.
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
   body = body.replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, ' ');
+  const preformatted: string[] = [];
+  let preMarker = '\u0000ECHO_PRE_';
+  while (body.includes(preMarker)) preMarker += '_';
+  body = body.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre\s*>/gi, (_match, content: string) => {
+    const index = preformatted.push(decode(content.replace(REMAINING_TAG, '').replace(/\r\n?/g, '\n'))) - 1;
+    return `\n${preMarker}${index}\u0000\n`;
+  });
   body = body.replace(/<(?:br|hr)\b[^>]*\/?>/gi, '\n').replace(/<\/?(?:p|div|li|ul|ol|h[1-6]|tr|td|th|table|section|article|header|footer|nav|blockquote|pre|dd|dt|dl|figure|figcaption|main|aside)\b[^>]*>/gi, '\n');
   body = body.replace(REMAINING_TAG, ' ');
-  const text = decode(body).replace(/[ \t\r\f\v]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  const normalize = (value: string) => value.replace(/[ \t\r\f\v]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n');
+  const preToken = new RegExp(`${preMarker}(\\d+)\\u0000`, 'g');
+  let text = '', last = 0, match: RegExpExecArray | null;
+  while ((match = preToken.exec(body))) {
+    text += normalize(decode(body.slice(last, match.index))) + match[0];
+    last = match.index + match[0].length;
+  }
+  text = (text + normalize(decode(body.slice(last)))).trim().replace(/\n{3,}/g, '\n\n')
+    .replace(preToken, (_match, index: string) => preformatted[Number(index)]);
   return { title: title ? decode(title[1]).replace(/\s+/g, ' ').trim().slice(0, 300) || null : null, text };
 }
 export const webFetch: ToolModule = {
