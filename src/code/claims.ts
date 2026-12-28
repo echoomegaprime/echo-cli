@@ -17,7 +17,7 @@ const PATTERNS: { kind: ClaimKind; re: RegExp }[] = [
   { kind: 'id', re: /\b(?:esh|run|job|req|request|incident|ticket|build|evt|op|task)[_-](?:\d{8,14}[_-])?[0-9a-z]{6,32}\b|(?<![\w/])#\d{3,7}\b/gi },
   { kind: 'hex', re: /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{10,64}\b/gi },
   { kind: 'path', re: /(?:[A-Za-z]:[\\/]|~[\\/]|\.{1,2}[\\/]|\/)?(?:[\w.-]+[\\/])+[\w.-]+(?:\.\w{1,8})?\b|(?<![\w/.-])[\w-]+\.(?:ts|tsx|js|mjs|cjs|py|rs|go|java|kt|cs|cpp|c|h|rb|php|sh|ps1|sql|css|html|json|yaml|yml|toml|md|txt|log|service|conf|ini|env|lock|csv|xml)\b/g },
-  { kind: 'quantity', re: /(?<![\w.])(?:\$|USD ?|€|£)\s?\d[\d,]*(?:\.\d+)?\b|(?<![\w.])\d[\d,]*(?:\.\d+)?\s?(?:%|ms|µs|ns|s|sec|secs|seconds?|min|mins|minutes?|h|hr|hrs|hours?|days?|weeks?|months?|years?|GB|MB|KB|TB|GiB|MiB|KiB|TiB|B|bytes?|tokens?|rows?|files?|lines?|requests?|errors?|failures?|calls?|items?|users?|nodes?|cores?|units?|GHz|MHz|fps|rpm|kg|lb|lbs|km|mi|m|cm|mm|°[CF]|USD|EUR)(?![\w-])/g },
+  { kind: 'quantity', re: /(?<![\w.])(?:\$|USD ?|€|£)\s?\d[\d,]*(?:\.\d+[A-Za-z]*|\b)|(?<![\w.])\d[\d,]*(?:\.\d+)?\s?(?:%|ms|µs|ns|s|sec|secs|seconds?|min|mins|minutes?|h|hr|hrs|hours?|days?|weeks?|months?|years?|GB|MB|KB|TB|GiB|MiB|KiB|TiB|B|bytes?|tokens?|rows?|files?|lines?|requests?|errors?|failures?|calls?|items?|users?|nodes?|cores?|units?|GHz|MHz|fps|rpm|kg|lb|lbs|km|mi|m|cm|mm|°[CF]|USD|EUR)(?![\w-])/g },
 ];
 const CONTROL = /[\u0000-\u001f\u007f]/g; // eslint-disable-line no-control-regex
 
