@@ -8,6 +8,13 @@
 .attachment-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 .attachment-chips .chip{display:inline-flex;align-items:center;min-height:26px;padding:3px 10px;border:1px solid #3a6a55;border-radius:999px;background:#12281f;color:#bfe9d5;font-size:11px}
 .attachment-chips .chip .chip-thumb,.file-choice .chip-thumb{width:18px;height:18px;border-radius:4px;object-fit:cover;margin-right:5px;flex-shrink:0}
+.attachment-chips .chip.uploading{opacity:.75}
+.attachment-chips .chip.failed{border-color:#caa65a;color:#f0d79b}
+.composer-picker{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.composer[data-dropping="1"]{outline:2px dashed #7ed7ae;outline-offset:3px}
+.message-files{display:flex;flex-wrap:wrap;gap:8px}
+.message-files a{color:#bfe9d5;font-size:12px;overflow-wrap:anywhere}
+.message-files img{display:block;max-width:min(240px,100%);max-height:240px;border-radius:10px;border:1px solid #29443a;object-fit:cover}
 .composer-extras{display:grid;gap:8px;margin-top:10px}
 .context-meter{display:flex;align-items:center;justify-content:flex-end;gap:10px;color:#7fa593;font-size:10px;min-width:0}
 .context-meter progress{width:min(220px,40%);height:6px;border-radius:999px;overflow:hidden;appearance:none;border:0;background:#17302a}

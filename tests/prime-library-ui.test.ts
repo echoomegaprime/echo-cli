@@ -568,7 +568,7 @@ describe('Unified Library fake-DOM interactions', () => {
   expect(walk(chip).some(n => n.tagName === 'IMG' && n.className === 'chip-thumb')).toBe(true);
 
   // Composer Attach dialog also lists uploads with checkboxes
-  const attachBtn = w.all().find(n => n.tagName === 'BUTTON' && n.textContent.trim() === '＋ Attach')!;
+  const attachBtn = w.all().find(n => n.tagName === 'BUTTON' && n.textContent.trim() === 'From library')!;
   await attachBtn.click();
   await tick();
   expect(w.all().some(n => n.tagName === 'INPUT' && n.attributes['data-file'] === UPL_PDF)).toBe(true);

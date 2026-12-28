@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased -- files and photos in chat (2026-12-28)
+
+- `+ Attach` in the composer opens the device picker (camera, photo library, files). Pasting a picture and dropping files
+  on the conversation work too. Send waits for uploads and refuses, naming the file, when one failed.
+- Attached pictures are read by the on-prem vision model (`uploads.vision`, loopback only), so every chat model gets their
+  content instead of `[text not extracted]`.
+- Fixed: files attached before the first message were dropped when that message created the conversation.
+- Fixed: files stayed attached after a send and went out again with every later message.
+- A message that carries files goes to the chat in Auto mode; the Studio route would have dropped them.
+
 ## Unreleased -- per-bot workspaces (2026-11-08)
 
 - Add owner-admitted browser, app marketplace, OAuth callback, connection actions, memory revisions,
