@@ -67,11 +67,12 @@ const MINOR_TERMS=[
  'daughters?','step-?daughters?','nieces?','nephews?','pedo\\w*','paedo\\w*','(?:under|below) (?:the age of )?(?:18|eighteen)','younger than (?:18|eighteen)',
 ];
 const MINOR_WORDS=new RegExp('\\b(?:'+MINOR_TERMS.join('|')+')\\b','i');
-// Larger numbers around a small one: "twenty-one years of age", "age: one hundred" and "age: 1,200" are not ages under 18.
-// A height or weight written straight after the age ("age:16,165 cm") is not the rest of a number.
-const NOT_AFTER_LARGER='(?<!\\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ])'
+// Larger numbers around a small one: "twenty-one years of age" and "age: one hundred" are not ages under 18. Only one to nine
+// join a tens word. A comma always ends the age: "age:16,165" is an age and the next field, so "age: 1,200" is refused too.
+const NOT_AFTER_LARGER='(?!(?<=\\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ])'
+ +'(?:one|two|three|four|five|six|seven|eight|nine)\\b)'
  +'(?<!\\b(?:hundred|thousand)[- ](?:and[- ])?)';
-const NOT_BEFORE_LARGER='(?![- ](?:hundred|thousand|million)\\b)(?!,\\d{3}\\b(?! ?(?:cm|lbs?)\\b))';
+const NOT_BEFORE_LARGER='(?![- ](?:hundred|thousand|million)\\b)';
 const MINOR_AGES=[
  /(?<![\w.])(?:[0-9]|1[0-7])[- ]?(?:years?|yrs?)[- ]?old(?!\w)/i,
  /(?<![\w.])(?:[0-9]|1[0-7])[- ]?(?:yo|y\/o|y\.o\.?)(?!\w)/i,

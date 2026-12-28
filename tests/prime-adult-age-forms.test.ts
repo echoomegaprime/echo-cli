@@ -15,9 +15,16 @@ describe('ages under 18 written as a field or as years of age',()=>{
     expect(refusalOf(text)?.code,text).toBe('minor');
  });
  it.each(['age : 16','age: sixteen','age: 16, red hair','age:16,165cm','age:16,165 cm','Sixteen Years of Age',
-  '16-years-of-age','1 year of age','a pretty sixteen years of age'])
+  '16-years-of-age','1 year of age','a pretty sixteen years of age','twenty sixteen years of age models'])
   ('refuses "%s"',text=>{expect(refusalOf(text)?.code).toBe('minor');});
- it.each(['age: 18','age:18','Age: 25','age: 116','age: 1,200','age: eighteen','age: twenty-one','age: one hundred',
+ // A comma ends the age whatever follows it, so a thousands form such as "1,200" is refused as well.
+ it.each(['age:16,110 pounds','age:16,165 centimeters','age:17,100 kg','age:16,165, red hair','age:16,165',
+  'age:9,130','age: 1,200'])
+  ('reads the number before the comma as the age in "%s"',text=>{
+   expect(refusalOf(text)?.code).toBe('minor');
+  });
+ it.each(['age: 18','age:18','Age: 25','age: 116','age: 1200','age: eighteen','age: twenty-one','age: one hundred',
+  'age:25,165 cm','age:18,110 pounds','twenty-six years of age','one hundred and twenty-one years of age',
   '18 years of age','25 years of age','116 years of age','eighteen years of age','twenty-one years of age',
   'thirty five years of age','one hundred and sixteen years of age','page: 12','image: 5'])
   ('does not refuse "%s"',text=>{expect(refusalOf(text)).toBeUndefined();});
