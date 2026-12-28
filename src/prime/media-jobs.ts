@@ -65,11 +65,14 @@ function usedFrom(capability:string,body:Json):Json|undefined{
  const model=pick(body.model),node=pick(body.node),backend=pick(body.backend);
  return model||node||backend?{...(model?{model}:{}),...(node?{node}:{}),...(backend?{backend}:{})}:undefined;
 }
-function providerJobOf(body:Json):string|undefined{
+/** The provider job an answer leaves unfinished. A generator's answer that names a job but no pending
+ * status and already holds the media is the finished result, so it is collected, not followed. */
+function providerJobOf(body:Json,kind:InvokeKind):string|undefined{
  const status=String(body.status??'').toLowerCase();
  const id=typeof body.job_id==='string'?body.job_id:typeof body.id==='string'&&PENDING.has(status)?body.id:undefined;
  if(!id||!/^[A-Za-z0-9_.:-]{1,200}$/.test(id))return undefined;
- return DONE.has(status)||FAILED.has(status)?undefined:id;
+ if(DONE.has(status)||FAILED.has(status))return undefined;
+ return !PENDING.has(status)&&MEDIA_KINDS.has(kind)&&findMedia(body).length?undefined:id;
 }
 /** Long inline data (base64, no spaces) or a data URL: the file itself is stored, so only its length is kept. */
 const BASE64ISH=/^(?:data:[^,]{1,80},)?[A-Za-z0-9+/_=\r\n-]+$/;
@@ -159,7 +162,7 @@ export class MediaJobs {
    return;
   }
   job.result=out.body;job.updatedAt=this.now();this.noteUsed(job,out.body);
-  const providerJob=providerJobOf(out.body);
+  const providerJob=providerJobOf(out.body,job.describe.kind);
   if(providerJob){
    job.providerJobId=providerJob;job.providerStatus=String(out.body.status??'submitted').toLowerCase();
    const reader=STATUS_READERS.find(r=>r.match.test(job.capability));
