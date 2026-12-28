@@ -998,6 +998,10 @@ function extractTextFromPdfContentStream(
     }else if(op==="'"||op==='"'){
      if(line.trim())lines.push(line.trim());
      line=pending.slice(-1)[0]??'';pending.length=0;
+    }else if((op==='Td'||op==='TD')&&operands.length>=2&&operands[operands.length-1]===0){
+     // A sideways move stays on the printed line; the space keeps neighbouring cells apart.
+     if(line&&!/\s$/.test(line))line+=' ';
+     pending.length=0;
     }else if(op==='T*'||op==='TD'||op==='Td'){
      if(line.trim()){lines.push(line.trim());line='';}
      pending.length=0;
