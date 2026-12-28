@@ -301,31 +301,32 @@ export class BuildRunner {
  private start(e:Entry,command:BuildCommand,signal?:AbortSignal,rawOutput=false):{child:ChildProcess;done:Promise<ProcessResult>} {
   if(signal?.aborted)throw new BuildError(409,'Build interrupted');this.safe(e.build.workspace,true);
   const child=(this.options.launch??spawnBuild)(command,e.build.workspace,{...this.env(e),...command.projectEnv});e.children.add(child);
-  let output='';
-  const stream=(name:string,stream:NodeJS.ReadableStream|null)=>{
+  let output='',logOutput='';
+  const stream=(name:string,stream:NodeJS.ReadableStream|null,captureOutput:boolean)=>{
    let pending='',discard=false,privateKey=false;const decoder=new StringDecoder('utf8');
    const emit=(line:string)=>{
     if(/-----BEGIN .*PRIVATE KEY-----/.test(line))privateKey=true;
     const hidden=privateKey;if(/-----END .*PRIVATE KEY-----/.test(line))privateKey=false;
     const clean=hidden?'[REDACTED PRIVATE KEY]':line.length>BUILD_LIMITS.lineChars?'[oversized log line omitted]':redactBuild(line);
-    if(output.length<64000)output+=(clean+'\n').slice(0,64000-output.length);
+    if(logOutput.length<64000)logOutput+=(clean+'\n').slice(0,64000-logOutput.length);
     this.event(e,name,clean);
    };
    stream?.on('data',(chunk:Buffer)=>{
-    if(rawOutput){
-     if(output.length<1024*1024)output+=(decoder.write(chunk)).slice(0,1024*1024-output.length);
-     return;
-    }
-    pending+=decoder.write(chunk);let newline:number;
+    const text=decoder.write(chunk);
+    if(captureOutput&&output.length<1024*1024)output+=text.slice(0,1024*1024-output.length);
+    if(rawOutput&&captureOutput)return;
+    pending+=text;let newline:number;
     while((newline=pending.indexOf('\n'))>=0){const line=pending.slice(0,newline);pending=pending.slice(newline+1);if(!discard)emit(line);discard=false;}
     if(pending.length>BUILD_LIMITS.lineChars){if(/-----BEGIN .*PRIVATE KEY-----/.test(pending))privateKey=true;pending='';discard=true;}
    });
    stream?.on('end',()=>{
-    if(rawOutput){if(output.length<1024*1024)output+=decoder.end().slice(0,1024*1024-output.length);return;}
-    pending+=decoder.end();if(discard)emit('[oversized log line omitted]');else if(pending)emit(pending);
+    const text=decoder.end();
+    if(captureOutput&&output.length<1024*1024)output+=text.slice(0,1024*1024-output.length);
+    if(rawOutput&&captureOutput)return;
+    pending+=text;if(discard)emit('[oversized log line omitted]');else if(pending)emit(pending);
    });
   };
-  stream('stdout',child.stdout);stream('stderr',child.stderr);
+  stream('stdout',child.stdout,true);stream('stderr',child.stderr,false);
   const done=new Promise<ProcessResult>((resolve,reject)=>{
    const abort=()=>{void killTree(child).catch(()=>trace('kill_failed',{buildId:e.build.build_id}));reject(new BuildError(409,'Build interrupted or wall budget exceeded'));};
    if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
