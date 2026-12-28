@@ -26,13 +26,17 @@ function endings(text: string): LineEndings {
   return lf && crlf ? 'mixed' : crlf ? 'CRLF' : lf ? 'LF' : 'none';
 }
 function display(text: string): string {
-  return text.replace(/./gs, char => {
-    const code = char.charCodeAt(0);
+  return text.replace(/./gsu, char => {
+    const code = char.codePointAt(0) ?? 0;
     const control = code < 32 && code !== 9 || code >= 127 && code <= 159
       || code >= 0x2028 && code <= 0x202e || code >= 0x2066 && code <= 0x2069
       || code === 0x061c || code === 0x200b || code === 0x200e || code === 0x200f
-      || code === 0x2060 || code === 0xfeff;
-    return !control ? char : char === '\r' ? '\\r' : `\\u${code.toString(16).padStart(4, '0')}`;
+      || code >= 0x2060 && code <= 0x2064 || code === 0xfeff
+      || code === 0x00ad || code === 0x180e || code >= 0xfff9 && code <= 0xfffb
+      || code >= 0xe0000 && code <= 0xe007f;
+    if (!control) return char;
+    const hex = code.toString(16).padStart(4, '0');
+    return char === '\r' ? '\\r' : code > 0xffff ? `\\u{${hex}}` : `\\u${hex}`;
   });
 }
 const equal = (left: Line, right: Line) => left.text === right.text && left.newline === right.newline;
