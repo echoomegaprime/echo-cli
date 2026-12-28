@@ -79,63 +79,82 @@ const NAMED_SECRET_KEY = /(?:password|secret|authorization|api[_-]?key|access[_-
 const WIDE = 60;
 /** Field limits tried for wide objects, once shorter strings and lists are not enough. */
 const FIELD_LIMITS = [WIDE, 45, 30, 20, 12, 8, 5, 3, 2, 1, 0];
-const OMITTED_KEY = /^omitted_fields_*$/;
-const OMITTED_TEXT = /^…\[([1-9]\d{0,8}) more fields omitted\]$/;
-/** Fields already lost in an earlier compaction, as stated by the last field of the object. */
-function lostBefore([key, text]: [string, unknown] = ['', '']): number {
-  const stated = OMITTED_KEY.test(key) && typeof text === 'string' ? OMITTED_TEXT.exec(text) : null;
-  return stated ? Number(stated[1]) : 0;
+/**
+ * Objects that already lost fields here: the name of the added field and the number it states.
+ * Kept beside the objects, because a tool's own field may look exactly like the added one.
+ */
+const lost = new WeakMap<object, { name: string; count: number }>();
+/** `room` counts down by at most the JSON length of the output; below 0 the output is incomplete. */
+interface Limits { perString: number; perArray: number; perObject: number; room: number }
+function clipInto(text: string, max: number, limits: Limits): string {
+  const out = clip(text, max);
+  limits.room -= out.length + 2;
+  return out;
 }
-function shrink(
-  value: unknown, perString: number, perArray: number, perObject: number, depth: number,
-): unknown {
+function shrink(value: unknown, limits: Limits, depth: number): unknown {
+  const { perString, perArray, perObject } = limits;
   if (depth > 8) return '[depth limit]';
-  if (typeof value === 'string') return clip(value, perString);
+  if (typeof value === 'string') return clipInto(value, perString, limits);
   if (Array.isArray(value)) {
-    const items = value.slice(0, perArray)
-      .map(v => shrink(v, perString, perArray, perObject, depth + 1));
+    const items: unknown[] = [];
+    for (const item of value.slice(0, perArray)) {
+      if (limits.room < 0) break;
+      limits.room -= 1;
+      items.push(shrink(item, limits, depth + 1));
+    }
     return value.length > perArray ? [...items, `…[${value.length - perArray} more items omitted]`] : items;
   }
   if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>);
-    const before = lostBefore(entries.at(-1));
-    let name = before ? entries.pop()![0] : 'omitted_fields';
-    const total = entries.length + before;
-    const kept = total > WIDE ? entries.slice(0, perObject) : entries;
-    const out: Array<[string, unknown]> = kept.map(([key, item]) => [
-      key,
-      VERBATIM.test(key) && typeof item === 'string'
-        ? clip(item, 2048) : shrink(item, perString, perArray, perObject, depth + 1),
-    ]);
-    if (total > kept.length) {
-      while (entries.some(([key]) => key === name)) name += '_';
-      out.push([name, `…[${total - kept.length} more fields omitted]`]);
+    const before = lost.get(value);
+    const keys = Object.keys(value).filter(key => key !== before?.name);
+    const total = keys.length + (before?.count ?? 0);
+    const kept = total > WIDE ? keys.slice(0, perObject) : keys;
+    const entries: Array<[string, unknown]> = [];
+    for (const key of kept) {
+      if (limits.room < 0) break;
+      const item = (value as Record<string, unknown>)[key];
+      if (item !== undefined) limits.room -= key.length + 4;
+      entries.push([key, VERBATIM.test(key) && typeof item === 'string'
+        ? clipInto(item, 2048, limits) : shrink(item, limits, depth + 1)]);
     }
-    return Object.fromEntries(out);
+    const count = total - kept.length;
+    if (!count) return Object.fromEntries(entries);
+    let name = before?.name ?? 'omitted_fields';
+    while (keys.includes(name)) name += '_';
+    const out = Object.fromEntries([...entries, [name, `…[${count} more fields omitted]`]]);
+    lost.set(out, { name, count });
+    return out;
   }
   return value;
 }
 /** Token-budgeted rendering for the model: long strings are clipped, arrays bounded, source URLs kept verbatim. */
 export function compact(value: unknown, budgetChars: number): unknown {
-  const fits = (candidate: unknown) => JSON.stringify(candidate).length <= budgetChars;
-  const render = (perObject: number): unknown => {
+  // Each attempt stops as soon as its output is over budget, however large the value is.
+  const attempt = (perString: number, perArray: number, perObject: number) => {
+    const limits: Limits = { perString, perArray, perObject, room: budgetChars };
+    const out = shrink(value, limits, 0);
+    return limits.room >= 0 && JSON.stringify(out).length <= budgetChars ? { out } : undefined;
+  };
+  const render = (perObject: number) => {
     let perString = Math.max(200, Math.floor(budgetChars / 2)), perArray = 20;
-    let candidate = shrink(value, perString, perArray, perObject, 0);
-    for (let i = 0; i < 12 && !fits(candidate); i++) {
+    let found = attempt(perString, perArray, perObject);
+    while (!found && (perString > 80 || perArray > 3)) {
       perString = Math.max(80, Math.floor(perString / 2));
       perArray = Math.max(3, Math.floor(perArray / 2));
-      candidate = shrink(value, perString, perArray, perObject, 0);
+      found = attempt(perString, perArray, perObject);
     }
-    return candidate;
+    return found;
   };
-  let out = render(Infinity);
-  if (!fits(out)) {
+  let found = render(Infinity);
+  if (!found) {
     // Find how many fields fit at the shortest strings, then give those fields the most room.
-    const limit = FIELD_LIMITS.find(count => fits(shrink(value, 80, 3, count, 0)));
-    if (limit !== undefined) out = render(limit);
+    const limit = FIELD_LIMITS.find(count => attempt(80, 3, count));
+    if (limit !== undefined) found = render(limit);
   }
-  if (JSON.stringify(out).length > budgetChars) return { truncated: true, excerpt: clip(JSON.stringify(out), budgetChars - 60) };
-  return out;
+  if (found) return found.out;
+  const smallest: Limits = { perString: 80, perArray: 3, perObject: WIDE, room: Infinity };
+  const text = JSON.stringify(shrink(value, smallest, 0));
+  return { truncated: true, excerpt: clip(text, budgetChars - 60) };
 }
 /** Deep-redacts every string in a result (API keys, bearer tokens, private keys) before it is stored, shown or sent. */
 export function redactDeep(value: unknown): unknown {
@@ -143,10 +162,13 @@ export function redactDeep(value: unknown): unknown {
   if (typeof value === 'string') return redact(value);
   if (Array.isArray(value)) return value.map(redactDeep);
   if (typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+    const out = Object.fromEntries(Object.entries(value).map(([key, item]) => [
       key,
       NAMED_SECRET_KEY.test(key) && typeof item === 'string' && item.length > 0 ? '[REDACTED]' : redactDeep(item),
     ]));
+    const before = lost.get(value);
+    if (before) lost.set(out, before); // the copy still lacks the fields that compact dropped
+    return out;
   }
   return value;
 }

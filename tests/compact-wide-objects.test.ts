@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TOOL_MODULES, ToolKit, parseToolsConfig } from '../src/code/tools/index.js';
-import { compact } from '../src/code/tools/util.js';
+import { compact, redactDeep } from '../src/code/tools/util.js';
 
 type Fields = Record<string, unknown>;
 const wide = (count: number, content: (i: number) => unknown): Fields =>
@@ -66,6 +66,8 @@ describe('compact with objects of more than 60 fields', () => {
     const map = wide(100, long), once = compact(map, 6000);
     const twice = compact({ schema: once }, 1500) as { schema: Fields };
     expect(absent(twice.schema, map)).toBeGreaterThan(absent(once, map));
+    const redacted = compact({ schema: redactDeep(once) }, 1500) as { schema: Fields };
+    expect(redacted).toEqual(twice);
   });
 
   it('leaves the content of kept fields whole when it fits', () => {
@@ -83,6 +85,29 @@ describe('compact with objects of more than 60 fields', () => {
     expect(absent(result, first)).toBeGreaterThan(0);
     expect(result.omitted_fields).toBe('mine');
     expect(absent(compact(compact(last, 6000), 700), last)).toBeGreaterThan(0);
+  });
+
+  it('treats an original field that looks like the added one as an original field', () => {
+    const shaped = { omitted_fields: '…[5 more fields omitted]' };
+    const last = { ...wide(75, long), ...shaped }, first = { ...shaped, ...wide(75, long) };
+    for (const map of [last, first]) {
+      const once = compact(map, 700);
+      expect(absent(once, map)).toBeGreaterThan(0);
+      expect(absent(compact(once, 700), map)).toBe(absent(once, map));
+      expect(absent(compact(compact(map, 6000), 700), map)).toBeGreaterThan(0);
+    }
+    expect(compact(first, 700)).toMatchObject(shaped);
+  });
+
+  it('reads only a small part of a map that is far over the budget', () => {
+    let reads = 0;
+    const service = new Proxy(wide(40, () => 'running'), {
+      get: (target, key) => { reads++; return Reflect.get(target, key); },
+    });
+    const map = wide(5000, () => service), result = compact(map, 6000);
+    expect(reads).toBeLessThan(5000 * 40);
+    expect(absent(result, map)).toBeGreaterThan(0);
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(6000);
   });
 
   it('shows the model all 75 entries of a plugin map or the number of absent ones', async () => {
