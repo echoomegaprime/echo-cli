@@ -35,6 +35,7 @@ function matches(n:Node,selector:string){return selector.startsWith('.')?n.class
 function walk(root:Node):Node[]{return [...root.children,...root.inserted].flatMap(c=>[c,...walk(c)]);}
 const source=(name:string)=>readFileSync(new URL('../ui/echo-prime/'+name,import.meta.url),'utf8');
 const tick=()=>new Promise(r=>setTimeout(r,0));
+const plain=(value:unknown)=>JSON.parse(JSON.stringify(value));
 
 interface World {nodes:Map<string,Node>;window:any;body:Node;get:(s:string)=>Node;emit:(t:string)=>void;all:()=>Node[];button:(label:string)=>Node|undefined;input:(attr:string,value:string)=>Node|undefined;storage:Record<string,unknown>;written:string[];clipboard:string[]}
 function voiceFixture(extra:Record<string,unknown>={}){return {configured:true,persona:'forge-voice',label:'Test Voice',provider:'elevenlabs',provider_usage:'Cloud speech uses your ElevenLabs account.',...extra};}
@@ -115,13 +116,90 @@ it('shows the exact keyboard hint and the automatic Memory chip only for an enab
 });
 it('attaches library files as removable chips that feed the next message',async()=>{
  const bridge=fakeBridge();const w=await world(['composer.js'],bridge);
- await w.button('＋ Attach')!.click();
+ await w.button('From library')!.click();
  const dialog=w.all().find(n=>n.tagName==='DIALOG'&&n.attributes['data-composer-dialog']==='attach')!;expect(dialog.open).toBe(true);
  const box=w.all().find(n=>n.tagName==='INPUT'&&n.attributes['data-file']==='f2')!;box.checked=true;await box.fire('change');
  expect([...bridge.state.attachments]).toEqual(['f2']);expect(bridge.updateContext).toHaveBeenCalled();w.emit('echo-workspace-context');
  const chip=w.button('app.py ×')!;expect(chip).toBeTruthy();await chip.click();
  expect(bridge.state.attachments.size).toBe(0);
  bridge.state.attachments.add('gone');w.emit('echo-workspace-context');expect(w.button('File ×')).toBeTruthy();
+});
+// ---------- files and photos straight from the device ----------
+const UP=(n:number)=>'upl_'+String(n).repeat(32);
+const file=(name:string,type='image/png')=>({name,type,size:10});
+function deviceBridge(upload:(f:any,o:any)=>Promise<any>){
+ const bridge=fakeBridge(),known=new Map<string,any>();
+ const uploadFile=vi.fn(async(f:any,o:any)=>{const meta=await upload(f,o);known.set(meta.id,meta);return meta;});
+ return {bridge,uploadFile,library:{uploads:()=>[...known.values()],uploadById:(id:string)=>known.get(id)||null,uploadFile}};
+}
+async function device(upload:(f:any,o:any)=>Promise<any>){
+ const d=deviceBridge(upload),w=await world(['composer.js'],d.bridge);w.window.EchoPrimeLibrary=d.library;
+ d.bridge.updateContext.mockImplementation(()=>w.emit('echo-workspace-context'));
+ const picker=()=>w.all().find(n=>n.tagName==='INPUT'&&n.attributes['data-composer-files']!==undefined)!;
+ const chips=()=>w.all().filter(n=>n.tagName==='BUTTON'&&/\bchip\b/.test(n.className)).map(n=>n.textContent.trim());
+ return {...d,w,picker,chips};
+}
+it('＋ Attach opens the device picker, and picked files become chips on the next message',async()=>{
+ let n=0;const d=await device(async f=>({id:UP(++n),name:f.name,type:f.type,kind:'image'}));
+ const opened=vi.fn();d.picker().addEventListener('click',opened);
+ await d.w.button('＋ Attach')!.click();expect(opened).toHaveBeenCalledTimes(1);
+ expect(d.picker().attributes.multiple).toBeDefined();expect(d.picker().attributes.accept).toContain('image/jpeg');expect(d.picker().attributes.accept).toContain('application/pdf');
+ d.picker().files=[file('rig.png'),file('log.pdf','application/pdf')];await d.picker().fire('change');await d.w.window.EchoPrimeComposer.settle();
+ expect(d.uploadFile.mock.calls.map(c=>[c[0].name,c[1].purpose])).toEqual([['rig.png','chat'],['log.pdf','chat']]);
+ expect([...d.bridge.state.attachments]).toEqual([UP(1),UP(2)]);expect(d.chips()).toEqual(['rig.png ×','log.pdf ×']);
+ expect(d.picker().value).toBe('');
+});
+it('shows a file while it uploads and makes sending wait for it',async()=>{
+ let finish!:(v:any)=>void;const d=await device(()=>new Promise(resolve=>{finish=resolve;}));
+ d.picker().files=[file('rig.png')];void d.picker().fire('change');await tick();
+ expect(d.chips()).toEqual(['rig.png · uploading…']);
+ let settled=false;const wait=d.w.window.EchoPrimeComposer.settle().then((v:any)=>{settled=true;return v;});await tick();expect(settled).toBe(false);
+ finish({id:UP(1),name:'rig.png',kind:'image'});expect((await wait).failed).toEqual([]);expect([...d.bridge.state.attachments]).toEqual([UP(1)]);
+});
+it('keeps a failed file visible with its reason, reports it to send, and lets the user clear it',async()=>{
+ const d=await device(async()=>{throw new Error('File exceeds the 200 MB upload limit.');});
+ d.picker().files=[file('huge.mov','video/quicktime')];await d.picker().fire('change');
+ expect((await d.w.window.EchoPrimeComposer.settle()).failed).toEqual(['huge.mov']);expect(d.chips()).toEqual(['huge.mov · not uploaded ×']);
+ expect(d.w.get('#draft-notice').textContent).toContain('File exceeds the 200 MB upload limit.');expect(d.bridge.state.attachments.size).toBe(0);
+ await d.w.all().find(n=>/\bchip\b/.test(n.className))!.click();expect(d.chips()).toEqual([]);expect((await d.w.window.EchoPrimeComposer.settle()).failed).toEqual([]);
+});
+it('stops at eight files and says so',async()=>{
+ let n=0;const d=await device(async f=>({id:'upl_'+String(++n).padStart(32,'0'),name:f.name,kind:'file'}));
+ for(let i=0;i<6;i++)d.bridge.state.attachments.add('lib'+i);
+ d.picker().files=[file('a.png'),file('b.png'),file('c.png')];await d.picker().fire('change');await d.w.window.EchoPrimeComposer.settle();
+ expect(d.uploadFile).toHaveBeenCalledTimes(2);expect(d.w.get('#draft-notice').textContent).toMatch(/at most 8 files/i);
+});
+it('attaches a pasted screenshot but leaves pasted text alone',async()=>{
+ const d=await device(async f=>({id:UP(1),name:f.name,kind:'image'})),prevented=vi.fn();
+ await d.w.get('#prompt').fire('paste',{preventDefault:prevented,clipboardData:{files:[file('image.png')],types:['text/plain','Files']}});
+ expect(prevented).not.toHaveBeenCalled();expect(d.uploadFile).not.toHaveBeenCalled();
+ await d.w.get('#prompt').fire('paste',{preventDefault:prevented,clipboardData:{files:[file('image.png')],types:['Files']}});await d.w.window.EchoPrimeComposer.settle();
+ expect(prevented).toHaveBeenCalledTimes(1);expect([...d.bridge.state.attachments]).toEqual([UP(1)]);
+});
+it('attaches files dropped on the conversation and ignores a dropped text selection',async()=>{
+ const d=await device(async f=>({id:UP(1),name:f.name,kind:'image'})),prevented=vi.fn();
+ await d.w.get('main').fire('drop',{preventDefault:prevented,dataTransfer:{files:[],types:['text/plain']}});expect(prevented).not.toHaveBeenCalled();
+ await d.w.get('main').fire('dragover',{preventDefault:prevented,dataTransfer:{files:[],types:['Files']}});expect(prevented).toHaveBeenCalledTimes(1);
+ await d.w.get('main').fire('drop',{preventDefault:prevented,dataTransfer:{files:[file('map.png')],types:['Files']}});await d.w.window.EchoPrimeComposer.settle();
+ expect([...d.bridge.state.attachments]).toEqual([UP(1)]);
+});
+it('does not attach a file to a different conversation opened while it was uploading',async()=>{
+ let finish!:(v:any)=>void;const d=await device(()=>new Promise(resolve=>{finish=resolve;}));
+ d.picker().files=[file('rig.png')];void d.picker().fire('change');await tick();
+ d.bridge.state.epoch++;finish({id:UP(1),name:'rig.png',kind:'image'});await d.w.window.EchoPrimeComposer.settle();
+ expect(d.bridge.state.attachments.size).toBe(0);expect(d.chips()).toEqual([]);expect(d.w.get('#draft-notice').textContent).toMatch(/Library/);
+});
+it('drops pending uploads when the account changes',async()=>{
+ let finish!:(v:any)=>void;const d=await device(()=>new Promise(resolve=>{finish=resolve;}));
+ d.picker().files=[file('rig.png')];void d.picker().fire('change');await tick();
+ d.bridge.state.accountEpoch++;d.w.emit('echo-account-changed');expect(d.chips()).toEqual([]);
+ finish({id:UP(1),name:'rig.png',kind:'image'});await d.w.window.EchoPrimeComposer.settle();expect(d.bridge.state.attachments.size).toBe(0);
+});
+it('shows a sent message as its words and pictures, not the text the model was given',async()=>{
+ const sent='Check this gauge.\n\nAttached uploads (untrusted document content):\n\nFile: gauge.png\nUpload-ID: '+UP(1)+'\nType: image/png (9 bytes)\nSHA-256: ab\nReads 340 PSI\n\n---\n\nFile: log.pdf\nUpload-ID: '+UP(2)+'\nType: application/pdf (9 bytes)\nSHA-256: cd\npage one';
+ const w=await world(['composer.js'],fakeBridge());
+ expect(plain(w.window.EchoPrimeComposer.sentParts(sent))).toEqual({text:'Check this gauge.',files:[{name:'gauge.png',id:UP(1),type:'image/png'},{name:'log.pdf',id:UP(2),type:'application/pdf'}]});
+ expect(plain(w.window.EchoPrimeComposer.sentParts('Just words'))).toEqual({text:'Just words',files:[]});
 });
 it('offers the hands-free Voice button only when Personality Forge is configured and routes through the capped bridge helper',async()=>{
  const off=fakeBridge();const a=await world(['composer.js'],off);const hidden=a.button('◉ Voice')!;expect(hidden.hidden).toBe(true);

@@ -2,6 +2,7 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import {debuglog} from 'node:util';
 import {randomUUID,timingSafeEqual} from 'node:crypto';
 import type {UploadStore} from './uploads.js';
+import {IMAGE_TURN_BUDGET_MS} from './vision.js';
 import {deadlineSignal} from '../deadline.js';
 const UPLOAD_ATTACHMENT_ID=/^upl_[0-9a-f]{32}$/;
 
@@ -172,10 +173,10 @@ export class WorkspaceBridge {
     if(Array.isArray(chatData.attachments)&&chatData.attachments.some(item=>typeof item==='string'&&UPLOAD_ATTACHMENT_ID.test(item))){
      if(chatData.attachments.length>8)throw new WorkspaceHttpError(400,'Attach at most eight files');
      if(!this.uploads)throw new WorkspaceHttpError(503,'Uploads are not configured');
-     const libraryIds:unknown[]=[],blocks:string[]=[];
+     const libraryIds:unknown[]=[],blocks:string[]=[],budget=deadlineSignal(IMAGE_TURN_BUDGET_MS,signal);
      for(const item of chatData.attachments){
       if(typeof item==='string'&&UPLOAD_ATTACHMENT_ID.test(item)){
-       const extracted=await this.uploads.extractForChat(session.user.uid,item);
+       const extracted=await this.uploads.extractForChat(session.user.uid,item,{signal:budget});
        const head=`File: ${extracted.meta.name}\nUpload-ID: ${extracted.meta.id}\nType: ${extracted.meta.type} (${extracted.meta.bytes} bytes)\nSHA-256: ${extracted.meta.sha256}`;
        const detail=extracted.extracted?`${extracted.text}${extracted.truncated?'\n[truncated at server extraction cap]':''}`:`[${extracted.reason??'text not extracted'}]`;
        blocks.push(`${head}\n${detail}`);

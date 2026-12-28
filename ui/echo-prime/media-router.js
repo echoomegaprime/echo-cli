@@ -240,6 +240,7 @@
  // Capture phase on the document runs before the composer's own submit handler, so Auto can take the turn without editing app.js.
  document.addEventListener('submit',event=>{
   if(!autoMode||passthrough||!composer||event.target!==composer)return;
+  if(window.EchoPrimeComposer?.hasFiles?.())return;// a message with attached files is a chat message: the Studio would drop them
   event.preventDefault();event.stopPropagation();if(event.stopImmediatePropagation)event.stopImmediatePropagation();
   void routeFromComposer(composer);
  },true);
