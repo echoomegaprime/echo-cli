@@ -194,6 +194,7 @@ export function findMedia(result:unknown):MediaSource[]{
 }
 /** Major brands of AVIF and HEIC pictures: they share the MP4 container start, and Prime stores none of them. */
 const PICTURE_BRANDS=['avif','avis','heic','heix','mif1'];
+const AUDIO_CONTAINER_BRANDS=['M4A ','M4B '];
 /** Sniffs the media type from the first bytes. */
 export function sniffType(head:Buffer):MediaType|undefined{
  if(head.length>=8&&head.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])))return 'image/png';
@@ -203,11 +204,11 @@ export function sniffType(head:Buffer):MediaType|undefined{
  if(head.length>=6&&/^GIF8[79]a$/.test(head.subarray(0,6).toString('latin1')))return 'image/gif';
  if(head.length>=12&&head.subarray(4,8).toString('latin1')==='ftyp'){
   const brand=head.subarray(8,12).toString('latin1');
-  if(PICTURE_BRANDS.includes(brand))return undefined;
+  if(PICTURE_BRANDS.includes(brand)||AUDIO_CONTAINER_BRANDS.includes(brand))return undefined;
   return brand.startsWith('qt')?'video/quicktime':'video/mp4';
  }
  if(head.length>=4&&head.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3])))return 'video/webm';
- if(head.length>=3&&(head.subarray(0,3).toString('latin1')==='ID3'||(head[0]===0xff&&(head[1]&0xe0)===0xe0)))return 'audio/mpeg';
+ if(head.length>=3&&(head.subarray(0,3).toString('latin1')==='ID3'||(head[0]===0xff&&(head[1]&0xe0)===0xe0&&(head[1]&0x06)!==0)))return 'audio/mpeg';
  return undefined;
 }
 export interface CollectedFile {data:Buffer;type:MediaType;source:MediaSource['kind'];from:string}
