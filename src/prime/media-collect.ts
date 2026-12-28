@@ -19,6 +19,8 @@ const TYPE_ALIAS:Record<string,MediaType>={'audio/mp3':'audio/mpeg','audio/x-wav
 const EXT_TYPE:Record<string,MediaType>={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime','.mp3':'audio/mpeg','.wav':'audio/wav'};
 export const TYPE_EXT:Record<MediaType,string>={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif','video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov','audio/mpeg':'mp3','audio/wav':'wav'};
 export type InvokeKind='image'|'image-edit'|'video'|'music'|'sfx'|'voice'|'other';
+export type Medium='image'|'video'|'audio';
+const mediumOf=(type:MediaType|undefined)=>type?.split('/')[0] as Medium|undefined;
 export interface MediaConfig {
  /** `call_kind` values the SDK gate's LLM router is known to execute (llm_router.py `_call_once`, read 2026-11-06). A media
   * call kind missing here ranks lower as untested; it is excluded only when listed in `denyCallKinds` or after the gate
@@ -211,6 +213,15 @@ export function sniffType(head:Buffer):MediaType|undefined{
  if(head.length>=3&&(head.subarray(0,3).toString('latin1')==='ID3'||(head[0]===0xff&&(head[1]&0xe0)===0xe0&&(head[1]&0x06)!==0)))return 'audio/mpeg';
  return undefined;
 }
+/** The medium a source seems to hold before it is opened: inline data by its first bytes, a file or link by its ending,
+ * then its key. It only picks which sources past the usual six are worth opening; the bytes read decide. */
+const seemingMedium=(source:MediaSource):Medium|undefined=>{
+ if(source.kind==='base64')
+  return mediumOf(sniffType(Buffer.from(source.data.slice(0,128),'base64')));
+ const place=source.kind==='path'?source.path:source.url.split(/[?#]/)[0];
+ const named=/^(image|video|audio)_/.exec(source.key)?.[1] as Medium|undefined;
+ return mediumOf(EXT_TYPE[extname(place).toLowerCase()])??named;
+};
 export interface CollectedFile {data:Buffer;type:MediaType;source:MediaSource['kind'];from:string}
 /** A media file being read: its sniffed type and its bytes as chunks (at most 1 MiB each), bounded by the media limit. */
 export interface MediaStream {type:MediaType;source:MediaSource['kind'];from:string;chunks:AsyncIterable<Buffer>}
@@ -228,16 +239,31 @@ export class MediaCollector {
  constructor(private options:CollectorOptions){this.fetchImpl=options.fetch??fetch;}
  private get limit(){return Math.min(this.options.config.maxBytes,this.options.maxBytes??Infinity);}
  /** Streams the first readable source into `store` (the uploads store), so a 200 MiB video is never held in memory whole.
-  * A source that fails (refused, wrong type, over the limit, or refused by the store) is reported and the next is tried. */
- async collectInto<T>(capability:string,result:unknown,store:(file:MediaStream)=>Promise<T>,signal?:AbortSignal):Promise<{value:T;type:MediaType;source:MediaSource['kind'];from:string}|null>{
+  * A source that fails (refused, wrong type, over the limit, or refused by the store) is reported and the next is tried.
+  * With `wanted`, a file whose bytes are another medium is stored only when no file of the wanted one could be. */
+ async collectInto<T>(
+  capability:string,result:unknown,store:(file:MediaStream)=>Promise<T>,
+  signal?:AbortSignal,wanted?:Medium,
+ ):Promise<{value:T;type:MediaType;source:MediaSource['kind'];from:string}|null>{
   const sources=findMedia(result);
   if(!sources.length)return null;
   const refusals:string[]=[];
-  for(const source of sources.slice(0,6)){
-   let opened:Opened|undefined;
+  const first=sources.slice(0,6);
+  // Six previews must not hide the result: up to six later sources that may hold the wanted medium are tried too.
+  const later=wanted?sources.slice(6).filter(source=>{
+   const seems=seemingMedium(source);return !seems||seems===wanted;
+  }).slice(0,6):[];
+  const queue=[...first,...later],planned=queue.length;
+  for(let i=0;i<queue.length;i++){
+   const source=queue[i];let opened:Opened|undefined;
    try{
     opened=await this.open(capability,source,signal);
     const file=await this.typed(opened);
+    if(wanted&&i<planned&&mediumOf(file.type)!==wanted){
+     // Another medium waits at the end of the queue, unless nothing else is left to try.
+     if(i>=first.length)continue;
+     if(i+1<queue.length){queue.push(source);continue;}
+    }
     return {value:await store(file),type:file.type,source:file.source,from:file.from};
    }catch(error){if(signal?.aborted)throw error;refusals.push(source.key+': '+(error instanceof Error?redact(error.message).slice(0,200):'unreadable'));}
    finally{await opened?.close().catch(()=>{});}
