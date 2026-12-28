@@ -129,6 +129,11 @@ export function parseBotSchedule(value:unknown):BotSchedule|null{
  if('monthdays' in schedule){
   onlyKeys(schedule,['at','tz','monthdays','months','missed'],'bot schedule');
   for(const [key,max] of [['monthdays',31],['months',12]] as const){const values=schedule[key];if(key==='months'&&values===undefined)continue;if(!Array.isArray(values)||!values.length||values.length>max||values.some(d=>!Number.isSafeInteger(d)||d<1||d>max)||new Set(values).size!==values.length)throw new BotsError(400,'Invalid calendar '+key);}
+  const days=schedule.monthdays as number[],months=schedule.months as number[]|undefined;
+  // February counts 29 days: a leap-year date does occur.
+  const lengths=months?.map(month=>month===2?29:[4,6,9,11].includes(month)?30:31);
+  if(lengths&&Math.min(...days)>Math.max(...lengths))
+   throw new BotsError(400,'Invalid calendar monthdays: no such day in the chosen months');
   return {at:schedule.at,tz,monthdays:schedule.monthdays as number[],...(schedule.months===undefined?{}:{months:schedule.months as number[]}),missed};
  }
  onlyKeys(schedule,['at','tz','weekdays','missed'],'bot schedule');
