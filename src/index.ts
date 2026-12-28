@@ -58,6 +58,21 @@ function validateNumericOption(parse: () => number): number | undefined {
   }
 }
 
+function parseJsonObject(value: string, optionName: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    printError(`Invalid JSON ${optionName}`);
+    process.exit(1);
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    printError(`Invalid JSON ${optionName}: must be a JSON object`);
+    process.exit(1);
+  }
+  return parsed as Record<string, unknown>;
+}
+
 async function run<T>(label: string, fn: () => Promise<T>, opts: { format?: string } = {}): Promise<boolean> {
   const spinner = ora(label).start();
   try {
@@ -530,8 +545,8 @@ botsCmd
     const opts = program.opts();
     const client = getClient(opts);
     let botConfig: Record<string, unknown> = {};
-    if (cmdOpts.config) {
-      try { botConfig = JSON.parse(cmdOpts.config); } catch { printError('Invalid JSON config'); process.exit(1); }
+    if (cmdOpts.config !== undefined) {
+      botConfig = parseJsonObject(cmdOpts.config, 'config');
     }
     await run(`Deploying bot: ${templateId}`, async () => {
       return client.botDeploy(templateId, botConfig);
@@ -582,8 +597,8 @@ scrapersCmd
     const opts = program.opts();
     const client = getClient(opts);
     let params: Record<string, unknown> = {};
-    if (cmdOpts.params) {
-      try { params = JSON.parse(cmdOpts.params); } catch { printError('Invalid JSON params'); process.exit(1); }
+    if (cmdOpts.params !== undefined) {
+      params = parseJsonObject(cmdOpts.params, 'params');
     }
     await run(`Starting scrape job: ${templateId}`, async () => {
       return client.scraperRun(templateId, params);
