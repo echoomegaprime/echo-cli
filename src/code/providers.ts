@@ -70,6 +70,12 @@ const mostOutput = (usage: unknown): string | null => {
   }
   return best;
 };
+/** The first line of a CLI's own error, safe to show: no credential, no account address. Codex wraps the vendor's JSON error in its message. */
+function reason(value: unknown, otherwise: string): string {
+  let text = typeof value === 'string' ? value.trim() : '';
+  if (text.startsWith('{')) try { const inner = (JSON.parse(text) as { error?: { message?: unknown } }).error?.message; if (typeof inner === 'string') text = inner.trim(); } catch { /* not JSON after all */ }
+  return redact(text.split(/\r?\n/)[0]).replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[account]').slice(0, 200).trim() || otherwise;
+}
 interface Parsed { text: string; model: string | null }
 /** Gemini 4 Argon through Google's Antigravity CLI. Used when no model is requested. */
 export const DEFAULT_MODEL: Partial<Record<ProviderId, string>> = { argon: 'gemini-4-argon-medium' };
@@ -94,7 +100,7 @@ const SPECS: Record<ProviderId, Spec> = {
       const failed = events.find(e => e.type === 'turn.failed' || e.type === 'error');
       const messages = events.filter(e => e.type === 'item.completed' && (e.item as { type?: string })?.type === 'agent_message');
       const text = (messages.at(-1)?.item as { text?: unknown } | undefined)?.text;
-      if (typeof text !== 'string') throw new ProviderUnavailableError('gpt', failed ? 'the CLI reported a failed turn' : 'returned no answer');
+      if (typeof text !== 'string') throw new ProviderUnavailableError('gpt', failed ? reason((failed.error as { message?: unknown } | undefined)?.message ?? failed.message, 'the CLI reported a failed turn') : 'returned no answer');
       return { text, model: null }; // the codex CLI does not say which model answered
     },
   },
@@ -102,9 +108,9 @@ const SPECS: Record<ProviderId, Spec> = {
     stdin: false,
     args: (model, dir) => ['--output-format', 'json', '--prompt-file', join(dir, 'prompt.txt'), '--tools', '', '--max-turns', '1', ...(model ? ['-m', model] : [])],
     parse(stdout) {
-      let v: { text?: unknown; modelUsage?: unknown };
+      let v: { text?: unknown; modelUsage?: unknown; type?: unknown; message?: unknown };
       try { v = JSON.parse(stdout); } catch { throw new ProviderUnavailableError('grok', 'returned unreadable output'); }
-      if (typeof v.text !== 'string') throw new ProviderUnavailableError('grok', 'returned no answer');
+      if (typeof v.text !== 'string') throw new ProviderUnavailableError('grok', reason(v.type === 'error' ? v.message : undefined, 'returned no answer'));
       return { text: v.text, model: mostOutput(v.modelUsage) };
     },
   },
@@ -113,9 +119,9 @@ const SPECS: Record<ProviderId, Spec> = {
     stdin: false, maxPromptChars: 28000,
     args: (model, _dir, prompt) => ['--output-format', 'json', '--mode', 'plan', '--model', model ?? DEFAULT_MODEL.argon!, '--print-timeout', '150s', `-p=${prompt}`],
     parse(stdout) {
-      let v: { status?: unknown; response?: unknown };
+      let v: { status?: unknown; response?: unknown; error?: unknown };
       try { v = JSON.parse(stdout); } catch { throw new ProviderUnavailableError('argon', 'returned unreadable output'); }
-      if (v.status !== 'SUCCESS' || typeof v.response !== 'string') throw new ProviderUnavailableError('argon', `the CLI reported status ${typeof v.status === 'string' ? v.status : 'unknown'}`);
+      if (v.status !== 'SUCCESS' || typeof v.response !== 'string') throw new ProviderUnavailableError('argon', reason(v.error, `the CLI reported status ${typeof v.status === 'string' ? v.status : 'unknown'}`));
       return { text: v.response, model: null }; // agy does not say which model answered
     },
   },
