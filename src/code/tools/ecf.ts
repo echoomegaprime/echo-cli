@@ -4,11 +4,23 @@ import {type ChatTool,type ToolContext,type AutonomyEvents,exactArgs,textArg,too
 
 const kinds=['decision','task','lesson','correction','note'] as const;
 export class EcfTools {
- private captures=new Map<string,Record<string,unknown>>();
+ private captures=new Map<string,{result?:Record<string,unknown>}[]>();
  constructor(readonly client:ContinuityClient,private events?:AutonomyEvents){}
  tools():ChatTool[]{return ecfTools(this);}
  private key(ctx:ToolContext){return hash(JSON.stringify([ctx.sessionId,ctx.prompt]));}
- captured(ctx:ToolContext){return this.captures.get(this.key(ctx));}
+ /** Every finished capture of the turn, in the order the calls were made. */
+ captured(ctx:ToolContext){
+  return (this.captures.get(this.key(ctx))??[]).flatMap(slot=>slot.result?[slot.result]:[]);
+ }
+ /** Taken before the call, so overlapping captures keep their order and a late one its own turn. */
+ private reserve(ctx:ToolContext){
+  const key=this.key(ctx),slot:{result?:Record<string,unknown>}={};let turn=this.captures.get(key);
+  if(!turn){
+   if(this.captures.size>=1000)this.captures.delete(this.captures.keys().next().value!);
+   turn=[];this.captures.set(key,turn);
+  }
+  turn.push(slot);return slot;
+ }
  begin(ctx:ToolContext){this.captures.delete(this.key(ctx));}
  async prepare(input:unknown,ctx:ToolContext){return toolCall('ecf_prepare',ctx,this.events,async()=>{
   const args=exactArgs(input,['message']);const prepared=await this.client.prepare(textArg(args.message,12000,'message'),ctx.signal);
@@ -19,13 +31,14 @@ export class EcfTools {
   return {audit_id:null,receipt:null,state:'returned',...recalled};
  });}
  async capture(input:unknown,ctx:ToolContext){
+  const slot=ctx.owner===true?this.reserve(ctx):undefined;
   const result=await toolCall('ecf_capture',ctx,this.events,async()=>{
    const args=exactArgs(input,['kind','content','project']);
    if(!kinds.includes(args.kind as PrimeCaptureKind))throw new Error('Invalid ECF capture kind');
    const saved=await this.client.capture(args.kind as PrimeCaptureKind,textArg(args.content,4000,'content'),textArg(ctx.sessionId,100,'session'),args.project===undefined?undefined:textArg(args.project,120,'project'),ctx.signal);
    return {untrusted:true,audit_id:saved.receipt?.eventId??null,receipt:saved.receipt??null,state:saved.state,saved:saved.saved,message:saved.message};
   });
-  if(ctx.owner===true){if(this.captures.size>=1000)this.captures.delete(this.captures.keys().next().value!);this.captures.set(this.key(ctx),result);}return result;
+  if(slot)slot.result=result;return result;
  }
 }
 export function ecfTools(service:EcfTools):ChatTool[]{return [

@@ -46,7 +46,7 @@ export class PrimeAutonomyHooks {
   const activity:AutonomyActivity[]=[];
   if(result.status!=='completed'||ctx.signal?.aborted)return activity;
   const explicit=this.ecf.captured(ctx),detected=replyCapture(result.answer);
-  if(explicit)activity.push(this.activity(explicit));
+  if(explicit.length)activity.push(...explicit.map(item=>this.activity(item)));
   else if(detected)activity.push(this.activity(await abortable(()=>this.ecf.capture({...detected,content:'Assistant assertion (not independently verified): '+detected.content},ctx),ctx.signal)));
   throwIfAborted(ctx.signal);
   const answers=messages.filter(m=>m.role==='assistant').flatMap(m=>{try{const a=record(JSON.parse(m.content));return a.action==='final'&&typeof a.content==='string'?[a.content]:[];}catch{return [];}});
