@@ -71,7 +71,10 @@ export function supported(claim: Claim, corpus: string): boolean {
   if (claim.kind === 'quantity') {
     const n = digits(claim.value.replace(/,/g, ''));
     if (!n) return false;
-    const re = new RegExp(`(?<![\\d.])${escapeRegExp(n)}(?!\\d|\\.\\d)`);
+    // Zeros at the end of a decimal part do not change the number: 12.50 is 12.5 and 12.00 is 12.
+    const number = n.includes('.') ? n.replace(/\.?0+$/, '') : n;
+    const zeros = number.includes('.') ? '0*' : '(?:\\.0+)?';
+    const re = new RegExp(`(?<![\\d.])${escapeRegExp(number)}${zeros}(?!\\d|\\.\\d)`);
     return re.test(normalizeGroupedNumbers(corpus));
   }
   if (claim.kind === 'id' && value.startsWith('#')) return new RegExp(`(?<![\\w])${escapeRegExp(value.slice(1))}(?![\\w])`).test(corpus);
