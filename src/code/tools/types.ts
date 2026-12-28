@@ -41,6 +41,7 @@ export interface ToolModule {
   spec: ToolSpec;
   available(env: ToolEnvironment): Availability;
   run(args: ToolArgs, env: ToolEnvironment, signal: AbortSignal): Promise<Record<string, unknown>>;
+  cacheResult?(result: Record<string, unknown>): boolean;
 }
 export interface ToolCall { tool: string; args: ToolArgs }
 export type ToolAction = { action: 'tool'; tool: string; args: ToolArgs } | { action: 'tools'; calls: ToolCall[] };
