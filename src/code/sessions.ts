@@ -33,6 +33,8 @@ const WORD_END = /[\p{L}\p{N}_!?.)#$%&@^~]$/u;
 /** What may follow a label without looking like a value: closing marks only. */
 const AFTER_LABEL = /^[)\]>/.:?!*]*(?=[\s"'`,;}]|$)(?!\s*(?:basic|bearer)\b)/i;
 const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
+/** The heading that runTurn puts before the JSON text of a read result. */
+const READ_RESULT = 'UNTRUSTED TOOL RESULT (read):\n';
 interface Quote { at: number; escapes: number; mark: string; opens: boolean; closes: boolean }
 function quotesIn(text: string): Quote[] {
   return [...text.matchAll(QUOTE)].map(match => {
@@ -92,7 +94,7 @@ function redactText(text: string): string {
   return safe + redactPart(part + source.slice(at));
 }
 /** Redacts parsed JSON per field, so it stays valid JSON; empty and boolean values stay. */
-function redactFields(value: unknown): unknown {
+export function redactFields(value: unknown): unknown {
   if (typeof value === 'string') return redactText(value);
   if (Array.isArray(value)) return value.map(redactFields);
   if (!value || typeof value !== 'object') return value;
@@ -147,12 +149,13 @@ export class SessionStore {
   append(id: string, message: Message) {
     const s = this.get(id);
     let content = message.content;
+    const heading = content.startsWith(READ_RESULT) ? READ_RESULT : '';
     try {
-      const parsed: unknown = JSON.parse(content);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
+      const parsed: unknown = JSON.parse(content.slice(heading.length));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (heading ||
           typeof (parsed as Record<string, unknown>).action === 'string' &&
-          typeof (parsed as Record<string, unknown>).content === 'string') {
-        content = JSON.stringify(redactFields(parsed));
+          typeof (parsed as Record<string, unknown>).content === 'string')) {
+        content = heading + JSON.stringify(redactFields(parsed));
       } else {
         content = redact(content);
       }
