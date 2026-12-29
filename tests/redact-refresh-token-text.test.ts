@@ -41,6 +41,43 @@ describe('redact refresh tokens and passphrases in file text', () => {
   });
 
   it.each([
+    [`passphrase:\n  password: ${hidden}`, 'passphrase:\n  password: [REDACTED]'],
+    [`refresh_token:\naccess_token: ${hidden}`, 'refresh_token:\naccess_token: [REDACTED]'],
+    [`PASSPHRASE=\nPASSWORD = ${hidden}`, 'PASSPHRASE=\nPASSWORD = [REDACTED]'],
+    [`PASSPHRASE=\nPASSWORD=${hidden}`, 'PASSPHRASE=\nPASSWORD=[REDACTED]'],
+    [`passphrase:\nPASSWORD=${hidden}`, 'passphrase:\nPASSWORD=[REDACTED]'],
+    [`passphrase:\n  refresh_token: ${hidden}`, 'passphrase:\n  refresh_token: [REDACTED]'],
+    [`'passphrase':\n  'password': '${hidden}'`, `'passphrase':\n  'password': '[REDACTED]'`],
+    [`passphrase:\n  "password": "${hidden}"`, 'passphrase:\n  "password": "[REDACTED]"'],
+    [`passphrase = password = ${hidden}`, 'passphrase = password = [REDACTED]'],
+    [`passphrase = refresh_token = ${hidden}`, 'passphrase = refresh_token = [REDACTED]'],
+    ['PASSPHRASE=\nDB_HOST=local', 'PASSPHRASE=\nDB_HOST=local'],
+    ['passphrase:\n  host: local', 'passphrase:\n  host: local'],
+  ])('does not take the next name for the value of an empty name in %j', (input, expected) => {
+    expect(redact(input)).toBe(expected);
+    expect(redact(expected)).toBe(expected);
+  });
+
+  it.each([
+    [`refresh_token:\n  ${hidden}\nafter`, 'refresh_token:\n  [REDACTED]\nafter'],
+    [`"passphrase":\n  "${hidden} two",`, '"passphrase":\n  "[REDACTED]",'],
+    [`passphrase =\n  '${hidden} two';`, `passphrase =\n  '[REDACTED]';`],
+  ])('hides a value on the line after its name in %j', (input, expected) => {
+    expect(redact(input)).toBe(expected);
+    expect(redact(expected)).toBe(expected);
+  });
+
+  it.each([
+    `password:\n  passphrase: ${hidden}`,
+    `ACCESS_TOKEN=\nREFRESH_TOKEN = ${hidden}`,
+    `"password":\n  "passphrase": "${hidden}"`,
+  ])('hides the value below an empty older name in %j', input => {
+    const output = redact(input);
+    expect(output).not.toContain(hidden);
+    expect(redact(output)).toBe(output);
+  });
+
+  it.each([
     'refresh_token_expires_in = 3600',
     '{"refresh_token_expires_in": "one hour"}',
     'passphrase_hint: "first pet"',

@@ -9,25 +9,44 @@ const MAX_FILE = 65536;
 const BLOCKED = /^(?:\.git|\.git-credentials|\.env(?:\..*)?|\.ssh|\.aws|\.azure|\.codex|\.claude|\.echo(?:-code|-prime)?|\.netrc|\.npmrc|\.pgpass|node_modules|appdata|credentials?(?:\..*)?|secrets?(?:\..*)?|id_rsa.*|id_ed25519.*|id_ecdsa.*|id_dsa.*|.*\.(?:pem|key|pfx|p12)|AGENTS\.md|CLAUDE\.md)$/i;
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
-/** Any prefix may stand before the name, but nothing may follow it, as in passphrase_hint. */
-const SECRET_NAME = '(?:api[_-]?key|(?:access|refresh)[_-]?token'
-  + '|secret|password|passphrase|authorization)';
-/** A credential name in quotes, as in JSON: the whole quoted value goes, escaped quotes included. */
-const QUOTED_SECRET = new RegExp(
-  String.raw`(${SECRET_NAME}`
-  + String.raw`["']\s*:\s*(["']))(?:\\(?:\r\n|[\s\S])|(?!\2)[^\\\r\n])+\2`, 'gi');
-const UNQUOTED_NAME_QUOTED_SECRET = new RegExp(
-  String.raw`(${SECRET_NAME}\s*[=:]\s*)(["'])`
-  + String.raw`(?![\s,;}"'])(?:\\[^\r\n]|(?!\2)[^\\\r\n])+\2`, 'gi');
-const ESCAPED_QUOTED_SECRET = new RegExp(
-  String.raw`(${SECRET_NAME}\s*[=:]\s*)\\(["'])`
-  + String.raw`(?:\\(?:\r\n|[\s\S])|(?!\2)[^\\\r\n])+\\\2`, 'gi');
+const SECRET_NAME = '(?:api[_-]?key|access[_-]?token|secret|password|authorization)';
+/** Any prefix may stand before these names, but nothing may follow, as in passphrase_hint. */
+const RENEWAL_NAME = '(?:refresh[_-]?token|passphrase)';
+const ANY_NAME = `(?:${SECRET_NAME}|${RENEWAL_NAME})`;
+const SAME_LINE = String.raw`[^\S\r\n]*`;
+/** The next entry of a file, which is not the value of an empty name on the line above it. */
+const NEXT_ENTRY = String.raw`(?:"(?:\\.|[^"\\\r\n])*"[ \t]*:|'(?:\\.|[^'\\\r\n])*'[ \t]*:`
+  + String.raw`|[\w.-]+[ \t]*:(?:\s|$)|[\w.-]*${ANY_NAME}[ \t]*[=:])`;
+/** The space before a value. Another credential name with its own value is never the value. */
+const RENEWAL_GAP = String.raw`(?:${SAME_LINE}|\s*(?!${NEXT_ENTRY}))`
+  + String.raw`(?!["'][^\s"',;}]*${ANY_NAME}["']\s*:)`;
+const quotedPatterns = (name: string, gap: string) => ({
+  /** A name in quotes, as in JSON: the whole quoted value goes, escaped quotes included. */
+  quotedName: new RegExp(
+    String.raw`(${name}["']\s*:${gap}(["']))`
+    + String.raw`(?:\\(?:\r\n|[\s\S])|(?!\2)[^\\\r\n])+\2`, 'gi'),
+  unquotedName: new RegExp(
+    String.raw`(${name}\s*[=:]${gap})(["'])`
+    + String.raw`(?![\s,;}"'])(?:\\[^\r\n]|(?!\2)[^\\\r\n])+\2`, 'gi'),
+  escapedQuotes: new RegExp(
+    String.raw`(${name}\s*[=:]${gap})\\(["'])`
+    + String.raw`(?:\\(?:\r\n|[\s\S])|(?!\2)[^\\\r\n])+\\\2`, 'gi'),
+});
+/** Renewal names go first: an empty password above one takes that name as its value. */
+const QUOTED_PATTERNS = [
+  quotedPatterns(RENEWAL_NAME, RENEWAL_GAP), quotedPatterns(SECRET_NAME, String.raw`\s*`),
+];
 /** A value without quotes. A backslash is part of it, unless it escapes the quote after it, as in JSON. */
 const PLAIN_VALUE = String.raw`(?:[^\s"',;}\\]|\\(?:\\|(?!["'\\])))+`;
 const AUTHORIZATION_SCHEME = new RegExp(
   String.raw`(authorization\s*[=:])[ \t]*(["']?)[ \t]*(?:basic|bearer)\b[ \t]+` + PLAIN_VALUE, 'gi');
 const NAMED_SECRET = new RegExp(
   String.raw`(${SECRET_NAME}\s*[=:]\s*)`
+  + String.raw`(?!\\["'])(["']?)` + PLAIN_VALUE, 'gi');
+/** After an equals sign the value is on the same line; after a colon it may be on the next one. */
+const NAMED_RENEWAL_SECRET = new RegExp(
+  String.raw`(${RENEWAL_NAME}\s*(?:=${SAME_LINE}|:${RENEWAL_GAP}))`
+  + String.raw`(?!["']?[^\s"',;}]*${ANY_NAME}(?:[ \t]+[=:]|[=:][\s"']))`
   + String.raw`(?!\\["'])(["']?)` + PLAIN_VALUE, 'gi');
 /** No word boundary: the shape is distinct, and an escaped line break may put a letter before it. */
 const GITHUB_FINE_GRAINED_TOKEN = /github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59,}/g;
@@ -37,11 +56,14 @@ const STRIPE_OR_SLACK_TOKEN = new RegExp(
   + String.raw`(?:sk_(?:live|test)_[A-Za-z0-9]{16,}|xox[abopsr]-[A-Za-z0-9-]{10,})`, 'g');
 export function redact(text: string): string {
   // Key blocks go first: a quoted value may hold only the BEGIN line of a key split over literals.
-  text = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]')
-    .replace(QUOTED_SECRET, '$1[REDACTED]$2')
-    .replace(UNQUOTED_NAME_QUOTED_SECRET, '$1$2[REDACTED]$2')
-    .replace(ESCAPED_QUOTED_SECRET, (_match, prefix: string, quote: string) => `${prefix}\\${quote}[REDACTED]\\${quote}`);
+  text = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
+  for (const { quotedName, unquotedName, escapedQuotes } of QUOTED_PATTERNS) {
+    text = text.replace(quotedName, '$1[REDACTED]$2')
+      .replace(unquotedName, '$1$2[REDACTED]$2')
+      .replace(escapedQuotes, '$1\\$2[REDACTED]\\$2');
+  }
   return text.replace(AUTHORIZATION_SCHEME, '$1 $2[REDACTED]')
+    .replace(NAMED_RENEWAL_SECRET, '$1$2[REDACTED]')
     .replace(NAMED_SECRET, '$1$2[REDACTED]')
     .replace(GITHUB_FINE_GRAINED_TOKEN, '[REDACTED]')
     .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[REDACTED]')
@@ -77,9 +99,11 @@ function redactionSpans(text: string): RedactionSpan[] {
     if (!key[0].length) PRIVATE_KEY.lastIndex++;
   }
   const inKey = (start: number, end: number) => keySpans.some(span => start < span.end && end > span.start);
-  addMatches(QUOTED_SECRET, inKey);
-  addMatches(UNQUOTED_NAME_QUOTED_SECRET, inKey);
-  addMatches(ESCAPED_QUOTED_SECRET, inKey);
+  for (const { quotedName, unquotedName, escapedQuotes } of QUOTED_PATTERNS) {
+    addMatches(quotedName, inKey);
+    addMatches(unquotedName, inKey);
+    addMatches(escapedQuotes, inKey);
+  }
   return spans.sort((a, b) => a.startLine - b.startLine);
 }
 function originalLineNumber(redactedLine: number, spans: RedactionSpan[]): number {
