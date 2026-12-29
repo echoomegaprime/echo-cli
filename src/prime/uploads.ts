@@ -964,6 +964,7 @@ function extractTextFromPdfContentStream(
   const pendingNames:string[]=[];
   const numericOperands:number[]=[];
   let lastTextMatrixY:number|undefined;
+  let gap=false; // a sideways move since the last text on this line
   while(i<block.length){
    const c=block[i];
    if(c==='('){
@@ -994,13 +995,16 @@ function extractTextFromPdfContentStream(
     const operands=numericOperands.splice(0);
     if(op==='Tf')currentFont=findDecoder(pendingNames.pop()??'')??null;
     if(op==='Tj'||op==='TJ'){
-     line+=pending.join('');pending.length=0;
+     const text=pending.join('');pending.length=0;
+     if(gap&&line&&text&&!/\s$/.test(line)&&!/^\s/.test(text))line+=' ';
+     if(text)gap=false;
+     line+=text;
     }else if(op==="'"||op==='"'){
      if(line.trim())lines.push(line.trim());
-     line=pending.slice(-1)[0]??'';pending.length=0;
+     line=pending.slice(-1)[0]??'';pending.length=0;gap=false;
     }else if((op==='Td'||op==='TD')&&operands.length>=2&&operands[operands.length-1]===0){
      // A sideways move stays on the printed line; the space keeps neighbouring cells apart.
-     if(line&&!/\s$/.test(line))line+=' ';
+     gap=true;
      pending.length=0;
     }else if(op==='T*'||op==='TD'||op==='Td'){
      const verticalMove=operands.length>=2?operands[1]:undefined;

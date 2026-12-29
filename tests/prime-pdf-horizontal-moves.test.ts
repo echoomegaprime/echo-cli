@@ -23,7 +23,7 @@ describe('PDF horizontal text moves', () => {
 
  it('breaks on vertical Td and TD moves, including horizontal movement', () => {
   const content = 'BT (Invoice) Tj -60 -14 Td (total) Tj 60 0 TD (500) Tj ET';
-  expect(extractPdfText(makePdf(content))).toEqual({ extracted: true, text: 'Invoice\ntotal500' });
+  expect(extractPdfText(makePdf(content))).toEqual({ extracted: true, text: 'Invoice\ntotal 500' });
  });
 
  it('preserves T* and no-operand Td line breaks without an empty first line', () => {
