@@ -12,8 +12,19 @@ it('uses the pinned FORGE 27B JSON endpoint and still parses a single controlled
   const client=new LocalModel(origin,model);
   expect(await client.next(request)).toEqual(JSON.parse(message.content));
   expect(String(send.mock.calls[0][0])).toBe(origin+'/v1/chat/completions');
-  expect(JSON.parse(send.mock.calls[0][1].body)).toMatchObject({model,messages:request,stream:false,response_format:{type:'json_object'}});
+  expect(JSON.parse(send.mock.calls[0][1].body)).toMatchObject({model,messages:request,stream:false,response_format:{type:'json_schema',json_schema:{name:'echo_code_action',strict:true,schema:{type:'object'}}}});
   expect(client.last).toEqual({requested:model,model,reported:true});
+});
+it('adds a single action boundary and rejects text wrapped around multiple actions',async()=>{
+  const wrapped='<tool_call>\n'+message.content+'\n{"action":"final","content":"guessed"}';
+  const send=vi.fn().mockResolvedValue(Response.json({model,choices:[{finish_reason:'stop',message:{...message,content:wrapped}}]}));
+  vi.stubGlobal('fetch',send);
+  const system={role:'system' as const,content:'Inspect only.'};
+  await expect(new LocalModel(origin,model).next([system,...request])).rejects.toThrow('invalid action');
+  expect(send).toHaveBeenCalledOnce();
+  const sent=JSON.parse(send.mock.calls[0][1].body);
+  expect(sent.messages[0].content).toContain('exactly ONE JSON object');
+  expect(system.content).toBe('Inspect only.');
 });
 it.each([{model:'other',choices:[{finish_reason:'stop',message}]},{model,choices:[]},
   {model,choices:[{finish_reason:'length',message}]},{model,choices:[{finish_reason:'stop',message},{finish_reason:'stop',message}]},

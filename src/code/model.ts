@@ -181,9 +181,13 @@ export class LocalModel implements Model {
   /** The pinned FORGE gateway serves structured actions on its compatible chat endpoint.
    * Require a complete reply from this exact model before applying the usual action parser. */
   private async forgeAction(messages: Message[], signal?: AbortSignal) {
+    // This gateway can otherwise emit XML tool text and a guessed answer in
+    // the same response. Never extract or execute a fragment of such a reply.
+    const wire = '\nWire format: Emit exactly ONE JSON object matching one allowed action, with no prose, thinking tags, markdown or XML. A tool action must stop immediately after its closing brace. Wait for its real result in the next message. Never generate a result or a second action. Use {"action":"final","content":"..."} for every answer.';
+    const input=messages.map((m,i)=>i===0 && m.role==='system'?{...m,content:m.content+wire}:m);
     const reply = await this.request('v1/chat/completions', {
-      model:this.model, messages, temperature:0, stream:false, max_tokens:4096,
-      response_format:{type:'json_object'},
+      model:this.model, messages:input, temperature:0, stream:false, max_tokens:4096,
+      response_format:{type:'json_schema',json_schema:{name:'echo_code_action',strict:true,schema:ACTION_FORMAT}},
     }, signal) as {model?:unknown;choices?:Array<{finish_reason?:string;message?:{content?:string;role?:string}}>};
     if (reply?.model !== this.model || !Array.isArray(reply.choices) || reply.choices.length!==1 ||
         reply.choices[0]?.finish_reason!=='stop' || reply.choices[0].message?.role!=='assistant')
