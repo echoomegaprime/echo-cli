@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
   [string] $Workspace = (Get-Location).Path,
+  [string] $StateDir = 'E:\ECHO_RUNTIME\quench\echo-code\sessions',
   [ValidateSet('plan','manual','auto','bypass-permissions','echo-autopilot')]
   [string] $Mode = 'plan',
   [switch] $Check
@@ -37,7 +38,7 @@ try {
     Write-Output "FORGE verified $model"
     & $node $entry desk --forge-sdk nexus
   } else {
-    & $node $entry chat --workspace $root --forge-sdk --echo-tools --model $model --endpoint $endpoint --mode $Mode
+    & $node $entry chat --workspace $root --state-dir $StateDir --forge-sdk --echo-tools --model $model --endpoint $endpoint --mode $Mode
   }
   if ($LASTEXITCODE -ne 0) { throw "Echo Code exited with status $LASTEXITCODE." }
 } finally {
