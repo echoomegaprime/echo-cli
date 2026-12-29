@@ -168,7 +168,7 @@ it('refuses text that cmd.exe would interpret', async () => {
   expect(spawnSpy).not.toHaveBeenCalled();
 });
 
-it('runs /finisher lines in the chat and sends only other lines to the model', async () => {
+it('runs /finisher lines locally, rejects misspelled commands and sends only conversation to the model', async () => {
   install();
   const command = new Command().exitOverride(); registerCodeCommands(command);
   const description = command.commands.find(entry => entry.name() === 'chat')?.description();
@@ -190,6 +190,7 @@ it('runs /finisher lines in the chat and sends only other lines to the model', a
   expect(shown).toContain('["status"]');
   expect(shown).toContain('order text');
   expect(shown).toContain('Watching stopped');
-  expect(vi.mocked(runTurn).mock.calls.map(([turn]) => turn.prompt)).toEqual(['/finisherx', 'hello']);
+  expect(vi.mocked(console.log).mock.calls.some(([msg]) => String(msg).includes('Unknown terminal command'))).toBe(true);
+  expect(vi.mocked(runTurn).mock.calls.map(([turn]) => turn.prompt)).toEqual(['hello']);
   expect(chat.listeners).toEqual([0, 0, 0, 0, 0, 0]);
 }, 60000);

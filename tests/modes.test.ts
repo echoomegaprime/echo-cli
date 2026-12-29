@@ -176,7 +176,11 @@ it('Shift+Tab retains text and cursor position on a real terminal readline',asyn
       expect(prompt.cursor).toBe(position);
     }
     expect(mode.current).toBe('plan');
-    input.write('X\r');
+    // A keystroke and Enter arrive separately. Node 20 treats one combined
+    // X+CR buffer as a paste at the end of the line even without a mode switch.
+    input.write('X');
+    expect(prompt.line).toBe('draft leaXd');
+    input.write('\r');
     expect(await answer).toBe('draft leaXd');
   }finally{stop.abort();prompt.close();input.destroy();output.destroy();}
 });
