@@ -713,7 +713,7 @@ workerCmd
     const opts = program.opts();
     const client = getClient(opts);
     let body: Record<string, unknown> | undefined;
-    if (cmdOpts.body) {
+    if (cmdOpts.body !== undefined) {
       try {
         body = JSON.parse(cmdOpts.body);
       } catch {
