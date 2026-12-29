@@ -69,3 +69,19 @@ node dist/code-main.js chat --endpoint http://127.0.0.1:11501 --model huihui_ai/
 ```
 
 This specific loopback profile uses the gateway's JSON chat-completions endpoint. A different model ID, incomplete generation or invalid action fails closed without a second submission.
+
+## Switch modes
+
+Press **Shift+Tab** while typing in the main prompt or enter `/mode NAME`. The prompt names the active mode. Switching preserves the current line. Each process starts in Plan unless you choose a startup mode with `chat --mode NAME`. Manual approval prompts and running jobs do not accept mode shortcuts.
+
+| Mode | Behavior |
+| --- | --- |
+| Auto | Allows inspection. Asks before staging an edit. |
+| Plan | Reads and plans only. The model cannot stage an edit. |
+| Bypass Permissions | Skips local read and staging prompts. Applying an edit remains a separate operator action. |
+| Manual | Asks before each model action other than the final answer. |
+| Echo Autopilot | Explicitly arms the installed session governor for local Qwen. Up to eight continuations on tasks from the current prompt. |
+
+The existing `read-only` and `propose` flags remain available as Plan and Auto. `/mode bypass`, `/mode echo autopilot`, `/autopilot on` and `/autopilot off` are accepted. An unavailable or paused governor is shown as held. Changing modes never overrides ESH, tool scopes, secret exclusions or signed approvals.
+
+For Echo Autopilot, put each requested task on a separate line. The terminal passes only the current exchanges to the installed governor. A continuation is generated for a matching unfinished item, never an answer to an operator question. A question, blocker, staged edit, interrupted turn, STOP control or duplicate delivery ends continuation. Leaving the mode disarms that session. The current adapter expects Echo Autopilot 2.1.0 under the installed Qwen extension on Windows or the Echo Universal checkout on FORGE.

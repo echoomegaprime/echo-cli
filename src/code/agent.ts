@@ -1,7 +1,7 @@
 import { Workspace, hash, redact } from './workspace.js';
 import { SessionStore } from './sessions.js';
 import type { Session, Message } from './sessions.js';
-import type { Model } from './model.js';
+import type { Action, Model } from './model.js';
 import type { ToolEvent, TurnExecutor } from './tools/index.js';
 import { checkClaims, type ClaimReport } from './claims.js';
 import { abortable } from './cancellation.js';
@@ -45,6 +45,8 @@ export interface TurnOptions {
   workspace: Workspace; store: SessionStore; sessionId: string; model: Model; prompt: string;
   /** Applies only to this turn; prior prompts and sessions never grant proposal permission. */
   mode?: TaskMode;
+  /** A terminal may narrow action permission. This cannot authorize a prohibited action. */
+  authorizeAction?: (action: Action) => Promise<boolean>;
   maxSteps?: number; signal?: AbortSignal; onEvent?: (event: { kind: string; detail: string }) => void;
   /** Host-owned allowance shared by provider reroutes of one parent request. */
   stepBudget?: { remaining: number };
@@ -104,6 +106,14 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
       if (options.stepBudget) options.stepBudget.remaining--;
       const action = await abortable(() => model.next(messages, signal), signal);
       if (signal?.aborted) { status = 'interrupted'; break; }
+      if (action.action !== 'final' && options.authorizeAction) {
+        const allowed=await abortable(()=>options.authorizeAction!(action),signal);
+        if (signal?.aborted || !allowed) {
+          status='interrupted';
+          answer='Action declined. The requested action was not run.';
+          break;
+        }
+      }
       const storedAction = action.action === 'propose'
         ? { ...action, path: redact(action.path), content: redact(action.content) === action.content ? action.content : '[REDACTED]' }
         : action;

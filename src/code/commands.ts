@@ -1,3 +1,5 @@
+import { MODES, Modes, allowedAction, nextPrompt } from './modes.js';
+import { Autopilot } from './autopilot.js';
 import { registerPrimeCommands } from '../prime/commands.js';
 import { Command, Option } from 'commander';
 import { randomUUID } from 'node:crypto';
@@ -136,7 +138,7 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
     .option('--echo-tools', 'Allow the local Qwen model to request bounded ECHO reads on demand')
     .option('--model <name>', 'Installed local Ollama model', process.env.ECHO_CODE_MODEL || 'qwen2.5-coder:7b')
     .option('--endpoint <origin>', 'Loopback Ollama origin', 'http://127.0.0.1:11434')
-    .addOption(new Option('--mode <mode>', 'Mode for every turn in this chat invocation').choices(['read-only', 'propose']).default('read-only'))
+    .addOption(new Option('--mode <mode>', 'Initial mode. Shift+Tab cycles at the prompt.').choices(['read-only', 'propose', ...MODES]).default('read-only'))
     .option('--session <id>', 'Resume a session')
     .addOption(providerOption())
     .action(async (opts: Options, command: Command) => {
@@ -146,6 +148,7 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
       const s = opts.session ? store.get(opts.session) : store.create(workspace.root, name);
       if (s.workspace !== workspace.root || s.model !== name) throw new Error('Resume workspace/model mismatch');
       const services = new EchoServices(undefined,opts.forgeSdk), desk = new TerminalDesk(new Crew(workspace.root),services,new GitHubAutonomy());
+      const modes = new Modes(opts.mode,new Autopilot(workspace.root,s.id,store.directory),!opts.provider || opts.provider==='qwen');
       const prompt = createPrompt({ input: process.stdin, output: process.stdout });
       const colors = Boolean(process.stdout.isTTY && !process.env.NO_COLOR);
       const lifetime = new AbortController();
@@ -155,13 +158,19 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
       process.once('SIGHUP',finish);
       process.once('SIGTERM',finish);
       let last: Record<string,unknown> | undefined;
-      output({ sessionId: s.id, mode: opts.mode, approval: 'Edits remain staged; inspect with show and apply with approve in a separate invocation.' });
-      console.log('/desk for agents, memory and build tools   /exit to finish');
+      console.log('Session '+s.id+'  ·  Shift+Tab or /mode  ·  /desk  ·  /exit');
+      console.log('Edits stay staged until separate approval. '+modes.description());
       try { while (!lifetime.signal.aborted) {
-        const text = await prompt.question('ECHO > ',{signal:lifetime.signal});
+        const text = await nextPrompt(modes,prompt,process.stdin,lifetime.signal);
         const line = text.trim();
         if (line === '/exit') break;
         if (!line) continue;
+        try {
+          if(modes.command(line)){console.log(modes.description());continue;}
+        } catch (error) {
+          console.log(displayResult({ok:false,reason:error instanceof Error?error.message:'Mode unavailable.'},colors));
+          continue;
+        }
         if (await finisherLine(prompt, builderCommand(line) ?? text)) continue;
         if (line === '/details') {
           console.log(last ? displayResult(last,colors,true) : 'No previous desk result.');
@@ -177,8 +186,29 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
             console.log(displayResult(reply,colors));
             continue;
           }
-          output(await runTurn({ workspace, store, sessionId: s.id, model, prompt: text, mode: opts.mode, signal,
-            ...(opts.echoTools ? {tools:services.forTurn()} : {}) }));
+          const turns: Array<{prompt:string;answer:string}>=[];
+          let request:string|undefined=text;
+          const ask=async (summary:string)=>{
+            const question='Allow '+summary+'? [y/N] ';
+            const reply=await prompt.question(colors?'\x1b[34m'+question+'\x1b[0m':question,{signal});
+            return /^(?:y|yes)$/i.test(reply.trim());
+          };
+          while(request && !signal.aborted) {
+            const result = await runTurn({ workspace, store, sessionId:s.id, model, prompt:request, mode:modes.task, signal,
+              systemContext:modes.instructions, maxSteps:modes.armed?30:10,
+              authorizeAction:action=>allowedAction(modes.current,action,ask),
+              ...(opts.echoTools ? {tools:services.forTurn()} : {}) });
+            last = result as unknown as Record<string,unknown>;
+            const failed=['failed','interrupted'].includes(result.status);
+            const content=String(safeResult(result.answer || result.status));
+            const color=failed?31:/[?？]/.test(content)?34:0;
+            console.log(colors && color?'\x1b['+color+'m'+content+'\x1b[0m':content);
+            if(result.tools?.calls)console.log(result.tools.calls+' tool calls  ·  /details');
+            if(!modes.armed || signal.aborted) break;
+            turns.push({prompt:request,answer:result.answer});
+            request=modes.next(turns,result.status);
+            if(request) console.log('Echo Autopilot  ·  continuation '+turns.length+'/8  ·  Ctrl+C to stop');
+          }
         } finally { prompt.off('SIGINT',cancel); process.off('SIGINT',cancel); }
       } } catch (error) {
         if (!lifetime.signal.aborted) throw error;
@@ -187,7 +217,7 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
         process.off('SIGHUP',finish);
         process.off('SIGTERM',finish);
         finish();
-        await desk.close();
+        try { modes.close(); } finally { await desk.close(); }
       }
     });
   const memory = code.command('memory').description('Prepare and verify explicit checkpoints through the existing Fabric owner');
