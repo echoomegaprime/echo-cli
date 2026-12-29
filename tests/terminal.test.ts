@@ -130,3 +130,10 @@ it('sends multiline agent input as one task, including lines that look like comm
   await desk.route('/crew start codex -- '+task);
   expect(crew.start.mock.calls).toEqual([['codex',task]]);
 });
+
+it('respects slots still occupied by ESH before starting a metered group',async()=>{
+  const {desk,crew}=fixture();
+  Object.assign(crew,{freeSlots:()=>1});
+  expect(await desk.route('/crew start claude codex -- report')).toMatchObject({ok:false});
+  expect(crew.start).not.toHaveBeenCalled();
+});

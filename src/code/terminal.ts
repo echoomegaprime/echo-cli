@@ -65,7 +65,7 @@ export function displayResult(reply: Reply, colors = false, expanded = false) {
 }
 
 export class TerminalDesk {
-  constructor(private readonly crew: Pick<Crew,'start'|'list'|'probe'|'output'|'status'|'stop'|'close'> & Partial<Pick<Crew,'advice'>>,
+  constructor(private readonly crew: Pick<Crew,'start'|'list'|'probe'|'output'|'status'|'stop'|'close'> & Partial<Pick<Crew,'advice'|'freeSlots'>>,
     private readonly services: Pick<EchoServices,'command'|'read'|'close'> & Partial<Pick<EchoServices,'askSwarm'>>,
     private readonly github: Pick<GitHubAutonomy,'command'|'close'>) {}
 
@@ -119,8 +119,8 @@ export class TerminalDesk {
       for (let i=0; i<Number(part[2] || 1); i++) providers.push(part[1] as CrewProvider);
       if (providers.length>4) return denied('Crew limit is four active tasks.');
     }
-    const active = this.crew.list().filter(job=>['starting','running'].includes(job.state));
-    if (providers.length+active.length>4) return denied('Crew limit is four active tasks.');
+    const free=this.crew.freeSlots?.()??(4-this.crew.list().filter(job=>['starting','running','unknown'].includes(job.state)).length);
+    if (providers.length>free) return denied('Crew limit is four active tasks.');
     const available = this.crew.probe().filter(p=>p.available).map(p=>p.provider);
     const missing = providers.find(p=>!available.includes(p));
     if (missing) return denied(missing+' unavailable. Use /crew probe.');

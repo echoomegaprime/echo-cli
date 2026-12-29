@@ -420,7 +420,7 @@ export class Crew {
       /vault:\/\/|\$\{vault[.:]|\bbearer\s+\S+|\b(?:token|passphrase)\s*[:=]\s*\S+/i.test(task)
     )
       throw new Error('Use a nonempty task up to 8,000 characters without credentials.');
-    if ([...this.jobs.values()].filter(active).length >= MAX_TASKS) throw new Error('Crew limit is four active tasks.');
+    if (this.freeSlots() === 0) throw new Error('Crew limit is four active tasks.');
     const { gateway, binaries, path } = programs(this.root);
     if (!gateway) throw new Error('Trusted ESH and Python required. Unsafe development mode is unsupported.');
     const cli = binaries[provider];
@@ -536,6 +536,9 @@ export class Crew {
     const job = this.jobs.get(id);
     if (!job) throw new Error('Unknown crew task in this terminal.');
     return job;
+  }
+  freeSlots() {
+    return Math.max(0, MAX_TASKS - [...this.jobs.values()].filter(active).length);
   }
   list() {
     return [...this.jobs.values()].map((job) => ({ ...job.task }));

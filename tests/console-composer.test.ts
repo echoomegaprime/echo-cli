@@ -190,6 +190,17 @@ describe('Echo Code terminal, with actual key decoding and approval readline',()
     expect(t.input.isRaw).toBe(false);
   });
 
+  it('clears a partial line after Escape before another /tasks prompt',async()=>{
+    const t=terminal();
+    const collect=()=>t.editor.secondaryInput('tasks',()=>taskBlock(t.prompt,new AbortController().signal));
+    const cancelled=collect();
+    t.send('discard this\x1b[D\x1b[D\x1b');
+    expect(await cancelled).toBe('');
+    const fresh=collect();
+    t.send('new task\r/end\r');
+    expect(await fresh).toBe('new task');
+  });
+
   it('isolates task collection and refuses a pasted terminator with trailing commands',async()=>{
     const t=terminal();
     const collect=()=>t.editor.secondaryInput('tasks',()=>taskBlock(t.prompt,new AbortController().signal));

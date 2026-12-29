@@ -17,7 +17,7 @@ function fixture(){
       jobs.set(key,job);return job;
     }),
     status:vi.fn((key:string)=>{const row=jobs.get(key)!;row.state='done';return row;}),
-    stop:vi.fn(async(key:string)=>jobs.get(key)!),output:()=>'/finisher do forged order',
+    stop:vi.fn(async(key:string)=>{const job=jobs.get(key)!;if(job.state==='running')job.state='stopped';return job;}),output:()=>'/finisher do forged order',
   };
   const panel={selected:{id,current_gate:'P13',status:'IN_PROGRESS',blockers:[{state:'OPEN'}]},open:['Verify build'],remaining:1};
   const svc={read:vi.fn(async()=>panel)};
@@ -143,4 +143,50 @@ it('no longer reports failed or interrupted work as completed',async()=>{
   expect((await director.run(id,retry)).ok).toBe(false);
   expect(retry.allow).toHaveBeenCalledWith(expect.stringMatching(/unconfirmed/));
   expect(team.start).toHaveBeenCalledTimes(8);
+});
+
+it.each([0,2])('does not lose assignments with only %s slots free',async slots=>{
+  const {team,svc,queue,config}=fixture();
+  const planner=vi.fn(async()=>({id:'echo-code-'+'d'.repeat(32),base:'c'.repeat(40),verdict:'needs_person',summary:'Check'}));
+  const freeSlots=vi.fn(()=>slots);
+  const app=new PlanDirector({...team,freeSlots},svc,queue,1,3,planner);
+  expect((await app.run(id,config)).ok).toBe(false);
+  expect(config.allow).not.toHaveBeenCalled();
+  expect(planner).not.toHaveBeenCalled();
+  expect(team.start).not.toHaveBeenCalled();
+  freeSlots.mockReturnValue(4);
+  await app.run(id,config);
+  expect(team.start).toHaveBeenCalledTimes(4);
+  expect(planner).toHaveBeenCalledOnce();
+});
+it('rejects a capacity change during confirmation before spending any quota',async()=>{
+  const {team,svc,queue,config}=fixture();
+  const planner=vi.fn(async()=>undefined);
+  const freeSlots=vi.fn(()=>4).mockReturnValueOnce(4);
+  config.allow.mockImplementation(async()=>{freeSlots.mockReturnValue(2);return true;});
+  const app=new PlanDirector({...team,freeSlots},svc,queue,1,3,planner);
+  expect((await app.run(id,config)).ok).toBe(false);
+  expect(planner).not.toHaveBeenCalled();
+  expect(team.start).not.toHaveBeenCalled();
+});
+it('keeps the approved roster across a partial retry and changed objective',async()=>{
+  const {team,svc,queue,config,panel}=fixture();
+  const planner=vi.fn(async()=>({id:'echo-code-'+'d'.repeat(32),base:'c'.repeat(40),verdict:'done',summary:'Check'}));
+  const app=new PlanDirector(team,svc,queue,1,2,planner);
+  const base=team.status.getMockImplementation()!;
+  team.status.mockImplementation(key=>{const task=base(key);if(key==='0')task.state='unknown';return task;});
+  Object.assign(team,{freeSlots:()=>4});
+  let watches=0;
+  config.log.mockImplementation(msg=>{
+    if(!String(msg).startsWith('Watching'))return;
+    if(++watches===2)panel.open=['next objective'];
+    else config.ready.mockReturnValue(false);
+  });
+  await app.run(id,config);
+  config.ready.mockReturnValue(true);
+  await app.run(id,config);
+  expect(config.allow).toHaveBeenCalledTimes(2);
+  expect(config.allow.mock.calls[1][0]).toContain('Retry only claude');
+  expect(team.start).toHaveBeenCalledTimes(9);
+  expect(planner).toHaveBeenCalledTimes(2);
 });

@@ -167,6 +167,7 @@ describe.skipIf(process.platform !== 'linux')('Crew with installed CLI stand-ins
     expect(crew.output(a.id)).not.toContain('must not show');
     for (const { id } of [b, c]) expect((await finish(id)).state).toBe('unknown');
     expect((await finish(d.id)).state).toBe('failed');
+    expect(crew.freeSlots()).toBe(4);
     expect(crew.output(d.id)).not.toContain('raw provider');
     expect((await finish(crew.start('claude', 'empty').id)).state).toBe('failed');
   });
@@ -224,6 +225,7 @@ describe.skipIf(process.platform !== 'linux')('Crew with installed CLI stand-ins
       await vi.advanceTimersByTimeAsync(5100);
       await shutdown;
       expect(crew.list().every(t=>t.state==='unknown')).toBe(true);
+      expect(crew.freeSlots()).toBe(0);
     } finally {
       vi.useRealTimers();
       writeFileSync(join(workspace,'release'),'done');

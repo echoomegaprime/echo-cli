@@ -1,5 +1,6 @@
 // Explicit integration suite. A missing or incompatible governor fails this run.
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {afterEach, beforeEach, describe, it} from 'node:test';
 import {existsSync,mkdtempSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -34,11 +35,28 @@ describe('installed governed engine with a temporary store', () => {
     assert.equal(pilot.enter().running,true);
     const start=pilot.next([task]);
     assert.match(start.message,/CONTINUATION 1\/8/);
+    // The installed governor can recognize a new human turn while still
+    // suppressing the already delivered task. Verify both in the isolated store.
+    const identity=()=>{
+      const hash=execFileSync(process.platform==='win32'?'python.exe':'python3',
+        ['-I','-B','-S','-c',`
+import pathlib, sqlite3, sys
+uri=pathlib.Path(sys.argv[1]).as_uri()+"?mode=ro"
+with sqlite3.connect(uri,uri=True) as db:
+    [(digest,)]=db.execute("SELECT last_human_hash FROM v2_sessions")
+    print(digest)
+`,join(dir,'isolated.sqlite3')],{encoding:'utf8',timeout:4000}).trim();
+      assert.match(hash,/^[0-9a-f]{64}$/);
+      return hash;
+    };
+    const firstId=identity();
     const second=pilot.next([task]);
-    // A prior delivery can still be suppressed by the shared governor.
-    if (second.message) assert.match(second.message,/CONTINUATION 1\/8/);
-    else assert.ok(second.reason);
-    assert.ok(pilot.next([{...task,answer:'- [x] Run the type checks'}]).reason);
+    assert.notEqual(identity(),firstId,'The governor treated a new submission as a replay');
+    assert.equal(second.message,undefined);
+    assert.match(second.reason,/^nothing eligible to continue: all done or blocked/);
+    const completed=pilot.next([{...task,answer:'- [x] Run the type checks'}]);
+    assert.equal(completed.message,undefined);
+    assert.match(completed.reason,/^nothing eligible to continue: all done or blocked/);
   });
   it('keeps other objectives, unverified continuations and oversized transcripts out', () => {
     assert.equal(pilot.enter().running,true);

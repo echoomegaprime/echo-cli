@@ -26,12 +26,12 @@ export function agentIntent(line:string) {
   const match=/^\/(claude|codex|qcoder|muse)(?:\s+(.+))?$/is.exec(line.trim());
   return match?{provider:match[1].toLowerCase() as CrewProvider,task:match[2]?.trim()}:undefined;
 }
-type Team=Pick<Crew,'list'|'probe'|'start'|'status'|'stop'|'output'>;
+type Team=Pick<Crew,'list'|'probe'|'start'|'status'|'stop'|'output'>&Partial<Pick<Crew,'freeSlots'>>;
 type Panel=Pick<EchoServices,'read'>;
 type Gate={id:string;gate:string;done:number;total:number;open:string[];blockers:number;remaining:number};
 type RunOptions={
   signal:AbortSignal;ready:()=>boolean;
-  allow:(question:string)=>Promise<boolean>;log:(message:string)=>void;
+  allow:(question:string,scope?:string)=>Promise<boolean>;log:(message:string)=>void;
 };
 const objectiveKey=(g:Gate)=>JSON.stringify([g.id,g.gate,g.open[0]]);
 const active=(f:FinisherView)=>f.ok?f.active.map(o=>o.project+' '+o.id+' '+o.state):[];
@@ -61,11 +61,11 @@ export class PlanDirector {
   async run(id:string,options:RunOptions):Promise<Record<string,unknown>>{
     const {signal,ready,log}=options;
     let approved:string|undefined;
-    const run={...options,allow:async(question:string)=>{
-      if(approved===question)return true;
+    const run={...options,allow:async(question:string,scope=question)=>{
+      if(approved===scope)return true;
       if(approved!==undefined)throw new Error('Available roles changed. Enter /work again to confirm the new scope.');
       const consent=await options.allow(question);
-      if(consent)approved=question;
+      if(consent)approved=scope;
       return consent;
     }};
     for(let round=1;;round++){
@@ -119,12 +119,18 @@ export class PlanDirector {
     if(this.previous.has(batch))return {ok:true,output:'Already handled in this terminal. /crew lists results. /work status checks Finisher.'};
     const prior=this.partial.get(batch);
     const progress=prior??{finished:new Set<CrewProvider>(),proposal:undefined,uncertain:false};
-    const slots=Math.max(0,4-this.team.list().filter(t=>running(t)||t.state==='unknown').length);
-    const providers=this.team.probe().filter(p=>p.available&&!progress.finished.has(p.provider)).map(p=>p.provider).slice(0,slots);
+    const free=()=>this.team.freeSlots?.()??Math.max(0,4-this.team.list().filter(t=>running(t)||t.state==='unknown').length);
+    const roster=()=>this.team.probe().filter(p=>p.available).map(p=>p.provider);
+    const available=roster();
+    const providers=available.filter(provider=>!progress.finished.has(provider));
+    if(providers.length>free())return {ok:false,reason:'Crew busy. Need '+providers.length+' free slots for '+providers.join(', ')+'. Nothing dispatched. Check /crew list.'};
     const assess=id===master&&!progress.proposal;
-    if(!assess && !providers.length)return {ok:false,reason:'No free outstanding CLI role. Check /crew probe and /crew list.'};
+    if(!available.length||(!assess && !providers.length))return {ok:false,reason:'No free outstanding CLI role. Check /crew probe and /crew list.'};
     const warning=progress.uncertain?'Previous stop or remote result unconfirmed. Check FORGE and /crew for duplicates first. ':'';
-    if(!await allow(warning+(prior?'Retry unfinished roles ':'Start ')+[...providers,...(assess?['FORGE Finisher planner']:[])].join(', ')+' for up to eight changed objectives on this plan? Agents can read the workspace and use metered accounts. No automatic merge.'))
+    const first=[...providers,...(assess?['FORGE Finisher planner']:[])].join(', ');
+    const scope=[...available,...(id===master?['FORGE Finisher planner']:[])].join(', ');
+    const retry=prior?'Retry only '+first+' for this objective. ':'';
+    if(!await allow(warning+retry+'Start '+scope+' for up to eight distinct objectives on this plan? Agents can read the workspace and use metered accounts. No automatic merge.',scope))
       return {ok:false,reason:'Agent run declined. Existing orders unchanged.'};
     if(signal.aborted||!ready())return {ok:false,reason:'Echo Autopilot is held or stopped. No agents started.'};
     const [now,current]=await Promise.all([this.lookup(id,signal),this.finisher(signal)]);
@@ -132,6 +138,8 @@ export class PlanDirector {
       return {ok:false,reason:'Finisher status changed. No agents started. Check /work status.'};
     if(signal.aborted||!ready()||objectiveKey(now)!==batch)
       return {ok:false,reason:'Gate changed or governor stopped. Recheck the current objective.'};
+    if(providers.length>free()||JSON.stringify(available)!==JSON.stringify(roster()))
+      return {ok:false,reason:'Crew capacity or availability changed. Nothing dispatched.'};
     const tasks:CrewTask[]=[];
     this.partial.set(batch,progress);
     let proposal:Proposal|undefined=progress.proposal,planning=assess;
@@ -189,14 +197,14 @@ export class PlanDirector {
       return {ok:false,reason:'No agent completed. Check the ESH decisions above. No orders were submitted.',jobs};
     }
     const complete=(!assess||!!proposal)&&reports.length===providers.length;
-    if(complete||proposal?.verdict==='needs_person'){
+    if(complete){
       this.previous.add(batch);
       this.partial.delete(batch);
     }
     const after=await this.finisher(signal);
     const handoff=reports.map(r=>r.provider+'  '+r.report.slice(0,360)+(r.report.length>360?'… /crew output '+r.id:''));
     if(proposal)handoff.push('Finisher · '+proposal.verdict+' · '+proposal.id+'\n'+proposal.summary);
-    if(!complete&&proposal?.verdict!=='needs_person')handoff.push('Incomplete run. After checking outstanding work, use /work to retry only missing roles.');
+    if(!complete)handoff.push('Incomplete run. After checking outstanding work, use /work to retry only missing roles.');
     handoff.push(summary(after));
     if(plan.blockers)handoff.push('Release blockers remain. No automatic merge or duplicate order.');
     return {ok:true,untrusted:true,output:handoff.join('\n\n'),plan,jobs,reports,proposal,finisher:after};

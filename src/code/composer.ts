@@ -86,8 +86,9 @@ export class Composer {
     this.idle();
     this.phase=kind;
     this.approvalDone=false;
-    // A cancelled task collection can leave a partial line in readline.
-    if(kind==='approve')this.secondary.write('\x01\x0b');
+    // Clear both sides of readline's cursor before each task block or approval.
+    // Escape may have cancelled /tasks in the middle of an unfinished line.
+    this.secondary.write('\x01\x0b');
     try{return await read();}
     finally{this.phase='busy';}
   }
