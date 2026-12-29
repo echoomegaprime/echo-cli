@@ -1,5 +1,6 @@
 import {debuglog} from 'node:util';
 import {redact} from '../code/workspace.js';
+import {redactFinalContent} from '../code/model.js';
 import {isModelId,MODEL_IDS,modelLabel,type AnswerInfo,type ModelId,type ModelRouter} from '../code/model-factory.js';
 import {ProviderUnavailableError} from '../code/providers.js';
 import {redactBuild} from './build.js';
@@ -210,7 +211,11 @@ export class PromptEnhancer {
    throw new EnhanceError(502,label+' returned a tool action instead of an enhanced prompt; no retry and no other provider was used');
   }
   let parsed:ReturnType<typeof parseEnhancement>,added:string[],warnings:string[]=[];
-  if(!forBuild){parsed=parseEnhancement(redact(action.content),text);added=parsed.added.map(a=>redact(a));}
+  if(!forBuild){
+   parsed=parseEnhancement(redactFinalContent(action.content),text);
+   // Already redacted with the envelope; a second plain pass would damage a quoted label such as ("Password:").
+   added=parsed.added;
+  }
   else{
    // Parse first: the build redactor's header rule runs to the end of a line and would swallow the JSON envelope.
    const raw=parseEnhancement(action.content,text),cleanText=scrubBuild(raw.text),cleanAdded=raw.added.map(a=>scrubBuild(a));
