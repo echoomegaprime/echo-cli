@@ -53,7 +53,9 @@ export function displayResult(reply: Reply, colors = false, expanded = false) {
     const plan=record(row);
     return [plan.id,plan.name,plan.current_gate].filter(Boolean).join('  ');
   }).join('\n') + '\n'+String(value.count)+' matching plans'+(value.truncated ? '  · showing first 20, narrow the filter' : '');
-  const {ok: _ok, untrusted: _untrusted, ...rest} = value;
+  const rest = {...value};
+  delete rest.ok;
+  delete rest.untrusted;
   const summary = JSON.stringify(value.plan ?? value.data ?? rest);
   return tint(36, value.untrusted ? 'Evidence  ' : 'ECHO  ')+clip(summary,500)+'  · /details';
 }

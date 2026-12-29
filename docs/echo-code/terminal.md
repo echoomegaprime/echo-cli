@@ -85,3 +85,7 @@ Press **Shift+Tab** while typing in the main prompt or enter `/mode NAME`. The p
 The existing `read-only` and `propose` flags remain available as Plan and Auto. `/mode bypass`, `/mode echo autopilot`, `/autopilot on` and `/autopilot off` are accepted. An unavailable or paused governor is shown as held. Changing modes never overrides ESH, tool scopes, secret exclusions or signed approvals.
 
 For Echo Autopilot, put each requested task on a separate line. The terminal passes only the current exchanges to the installed governor. A continuation is generated for a matching unfinished item, never an answer to an operator question. A question, blocker, staged edit, interrupted turn, STOP control or duplicate delivery ends continuation. Leaving the mode disarms that session. The current adapter expects Echo Autopilot 2.1.0 under the installed Qwen extension on Windows or the Echo Universal checkout on FORGE.
+
+### Windows on QUENCH
+
+From the built repository, run `pwsh -NoProfile -File scripts\Start-EchoCode.ps1 -Workspace C:\path\to\repo` or use `-Check` to test model identity and Nexus without a model turn. The launcher requires the operator's trusted FORGE SSH alias and verified host key. It creates a session-only SSH forward bound to 127.0.0.1 on port 11501, checks the listening process and pinned model, and closes its own connection on exit. It refuses an occupied port. The launcher starts Plan mode with the local 27B model and on-demand tools. Override the initial mode with `-Mode manual`, for example.
