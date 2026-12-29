@@ -59,3 +59,19 @@ describe('governor boundary with deterministic bridge responses',()=>{
     expect(bridge).toHaveBeenCalledOnce();
   });
 });
+
+it('uses a fresh human input id only for an independent submission',()=>{
+  const bridge=vi.spyOn(pilot as unknown as {invoke:(op:string)=>Record<string,unknown>;humanId:string},'invoke');
+  const follow='[AUTOPILOT CONTINUATION 1/8] Run the type checks';
+  bridge.mockReturnValueOnce({running:true}).mockReturnValueOnce({message:follow}).mockReturnValue({reason:'wait'});
+  const id=()=> (pilot as unknown as {humanId:string}).humanId;
+  pilot.enter();
+  pilot.next([task]);
+  const first=id();
+  expect(first).toMatch(/^[a-f0-9-]{36}$/);
+  pilot.next([task,{prompt:follow,answer:'checked'}]);
+  expect(id()).toBe(first);
+  pilot.next([task]);
+  expect(id()).not.toBe(first);
+  bridge.mockReturnValue({disarmed:true});
+});

@@ -6,7 +6,7 @@ const message={role:'assistant',content:JSON.stringify({action:'tool',tool:'echo
 const request=[{role:'user' as const,content:'Fleet status'}];
 afterEach(()=>vi.unstubAllGlobals());
 
-it('uses the pinned FORGE 27B JSON endpoint and still parses a single controlled action',async()=>{
+it.each([origin,'http://127.0.0.1:11502'])('uses the pinned FORGE 27B JSON endpoint at %s and parses a single controlled action',async(origin)=>{
   const send=vi.fn().mockResolvedValue(Response.json({model,choices:[{finish_reason:'stop',message}]}));
   vi.stubGlobal('fetch',send);
   const client=new LocalModel(origin,model);
@@ -28,8 +28,7 @@ it('adds a single action boundary and rejects text wrapped around multiple actio
 });
 it.each([{model:'other',choices:[{finish_reason:'stop',message}]},{model,choices:[]},
   {model,choices:[{finish_reason:'length',message}]},{model,choices:[{finish_reason:'stop',message},{finish_reason:'stop',message}]},
-  {model,choices:[{finish_reason:'stop',message:{...message,content:'{"action":"exec","cmd":"echo"}'}}]}])
-('rejects substituted, incomplete and invalid actions without retry',async body=>{
+  {model,choices:[{finish_reason:'stop',message:{...message,content:'{"action":"exec","cmd":"echo"}'}}]}])('rejects substituted, incomplete and invalid actions without retry',async body=>{
   const send=vi.fn().mockResolvedValue(Response.json(body));
   vi.stubGlobal('fetch',send);
   await expect(new LocalModel(origin,model).next(request)).rejects.toThrow();

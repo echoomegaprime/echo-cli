@@ -15,10 +15,10 @@ type Fields = Record<string, unknown>;
 const reads = {
   ecf: 'echo.continuity.recall', memory: 'echo.context.recall', crystal: 'echo.crystal.search',
   brain: 'echo.brain.search', knowledge: 'echo.knowledge.search', nexus: 'echo.nexus',
-  swarm: 'echo.swarm.health', maximalist: 'echo.fusion.maximalist.health',
+  swarm: 'echo.swarm.health', swarm_brain:'echo.swarm.brain_health', maximalist: 'echo.fusion.maximalist.health',
   maximalist_capabilities: 'echo.fusion.maximalist.capabilities', maximalist_result: 'echo.fusion.maximalist.result',
 } as const;
-const operations = ['search','show','swarm_brain',...Object.keys(reads)];
+const operations = ['search','show',...Object.keys(reads)];
 const searches = new Set(['ecf','memory','crystal','brain','knowledge']);
 
 function failure(error: unknown): Fields {
@@ -26,26 +26,8 @@ function failure(error: unknown): Fields {
     error instanceof Error && error.name === 'AbortError' ? 'Service read interrupted or timed out.' : 'Echo service is unavailable.'};
 }
 
-/** Independent local status only. This worker's reported agent counts are constants. */
-async function swarmBrain(signal:AbortSignal) {
-  const reply=await fetch('http://127.0.0.1:8260/health',{method:'GET',redirect:'error',signal});
-  if (!reply.ok || !reply.body) throw new ServiceError('Swarm Brain is unavailable.');
-  const reader=reply.body.getReader(), chunks:Uint8Array[]=[];
-  let total=0;
-  try {
-    for (;;) {
-      const {value,done}=await reader.read();
-      if (done) break;
-      total+=value.byteLength;
-      if (total > 16384) throw new ServiceError('Swarm Brain health response exceeded its limit.');
-      chunks.push(value);
-    }
-  } finally { await reader.cancel().catch(()=>undefined); }
-  const body=record(JSON.parse(Buffer.concat(chunks).toString('utf8'))), deps=record(body.dependencies);
-  if (body.service !== 'echo-swarm-brain' || typeof body.ok !== 'boolean' || typeof deps.postgres !== 'boolean' || typeof deps.alpha_llm !== 'boolean')
-    throw new ServiceError('Local service identity or health does not match Swarm Brain.');
-  return {ok:body.ok,service:body.service,version:clean(body.version,40),postgres:deps.postgres,alpha_llm:deps.alpha_llm};
-}
+export type ApproveSwarm = (notice:string) => Promise<boolean>;
+const swarmApproval = 'Swarm Brain can send this question to external providers, incur charges and store the question and answer. Approve this one request?';
 
 /** One lazy, fixed SDK bridge per chat, also injectable by a host. The bridge
  * owns authentication. No shell, model-supplied config, signer or fallback. */
@@ -119,6 +101,49 @@ export class EchoServices {
     return this.bounded(signal,async sdk=>detail(id,unwrap(await sdk.read(id))));
   }
 
+  /** Separate from the read catalog. Only the operator's interactive adviser command
+   * can bind this callback. A grant does not substitute for per-request consent. */
+  async askSwarm(question:string, approve:ApproveSwarm, signal?:AbortSignal): Promise<string> {
+    const capability='echo.swarm.ask';
+    const live=record(await this.read('echo.swarm.brain_health',{},signal));
+    if (live.truncated || Number(live.live_lanes)<2)
+      throw new ServiceError('Swarm Brain needs at least two live lanes. No question sent.');
+    const admit=async (sdk:SdkBroker) => {
+      const raw=record(unwrap(await sdk.read(capability))), cap=record(raw.capability);
+      const meta=detail(capability,raw);
+      if (!meta.registered || raw.health_status!=='green' || cap.verb!=='ask' || cap.required_scope!=='swarm.write' ||
+          cap.tier!==1 || [cap.danger_tier,record(cap.metadata).danger_tier].some(v=>v!==undefined && v!==1))
+        throw new ServiceError('Swarm Brain needs a registered, healthy tier 1 swarm.write capability. No question sent.');
+    };
+    await this.bounded(signal,admit);
+    const active=signal?AbortSignal.any([signal,this.lifetime.signal]):this.lifetime.signal;
+    if (await abortable(()=>approve(swarmApproval),active)!==true)
+      throw new ServiceError('Swarm request declined. No question sent.');
+    const stop=deadlineSignal(50000,active);
+    let dispatched=false;
+    try {
+      return await abortable(async()=>{
+        const sdk=await this.broker();
+        throwIfAborted(stop);
+        await admit(sdk);
+        throwIfAborted(stop);
+        const request={capability,params:{command:'ask',question,mode:'ask',depth:'fast',max_lanes:3,budget_sec:25,debate:false},
+          reason:'Operator-approved Echo Code swarm advice',idempotency_key:randomUUID()};
+        dispatched=true;
+        const reply=record(unwrap(await sdk.invoke(request,{timeoutMs:35000,signal:stop})));
+        if (reply.ok!==true || reply.mode!=='ask' || typeof reply.run_id!=='string' || !reply.run_id.trim() ||
+            typeof reply.final_answer!=='string' || !reply.final_answer.trim() || reply.truncated || reply.degraded===true)
+          throw new Error('Incomplete swarm receipt');
+        return reply.final_answer;
+      },stop);
+    } catch(error) {
+      if (!dispatched) throw new ServiceError('Swarm Brain unavailable before submission. No question sent.');
+      if (error instanceof Error && /scope|denied|forbidden|SDK gate HTTP 403/i.test(error.message))
+        throw new ServiceError('Swarm Brain requires a valid swarm.write grant. No retry attempted.');
+      throw new ServiceError('Swarm outcome unconfirmed. Check the SDK audit before retrying.');
+    }
+  }
+
   /** Also used by host-only status commands. No general-purpose invocation path. */
   async read(id:string, fields:Fields, signal?:AbortSignal):Promise<unknown> {
     const {scope,params}=requestFor(id,fields);
@@ -144,7 +169,10 @@ export class EchoServices {
   }
 
   private async lookup(operation:string, query:string, signal?:AbortSignal):Promise<Fields>{
-    const result=(source:string,data:unknown)=>({ok:true,untrusted:true,source,data:fitted(data,5000)});
+    const result=(source:string,data:unknown)=>{
+      const shown=fitted(data,5000);
+      return {ok:true,untrusted:true,source,data:shown,...(shown!==data || record(data).truncated===true?{truncated:true}:{})};
+    };
     try {
       if (operation==='search') {
         const text=queryText(query,150);
@@ -153,16 +181,12 @@ export class EchoServices {
         const entries=rows.filter(row=>validId(row?.id)&&row.registered===true);
         const capabilities=entries.slice(0,10).map(row=>({id:row.id,health:clean(row.health,24),scope:clean(row.scope,90),
           tier:Number.isInteger(row.tier)?row.tier:null,description:clean(row.description,180)}));
-        return {...result('echo.caps.search',capabilities),truncated:entries.length>10};
+        const reply=result('echo.caps.search',capabilities);
+        return {...reply,truncated:entries.length>10 || reply.truncated===true};
       }
       if (operation==='show') return result('echo.caps.detail',await this.show(query,signal));
       if (!searches.has(operation) && operation!=='maximalist_result' && query)
         throw new ServiceError('This command supports only a status read.');
-      if(operation==='swarm_brain'){
-        const stop=deadlineSignal(7000,signal?AbortSignal.any([signal,this.lifetime.signal]):this.lifetime.signal);
-        const health=await abortable(()=>swarmBrain(stop),stop);
-        return {...result('echo-swarm-brain',health),ok:health.ok};
-      }
       if(!Object.hasOwn(reads,operation)) throw new ServiceError('Unknown Echo service read.');
       const id=reads[operation as keyof typeof reads];
       const args=searches.has(operation)?{query}:operation==='maximalist_result'?{run_id:query}:{};

@@ -2,7 +2,7 @@ import { advise } from './advisers.js';
 import { BuildReader } from './cli-reader.js';
 import { stripVTControlCharacters } from 'node:util';
 import type { Crew, CrewProvider, CrewTask } from './crew.js';
-import type { EchoServices } from './echo-services.js';
+import type { ApproveSwarm, EchoServices } from './echo-services.js';
 import type { GitHubAutonomy } from './github-autonomy.js';
 import { clip, record, redactDeep, str } from './tools/util.js';
 import { redact } from './workspace.js';
@@ -11,6 +11,9 @@ type Reply = Record<string, unknown>;
 const denied = (reason: string) => ({ok:false, reason});
 const id = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const commands = [
+  '/work   coordinate build plans     /work status   show Finisher capacity',
+  '/auto   /plan   /manual   /bypass   /autopilot   /autopilot off',
+  '/claude   /codex   /qcoder   /muse   add a task or type it at the next prompt',
   '/tasks   enter or paste several tasks, then /end or /cancel',
   '/crew probe | list | status ID | output ID | stop ID',
   '/crew start claude:2 codex qcoder -- TASK   (or muse, max 4 active)',
@@ -63,7 +66,7 @@ export function displayResult(reply: Reply, colors = false, expanded = false) {
 
 export class TerminalDesk {
   constructor(private readonly crew: Pick<Crew,'start'|'list'|'probe'|'output'|'status'|'stop'|'close'> & Partial<Pick<Crew,'advice'>>,
-    private readonly services: Pick<EchoServices,'command'|'read'|'close'>,
+    private readonly services: Pick<EchoServices,'command'|'read'|'close'> & Partial<Pick<EchoServices,'askSwarm'>>,
     private readonly github: Pick<GitHubAutonomy,'command'|'close'>) {}
 
   async close() {
@@ -71,14 +74,16 @@ export class TerminalDesk {
   }
 
   /** Operator commands stay local, including typos. */
-  async route(input: string, signal?: AbortSignal, scripted = false): Promise<Reply|undefined> {
+  async route(input: string, signal?: AbortSignal, scripted = false, approveSwarm?: ApproveSwarm): Promise<Reply|undefined> {
     const line = input.trim().replace(/^\/[a-zA-Z-]+(?=\s|$)/,v=>v.toLowerCase());
     if (!line.startsWith('/')) return;
     const [verb, sub, ...args] = line.split(/\s+/);
     try {
       if (/^\/advise/i.test(verb)) {
         if (scripted) return denied('Use echo-code chat to ask an adviser.');
-        return await advise(line,signal,this.crew) ?? denied('Use /adviserswarm, /adviseastra or /advisefable followed by your question.');
+        const ask=this.services.askSwarm?.bind(this.services);
+        const swarm=ask && approveSwarm ? (question:string, stop?:AbortSignal)=>ask(question,approveSwarm,stop) : undefined;
+        return await advise(line,signal,this.crew,swarm) ?? denied('Use /adviserswarm, /adviseastra or /advisefable followed by your question.');
       }
       if (verb === '/desk') return {ok:true,commands};
       if (verb === '/builders') return denied('Use /builders [1-4] interactively.');
@@ -100,7 +105,10 @@ export class TerminalDesk {
     if (key && id.test(key) && !rest.length) {
       if (action==='status') return {ok:true,crew:[this.crew.status(key)]};
       if (action==='output') return {ok:true,untrusted:true,output:this.crew.output(key)};
-      if (action==='stop') return {ok:true,crew:[await this.crew.stop(key)]};
+      if (action==='stop') {
+        const task=await this.crew.stop(key);
+        return task.state==='unknown' ? {ok:false,reason:task.detail,crew:[task]} : {ok:true,crew:[task]};
+      }
     }
     const match = /^\/crew\s+start\s+([\w: ]+?)\s+--\s+(.+)$/.exec(line);
     if (!match) return denied('Use /crew start claude codex:2 muse -- TASK, /crew probe or /crew list.');

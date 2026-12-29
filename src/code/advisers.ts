@@ -1,13 +1,13 @@
 import { stripVTControlCharacters } from 'node:util';
-import { deadlineSignal } from '../deadline.js';
+import { ServiceError } from './echo-services-contracts.js';
 import { ADVISER_MODELS, AdviceUnavailable, Crew } from './crew.js';
 import { throwIfAborted } from './cancellation.js';
-import { record } from './tools/util.js';
+import { clip, record } from './tools/util.js';
 import { redact } from './workspace.js';
 
 type Host = Partial<Pick<Crew, 'advice' | 'list'>>;
 type Provider = keyof typeof ADVISER_MODELS;
-const brain = 'http://127.0.0.1:8260';
+type SwarmAdvice = (question:string, signal?:AbortSignal)=>Promise<string>;
 const failed = (reason: string) => ({ ok: false, reason });
 const help = 'Type /adviseastra, /advisefable or /adviserswarm followed by a question. Only the question is shared.';
 
@@ -16,9 +16,10 @@ function answer(source: string, value: unknown) {
   const output = redact(stripVTControlCharacters(value))
     .replace(/\b(?:token\s*[:=]\s*|bearer\s+)\S+/gi, '[REDACTED]')
     .replace(/[\p{Cc}\p{Cf}]/gu, c => c === '\n' || c === '\t' ? c : '')
-    .trim().slice(0, 12000);
+    .trim();
   if (!output) throw new AdviceUnavailable('The adviser returned an empty answer.');
-  return { ok: true, untrusted: true, output, source };
+  return { ok: true, untrusted: true, output: clip(output, 12000), source,
+    ...(output.length > 12000 ? { truncated: true } : {}) };
 }
 
 /** Parse the original JSON/JSONL before redacting only the verified answer.
@@ -54,46 +55,8 @@ function providerAnswer(provider: Provider, stdout: string) {
   return answer(confirmed ? requested : requested + ' (requested)', final);
 }
 
-/** Both URLs are fixed. No redirects, credentials, arbitrary fields or retries. */
-async function brainRequest(signal: AbortSignal, question?: string) {
-  throwIfAborted(signal);
-  const response = await fetch(brain + (question ? '/swarm/think' : '/health'), {
-    method: question ? 'POST' : 'GET', redirect: 'error', credentials: 'omit', signal,
-    ...(question ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question }) } : {}),
-  });
-  if (!response.ok || !response.body) throw new AdviceUnavailable('Swarm Brain did not accept the request.');
-  const reader = response.body.getReader(), chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > 65536) throw new AdviceUnavailable('Swarm Brain response exceeded the size limit.');
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
-  throwIfAborted(signal);
-  return record(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-}
-
-async function consultBrain(question: string, signal?: AbortSignal) {
-  const stop = deadlineSignal(90000, signal);
-  const status = await brainRequest(deadlineSignal(6000, stop));
-  const dependencies = record(status.dependencies);
-  if (status.ok !== true || status.status !== 'ok' || status.service !== 'echo-swarm-brain' ||
-      dependencies.postgres !== true || dependencies.alpha_llm !== true) {
-    throw new AdviceUnavailable('Swarm Brain identity or readiness failed. The question was not sent.');
-  }
-  const response = await brainRequest(stop, question);
-  if (response.ok !== true) throw new AdviceUnavailable('Swarm Brain did not return a successful synthesis.');
-  return answer('echo-swarm-brain', response.synthesis);
-}
-
 /** Explicit terminal input only. Never register this as a model-callable tool. */
-export async function advise(line: string, signal?: AbortSignal, host?: Host): Promise<Record<string, unknown> | undefined> {
+export async function advise(line: string, signal?: AbortSignal, host?: Host, swarm?: SwarmAdvice): Promise<Record<string, unknown> | undefined> {
   const match = /^\/advise(astra|fable|r?swarm)(?:\s+([\s\S]*))?$/i.exec(line.trim());
   if (!match) return undefined;
   const name = match[1].toLowerCase().replace(/^rswarm$/, 'swarm'), question = (match[2] ?? '').trim();
@@ -105,8 +68,12 @@ export async function advise(line: string, signal?: AbortSignal, host?: Host): P
   if (signal?.aborted) return failed('Advice cancelled before submission.');
   let owned: Crew | undefined;
   try {
-    // The loopback service does not consume a crew process slot.
-    if (name === 'swarm') return await consultBrain(question, signal);
+    if (name === 'swarm') {
+      if (!swarm) return failed('Swarm Brain requires explicit interactive approval.');
+      const synthesis = await swarm(question,signal);
+      throwIfAborted(signal);
+      return answer('echo.swarm.ask',synthesis);
+    }
     if (host?.list && host.list().filter(job => ['starting', 'running'].includes(job.state)).length >= 4)
       return failed('Crew limit is four active tasks.');
     const crew = host ?? (owned = new Crew(process.cwd()));
@@ -117,7 +84,7 @@ export async function advise(line: string, signal?: AbortSignal, host?: Host): P
     if (signal?.aborted) return failed('Advice interrupted. Check the ESH ledger before retrying.');
     return reply;
   } catch (error) {
-    if (error instanceof AdviceUnavailable) return failed(error.message);
+    if (error instanceof AdviceUnavailable || error instanceof ServiceError) return failed(error.message);
     if (name === 'swarm') return failed('Swarm Brain unavailable or interrupted. No other adviser was called.');
     return failed('No verified reply. Check the exact model, CLI sign-in and ESH ledger before retrying.');
   } finally {

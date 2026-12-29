@@ -5,6 +5,8 @@ param(
   [string] $StateDir = 'E:\ECHO_RUNTIME\quench\echo-code\sessions',
   [ValidateSet('plan','manual','auto','bypass-permissions','echo-autopilot')]
   [string] $Mode = 'plan',
+  [ValidateSet(11501,11502)] [int] $LocalPort = 11501,
+  [switch] $WorkPlans,
   [switch] $Check
 )
 $ErrorActionPreference = 'Stop'
@@ -14,19 +16,19 @@ $node = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Selec
 $entry = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\dist\code-main.js')).Path
 $root = (Resolve-Path -LiteralPath $Workspace).Path
 if (-not (Test-Path -LiteralPath $root -PathType Container)) { throw 'Choose a workspace directory.' }
-$endpoint = 'http://127.0.0.1:11501'
+$endpoint = "http://127.0.0.1:$LocalPort"
 $model = 'huihui_ai/Qwen3.8-abliterated:27b'
 $arguments = @('-N','-T','-a','-x','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',
   '-o','ConnectTimeout=6','-o','ExitOnForwardFailure=yes','-o','ServerAliveInterval=15',
-  '-o','ServerAliveCountMax=2','-L','127.0.0.1:11501:127.0.0.1:11501','forge')
+  '-o','ServerAliveCountMax=2','-L',("127.0.0.1:" + $LocalPort + ":127.0.0.1:11501"),'forge')
 $forward = Start-Process -FilePath $ssh -ArgumentList $arguments -WindowStyle Hidden -PassThru
 try {
   $ready = $false
   for ($i=0; $i -lt 35; $i++) {
     Start-Sleep -Milliseconds 250
-    if ($forward.HasExited) { throw 'FORGE connection refused or loopback port 11501 is in use.' }
+    if ($forward.HasExited) { throw "FORGE connection refused or loopback port $LocalPort is in use." }
     # Do not send a prompt to another local listener, even if it reports the same model.
-    $listener = Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort 11501 -ErrorAction SilentlyContinue
+    $listener = Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort $LocalPort -ErrorAction SilentlyContinue
     if ($listener -and $listener.OwningProcess -eq $forward.Id) { $ready = $true; break }
   }
   if (-not $ready) { throw 'The local FORGE connection did not become ready.' }
@@ -38,7 +40,9 @@ try {
     Write-Output "FORGE verified $model"
     & $node $entry desk --forge-sdk nexus
   } else {
-    & $node $entry chat --workspace $root --state-dir $StateDir --forge-sdk --echo-tools --model $model --endpoint $endpoint --mode $Mode
+    $initial = @()
+    if ($WorkPlans) { $initial += '--work-plans' }
+    & $node $entry chat --workspace $root --state-dir $StateDir --forge-sdk --echo-tools --model $model --endpoint $endpoint --mode $Mode @initial
   }
   if ($LASTEXITCODE -ne 0) { throw "Echo Code exited with status $LASTEXITCODE." }
 } finally {

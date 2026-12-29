@@ -30,6 +30,16 @@ describe('installed governed engine with a temporary store', () => {
     pilot.leave();
     assert.ok(pilot.next([task]).reason);
   });
+  it('distinguishes identical new submissions without redelivering a completed item', () => {
+    assert.equal(pilot.enter().running,true);
+    const start=pilot.next([task]);
+    assert.match(start.message,/CONTINUATION 1\/8/);
+    const second=pilot.next([task]);
+    // A prior delivery can still be suppressed by the shared governor.
+    if (second.message) assert.match(second.message,/CONTINUATION 1\/8/);
+    else assert.ok(second.reason);
+    assert.ok(pilot.next([{...task,answer:'- [x] Run the type checks'}]).reason);
+  });
   it('keeps other objectives, unverified continuations and oversized transcripts out', () => {
     assert.equal(pilot.enter().running,true);
     for (const turns of [[{...task,prompt:'Do not run the type checks'}], [task,task],
@@ -52,7 +62,9 @@ describe('installed governed engine with a temporary store', () => {
     assert.equal(pilot.enter().running,true);
     assert.match(pilot.next([{...task,prompt:'Wait for my next message.'}]).reason,/wait/i);
     assert.match(pilot.next([{...task,answer:'Should I proceed?'}]).reason,/ask/i);
+    assert.equal(pilot.ready(),true);
     writeFileSync(join(dir,'.autopilot-stop'),'');
+    assert.equal(pilot.ready(),false);
     assert.match(pilot.next([task]).reason,/kill|STOP/i);
     pilot.leave();
     assert.equal(pilot.enter().running,false);

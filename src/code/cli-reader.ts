@@ -7,7 +7,7 @@ type Reader = Pick<EchoServices,'command'|'read'>;
 type Reply = Record<string,unknown>;
 const id = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;
 const denied = (reason:string) => ({ok:false,reason});
-const read = (data:unknown) => ({ok:true,untrusted:true,data});
+const read = (data:unknown) => ({ok:true,untrusted:true,data,...(record(data).truncated===true?{truncated:true}:{})});
 
 /** The verify endpoint checks evidence artifacts only. Fetching its report
  * cannot establish a signed release verdict or authorize a deployment. */
@@ -69,7 +69,8 @@ export class BuildReader {
     const panel = record(await this.services.read('echo.buildtracker.panel',{plan_id:args[0]},signal));
     const {id:planId,name,status,builder,current_gate,focus,blockers,progress,deps} = record(panel.selected);
     if (planId!==args[0]) return denied('Tracker did not return the exact plan requested.');
-    return {ok:true,untrusted:true,plan:{id:planId,name,status,builder,current_gate,focus,blockers,progress,deps}};
+    return {ok:true,untrusted:true,...(record(panel.selected).truncated===true?{truncated:true}:{}),
+      plan:{id:planId,name,status,builder,current_gate,focus,blockers,progress,deps}};
   }
 }
 

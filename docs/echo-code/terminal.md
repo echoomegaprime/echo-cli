@@ -8,7 +8,7 @@ node dist/code-main.js desk crew probe
 node dist/code-main.js chat
 ```
 
-On a workstation with the trusted FORGE SSH alias and a previously verified host key, use `echo-code chat --forge-sdk`. This connects the SDK reader to the existing Prime stdio bridge on FORGE on first use. The command runs a fixed Node entry point over SSH in batch mode. The client cannot select an arbitrary remote command or host. Credentials stay at the broker. This option leaves the current model, workspace, GitHub OAuth, Finisher, ESH and local Swarm Brain service on their existing transports. It does not connect a local model to a different inference endpoint.
+On a workstation with the trusted FORGE SSH alias and a previously verified host key, use `echo-code chat --forge-sdk`. This connects the SDK reader to the existing Prime stdio bridge on FORGE on first use. The command runs a fixed Node entry point over SSH in batch mode. The client cannot select an arbitrary remote command or host. Credentials stay at the broker. This option leaves the current model, workspace, GitHub OAuth, Finisher and ESH on their existing transports. It does not connect a local model to a different inference endpoint.
 
 Use `/desk` to see commands, `/details` for the last result, and `/exit` to close. Desk commands and output stay out of the model conversation. For scripts, use e.g. `echo-code desk --forge-sdk tracker plans FOREMAN`. The script returns JSON and exits with status 2 on a rejected request. Only interactive chat starts agents.
 
@@ -44,7 +44,7 @@ The GitHub Autonomy reader requires the absolute path to a reviewed `mcp-remote/
 
 ## Memory and fleet
 
-Use `/sdk search TEXT` and `/sdk show echo.capability.id` to inspect the live catalog. A listing alone gives no permission to invoke a capability. Use `/nexus`, `/ecf TEXT`, `/memory TEXT`, `/crystal TEXT`, `/knowledge TEXT`, `/brain TEXT`, `/swarm status` or `/maximalist capabilities` for named reads. `/maximalist result RUN_ID` checks the requested identifier. The Maximalist adapter recognizes the reconstructed profile. `/swarm brain` checks the local worker identity and dependencies on loopback only.
+Use `/sdk search TEXT` and `/sdk show echo.capability.id` to inspect the live catalog. A listing alone gives no permission to invoke a capability. Use `/nexus`, `/ecf TEXT`, `/memory TEXT`, `/crystal TEXT`, `/knowledge TEXT`, `/brain TEXT`, `/swarm status` or `/maximalist capabilities` for named reads. `/maximalist result RUN_ID` checks the requested identifier. The Maximalist adapter recognizes the reconstructed profile. `/swarm brain` checks the SDK Swarm Brain identity and readiness with swarm.read.
 
 The local Qwen model can request the on-demand discovery and memory tools when the operator explicitly starts `echo-code chat --echo-tools`. This permits sending model-generated queries to the selected broker and returning short excerpts to local inference. The CLI allows up to six calls and 30 seconds of tool execution per turn. Model generation and time waiting for approval do not count toward those 30 seconds. External models cannot enable this option. No model tool starts agents, changes builder counts, answers Finisher questions, writes memory or publishes work. Treat memory as historical evidence, check timestamps and confirm runtime state before acting.
 
@@ -52,11 +52,11 @@ The local Qwen model can request the on-demand discovery and memory tools when t
 
 | Operator command | Requested adviser |
 | --- | --- |
-| `/ADVISERSWARM QUESTION` | Local Swarm Brain, after a service identity and dependency check |
+| `/ADVISERSWARM QUESTION` | Registered Swarm Brain over the SDK with a separate one-question approval and swarm.write grant |
 | `/ADVISEASTRA QUESTION` | Codex with `gpt-6.3-astra` |
 | `/ADVISEFABLE QUESTION` | Claude Code with `claude-fable-5-2` |
 
-Lowercase works too. Only the typed question goes to the adviser. Advice does not authorize an action. The named provider may consume subscription usage. The command checks the installed model catalog, respects the ESH decision and never switches to another provider. The local Swarm Brain endpoint currently implements a specialized synthesis. An answer from that service alone does not establish consensus among multiple agents.
+Lowercase works too. Only the typed question goes to the adviser. Advice does not authorize an action. The named provider may consume subscription usage. The command checks the installed model catalog, respects the ESH decision and never switches to another provider. A Swarm Brain answer alone does not establish consensus among multiple agents.
 
 ## Local model in Prime
 
@@ -93,3 +93,13 @@ Run `npm run test:autopilot-live` on an installed seat. This integration check e
 ### Windows on QUENCH
 
 From the built repository, run `pwsh -NoProfile -File scripts\Start-EchoCode.ps1 -Workspace C:\path\to\repo` or use `-Check` to test model identity and Nexus without a model turn. The launcher requires the operator's trusted FORGE SSH alias and verified host key. It creates a session-only SSH forward bound to 127.0.0.1 on port 11501, checks the listening process and pinned model, and closes its own connection on exit. It refuses an occupied port. The launcher starts Plan mode with the local 27B model and on-demand tools. Session data defaults to `E:\ECHO_RUNTIME\quench\echo-code\sessions`. Supply `-StateDir` to choose another private data directory. Override the initial mode with `-Mode manual`, for example.
+
+## Working on build plans
+
+Type **work on build plans** or **/work** to open the canonical Build Tracker plan directly. **/work PLAN_ID** selects a plan and **/work status** shows live Finisher activity. On Windows, start with **-WorkPlans** to open the same check at launch. The optional **-LocalPort 11502** gives a second terminal its own verified SSH forward to the same FORGE model.
+
+Echo shows the gate, next objective, blockers and Finisher activity. One confirmation covers the displayed read-only CLI roles and, for the canonical plan, an independent FORGE Finisher assessment. Each may use subscription quota. The assessment can test a proposed acceptance check in isolation. It cannot submit orders, edit production, merge or sign evidence. Review the results with Ctrl+O or /details. Existing orders stay under Finisher control.
+
+The watch checks for changes every 45 seconds, with up to eight distinct objectives per confirmation. It stops for a hold, missing evidence, a decision, completion or an interrupt. Esc and Ctrl+C stop this group. A remote assessment may finish after disconnection. Check FORGE before retrying. Use /claude, /codex, /qcoder or /muse to give a single agent a task.
+
+Shift+Tab cycles modes while preserving the draft. Use /auto, /plan, /bypass, /manual or /autopilot to select a mode. Type ? for shortcuts. Tab completes slash commands. Pasted commands and multiline input are treated as text.

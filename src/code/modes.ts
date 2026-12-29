@@ -11,6 +11,7 @@ type Exchange = {prompt:string;answer:string};
 interface Governor {
   enter(): {running:boolean;reason?:string};
   leave(): void;
+  ready?(): boolean;
   next(turns:Exchange[]): {message?:string;reason?:string};
 }
 const names:Record<ChatMode,string>={
@@ -61,7 +62,18 @@ export class Modes {
     try { this.plugin.leave(); this.notice='off'; }
     catch { this.notice='disarm unconfirmed'; throw new Error('Autopilot disarm unconfirmed. Retry /autopilot off.'); }
   }
+  ready(){
+    if(this.current!=='echo-autopilot'||!this.armed)return false;
+    try{if(this.plugin.ready?.()===true)return true;}catch{ /* fail closed */ }
+    this.notice='held · check STOP and governor';this.armed=false;
+    return false;
+  }
   command(line:string){
+    const direct=/^\/(auto|manual|plan|bypass(?:-permissions)?|echo-autopilot|autopilot)$/i.exec(line);
+    if(direct){
+      const name=direct[1].toLowerCase();
+      this.select(name==='bypass'?'bypass-permissions':name==='autopilot'?'echo-autopilot':name);return true;
+    }
     const match=/^\/(mode|(?:echo-)?autopilot)(?:\s+(.+))?$/i.exec(line);
     if(!match)return false;
     const input=(match[2]??'').trim().toLowerCase().replace(/\s+/g,'-');

@@ -1,3 +1,6 @@
+import { agentIntent, PlanDirector, workIntent } from './build-plans.js';
+import { Composer } from './composer.js';
+import { banner, paint, shortcuts } from './console-view.js';
 import { MODES, Modes, allowedAction, nextPrompt, taskBlock } from './modes.js';
 import { Autopilot } from './autopilot.js';
 import { registerPrimeCommands } from '../prime/commands.js';
@@ -30,7 +33,7 @@ import { GitHubAutonomy } from './github-autonomy.js';
 import { TerminalDesk, builderCommand, displayResult, safeResult } from './terminal.js';
 import { redactDeep } from './tools/util.js';
 
-interface Options { forgeSdk?: boolean; echoTools?: boolean; workspace: string; stateDir: string; model: string; endpoint: string; steps: string; session?: string; mode: TaskMode; provider?: ModelId }
+interface Options { workPlans?: boolean; forgeSdk?: boolean; echoTools?: boolean; workspace: string; stateDir: string; model: string; endpoint: string; steps: string; session?: string; mode: TaskMode; provider?: ModelId }
 /** The one place the CLI builds its Model: qwen = local Ollama (flags as before), claude/gpt/grok = that vendor's own CLI, no fallback. */
 async function selectModel(opts: Options, command: Command) {
   const id = opts.provider ?? 'qwen';
@@ -135,6 +138,7 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
   common(code.command('chat')
     .description('Interactive conversation. Use /desk for agents and services, /finisher for orders, /exit to finish.'))
     .option('--forge-sdk', 'Use the installed SDK bridge on the trusted FORGE SSH host')
+    .option('--work-plans', 'Open the canonical Build Tracker plan. Ask before dispatching agents.')
     .option('--echo-tools', 'Allow the local Qwen model to request bounded ECHO reads on demand')
     .option('--model <name>', 'Installed local Ollama model', process.env.ECHO_CODE_MODEL || 'qwen2.5-coder:7b')
     .option('--endpoint <origin>', 'Loopback Ollama origin', 'http://127.0.0.1:11434')
@@ -147,27 +151,44 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
       const { workspace, store } = context(opts), { model, name } = await selectModel(opts, command);
       const s = opts.session ? store.get(opts.session) : store.create(workspace.root, name);
       if (s.workspace !== workspace.root || s.model !== name) throw new Error('Resume workspace/model mismatch');
-      const services = new EchoServices(undefined,opts.forgeSdk), desk = new TerminalDesk(new Crew(workspace.root),services,new GitHubAutonomy(undefined,workspace.root));
+      const services = new EchoServices(undefined,opts.forgeSdk), crew=new Crew(workspace.root);
+      const desk = new TerminalDesk(crew,services,new GitHubAutonomy(undefined,workspace.root));
+      const director=new PlanDirector(crew,services);
       const modes = new Modes(opts.mode,new Autopilot(workspace.root,s.id,store.directory),!opts.provider || opts.provider==='qwen');
-      const prompt = createPrompt({ input: process.stdin, output: process.stdout });
-      const colors = Boolean(process.stdout.isTTY && !process.env.NO_COLOR);
+      const colors = Boolean(process.stdout.isTTY && !process.env.NO_COLOR && process.env.TERM!=='dumb');
+      const interactive=process.stdout.isTTY && process.env.TERM!=='dumb' && typeof process.stdin.setRawMode==='function';
+      const composer:Composer|undefined=interactive?new Composer(modes,colors,()=>{prompt.emit('SIGINT');}):undefined;
+      const prompt = createPrompt({ input: composer?.secondary??process.stdin, output: process.stdout,
+        ...(composer?{terminal:true,historySize:0}:{}) });
       const lifetime = new AbortController();
-      const finish = () => { lifetime.abort(); prompt.close(); };
-      const eof = () => lifetime.abort();
+      const finish = () => { lifetime.abort(); composer?.close(); prompt.close(); };
+      const eof = () => {lifetime.abort();composer?.close();};
       prompt.once('close',eof);
       process.once('SIGHUP',finish);
       process.once('SIGTERM',finish);
       let last: Record<string,unknown> | undefined;
-      console.log('Session '+s.id+'  ·  Shift+Tab or /mode  ·  /desk  ·  /exit');
-      console.log('Edits stay staged until separate approval. '+modes.description());
+      const welcome=()=>console.log(banner(name,workspace.root,process.stdout.columns||80,colors));
+      if(composer)welcome();
+      else {
+        console.log('Session '+s.id+'  ·  Shift+Tab or /mode  ·  /desk  ·  /exit');
+        console.log('Edits stay staged until separate approval. '+modes.description());
+      }
+      let initial=opts.workPlans;
       try { while (!lifetime.signal.aborted) {
-        const typed = await nextPrompt(modes,prompt,process.stdin,lifetime.signal);
-        const block=typed.trim().toLowerCase()==='/tasks';
-        if(block) console.log('Enter or paste one task per line. Type /end to submit or /cancel to discard.');
-        const text=block ? await taskBlock(prompt,lifetime.signal) : typed;
+        const {text:typed,literal}=initial?{text:'work on build plans',literal:false}:composer
+          ? await composer.read(()=>last?displayResult(last,false,true):undefined)
+          : {text:await nextPrompt(modes,prompt,process.stdin,lifetime.signal),literal:false};
+        if(initial){initial=false;console.log('❯ '+typed);}
+        const tasks=!literal&&typed.trim().toLowerCase()==='/tasks';
+        const block=tasks||literal;
+        if(tasks) console.log('Enter or paste one task per line. Type /end to submit or /cancel to discard.');
+        const collect=()=>taskBlock(prompt,lifetime.signal);
+        const text=tasks ? await (composer?composer.secondaryInput('tasks',collect):collect()) : typed;
         const line = block?text.trim():text.trim().replace(/^\/[a-zA-Z-]+(?=\s|$)/,v=>v.toLowerCase());
         if (!block && line === '/exit') break;
         if (!line) continue;
+        if(!block && line==='/help'){console.log(shortcuts.join('\n')+'\n/desk  all commands    /exit  close Echo Code');continue;}
+        if(!block && line==='/clear' && composer){process.stdout.write('\x1b[2J\x1b[H');welcome();continue;}
         try {
           if(!block && modes.command(line)){console.log(modes.description());continue;}
         } catch (error) {
@@ -183,7 +204,40 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
         const signal = AbortSignal.any([turn.signal,lifetime.signal]);
         prompt.on('SIGINT',cancel); process.on('SIGINT',cancel);
         try {
-          const reply = block ? undefined : await desk.route(line,signal);
+          const confirm=async (question:string)=>{
+            if(prompt.line) {
+              prompt.write(null,{ctrl:true,name:'a'});
+              prompt.write(null,{ctrl:true,name:'k'});
+            }
+            const read=()=>prompt.question(paint(colors,'94',question+' [y/N] '),{signal});
+            const value=await (composer?composer.secondaryInput('approve',read):read());
+            return !signal.aborted && /^(?:y|yes)$/i.test(value.trim());
+          };
+          const work=(!block||(literal&&!tasks&&!line.startsWith('/')&&!/[\r\n]/.test(text)))?workIntent(line):undefined;
+          const agent=block?undefined:agentIntent(line);
+          if(work){
+            // Work requests come only from the operator, never a model turn, pasted slash command or multiline block.
+            const allow=async (message:string)=>{
+              const active=modes.current==='echo-autopilot';
+              if(!await confirm((active?'':'Enable Echo Autopilot for this session? ')+message))return false;
+              if(!active)modes.select('echo-autopilot');
+              return modes.ready();
+            };
+            last=await director.run(work,{signal,allow,ready:()=>modes.ready(),log:message=>{
+              const text=String(safeResult(message));
+              console.log(paint(colors,/gated|failed|denied/i.test(text)?'31':'36',text));
+            }});
+            console.log(displayResult(last,colors));
+            continue;
+          }
+          let commandLine=line;
+          if(agent){
+            const askTask=()=>prompt.question(paint(colors,'94',agent.provider+' task (empty cancels) ❯ '),{signal});
+            const task=agent.task??(await (composer?composer.secondaryInput('approve',askTask):askTask())).trim();
+            if(!task)continue;
+            commandLine='/crew start '+agent.provider+' -- '+task;
+          }
+          const reply = block ? undefined : await desk.route(commandLine,signal,false,confirm);
           if (reply) {
             last = reply;
             console.log(displayResult(reply,colors));
@@ -196,26 +250,24 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
           const turns: Array<{prompt:string;answer:string}>=[];
           let request:string|undefined=text;
           const ask=async (summary:string)=>{
-            // Typeahead while the model was working cannot answer a new question.
-            if(prompt.line) {
-              prompt.write(null,{ctrl:true,name:'a'});
-              prompt.write(null,{ctrl:true,name:'k'});
-            }
-            const question='Allow '+summary+'? [y/N] ';
-            const reply=await prompt.question(colors?'\x1b[34m'+question+'\x1b[0m':question,{signal});
-            return /^(?:y|yes)$/i.test(reply.trim());
+            const allowed=await confirm('Allow '+summary+'?');
+            if(allowed)composer?.working();
+            return allowed;
           };
           while(request && !signal.aborted) {
+            composer?.working();
             const result = await runTurn({ workspace, store, sessionId:s.id, model, prompt:request, mode:modes.task, signal,
               systemContext:modes.instructions, maxSteps:modes.armed?30:10,
               authorizeAction:action=>allowedAction(modes.current,action,ask),
               ...(opts.echoTools ? {tools:services.forTurn()} : {}) });
+            composer?.idle();
             last = result as unknown as Record<string,unknown>;
             const failed=['failed','interrupted'].includes(result.status);
             const content=String(safeResult(result.answer || result.status));
-            const color=failed?31:/[?？]/.test(content)?34:0;
-            console.log(colors && color?'\x1b['+color+'m'+content+'\x1b[0m':content);
-            if(result.tools?.calls)console.log(result.tools.calls+' tool calls  ·  /details');
+            const color=failed?'31':/[?？]/.test(content)?'94':'';
+            console.log((composer?paint(colors,failed?'31':'36','● '):'')+(color?paint(colors,color,content):content));
+            if(result.tools?.calls)console.log(paint(colors,'2','  ↳ '+result.tools.calls+' tool call'+
+              (result.tools.calls===1?'':'s')+(composer?'  ·  Ctrl+O':'')+'  ·  /details'));
             const unsupported=result.claims?.unverified.length ?? 0;
             if(unsupported) {
               const warning=unsupported+' unverified identifier'+(unsupported===1?'':'s')+'  ·  /details';
@@ -227,8 +279,9 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
             if(request) console.log('Echo Autopilot  ·  continuation '+turns.length+'/8  ·  Ctrl+C to stop');
           }
         } catch(error) {
+          composer?.idle();
           if(!signal.aborted) console.log(displayResult({ok:false,reason:error instanceof Error?error.message:'Turn failed.'},colors));
-        } finally { prompt.off('SIGINT',cancel); process.off('SIGINT',cancel); }
+        } finally { composer?.idle();prompt.off('SIGINT',cancel); process.off('SIGINT',cancel); }
       } } catch (error) {
         if (!lifetime.signal.aborted) throw error;
       } finally {

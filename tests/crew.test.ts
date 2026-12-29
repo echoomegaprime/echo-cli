@@ -40,8 +40,14 @@ class Esh:
         if task=='wait':
             child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(25)'],start_new_session=True)
             meta['pid']=child.pid
+        if task=='slow': meta['bridge_pid']=os.getpid()
         path=pathlib.Path(cwd)/(session_name+'.json')
         path.write_text(json.dumps(meta))
+        if task=='slow':
+            import time
+            for _ in range(200):
+                if (path.parent/'release').exists(): break
+                time.sleep(.05)
         if task=='wait': receipt.update(exit=child.wait(),ok=False)
         return receipt
 `;
@@ -194,6 +200,38 @@ describe.skipIf(process.platform !== 'linux')('Crew with installed CLI stand-ins
       await expect(crew.advice('codex', 'advice fixture ' + mode)).rejects.toThrow(/truncated/i);
     }
     expect(crew.list()).toEqual([]);
+  });
+
+  it('requires an existing writable temporary directory before reporting readiness or launching', () => {
+    for (const invalid of [join(home,'absent'),join(home,'bin','claude')]) {
+      vi.stubEnv('TMPDIR', invalid);
+      expect(crew.probe().every(p => !p.available && /temporary directory/.test(p.detail))).toBe(true);
+      expect(() => crew.start('claude', 'test')).toThrow(/temporary directory/);
+    }
+    expect(crew.list()).toEqual([]);
+  });
+
+  it('bounds stop and shutdown if ESH gives no receipt, retaining occupied slots', async () => {
+    const tasks = Array.from({length:4},()=>crew.start('codex','slow'));
+    try {
+      for (const {id} of tasks) await vi.waitFor(()=>expect(metadata(id)).toBeTruthy(),{timeout:3000});
+      vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+      const stop = crew.stop(tasks[0].id);
+      await vi.advanceTimersByTimeAsync(5100);
+      expect(await stop).toMatchObject({state:'unknown',detail:expect.stringMatching(/unconfirmed/)});
+      expect(() => crew.start('claude','again')).toThrow(/limit/);
+      const shutdown = crew.close();
+      await vi.advanceTimersByTimeAsync(5100);
+      await shutdown;
+      expect(crew.list().every(t=>t.state==='unknown')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      writeFileSync(join(workspace,'release'),'done');
+      await vi.waitFor(()=>{
+        for (const {id} of tasks) expect(()=>process.kill(metadata(id).bridge_pid,0)).toThrow(/ESRCH/);
+      },{timeout:3000});
+    }
+    expect(crew.list().every(t=>t.state==='unknown')).toBe(true);
   });
 
   it('bounds concurrency, targets one of several identical workers and reaps the rest on close', async () => {

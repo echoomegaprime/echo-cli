@@ -23,11 +23,27 @@ interface Job {
   output: string;
   cancel: () => void;
   done: Promise<void>;
+  waitingForExit?: boolean;
 }
-const active = (job: Job) => ['starting', 'running'].includes(job.task.state);
+const active = (job: Job) => job.waitingForExit || ['starting', 'running'].includes(job.task.state);
 const windows = process.platform === 'win32';
 const model = 'huihui_ai/Qwen3.8-abliterated:27b';
 const MAX_TASKS = 4;
+const STOP_GRACE_MS = 5000;
+const windowsTemp = 'E:\\ECHO_RUNTIME\\quench\\temp';
+const unavailableTemp = 'Crew temporary directory is missing or not writable.';
+
+function tempReady() {
+  const dir = windows ? windowsTemp : process.env.TMPDIR;
+  if (dir === undefined) return true;
+  try {
+    if (!isAbsolute(dir) || !statSync(dir).isDirectory()) return false;
+    accessSync(dir, constants.W_OK | constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function installed(path: string, executable = true) {
   try {
@@ -347,12 +363,13 @@ export class Crew {
   }
   probe() {
     const { gateway, binaries } = programs(this.root);
+    const ready = tempReady();
     return PROVIDERS.map((provider) => {
       let detail = !gateway
         ? 'ESH with Python unavailable or unsafe mode enabled.'
         : !binaries[provider]?.[0]
           ? 'Provider CLI not found.'
-          : '';
+          : ready ? '' : unavailableTemp;
       if (provider === 'qcoder' && !detail)
         try {
           qcoderEndpoint();
@@ -386,7 +403,7 @@ export class Crew {
     } finally {
       turn.reply = '';
       signal?.removeEventListener('abort', job.cancel);
-      this.jobs.delete(task.id);
+      if (!job.waitingForExit) this.jobs.delete(task.id);
     }
   }
 
@@ -408,6 +425,7 @@ export class Crew {
     if (!gateway) throw new Error('Trusted ESH and Python required. Unsafe development mode is unsupported.');
     const cli = binaries[provider];
     if (!cli?.[0]) throw new Error(provider + ' CLI unavailable.');
+    if (!tempReady()) throw new AdviceUnavailable(unavailableTemp);
     const uuid = randomUUID(),
       id = provider + '-' + uuid.slice(0, 12),
       session = 'crew-' + provider + '-' + uuid;
@@ -418,7 +436,7 @@ export class Crew {
     for (const key of ['ESH_HOME', 'ESH_TRUST_DIR', 'ESH_CLIENT', 'ESH_GRANT'])
       if (process.env[key]) env[key] = process.env[key];
     if (windows) {
-      env.TEMP = env.TMP = env.TMPDIR = 'E:\\ECHO_RUNTIME\\quench\\temp';
+      env.TEMP = env.TMP = env.TMPDIR = windowsTemp;
     }
     const child = spawn(
       gateway.python,
@@ -438,6 +456,24 @@ export class Crew {
     job.done = new Promise<void>((resolve) => {
       let data = '',
         overflow = false;
+      let grace: NodeJS.Timeout | undefined;
+      job.cancel = () => {
+        if (grace || !active(job)) return;
+        child.stdin.end();
+        grace = setTimeout(() => {
+          // ESH owns a separate process group or job. Let its EOF monitor keep
+          // reaping descendants. A forced bridge kill could strand a provider.
+          // Do not free its slot or trust a late answer until the child exits.
+          job.waitingForExit = true;
+          snapshot.state = 'unknown';
+          snapshot.detail = 'Stop unconfirmed. ESH may still be running. Check the ledger before retrying.';
+          data = '';
+          child.stdin.destroy();
+          child.stdout.destroy();
+          child.unref();
+          resolve();
+        }, STOP_GRACE_MS);
+      };
       const timer = setTimeout(job.cancel, 250000);
       timer.unref();
       child.once('spawn', () => {
@@ -458,6 +494,12 @@ export class Crew {
       });
       child.once('close', (code) => {
         clearTimeout(timer);
+        clearTimeout(grace);
+        if (job.waitingForExit) {
+          job.waitingForExit = false;
+          if (advice) this.jobs.delete(id);
+          return;
+        }
         if (code === 41) {
           snapshot.state = 'gated';
           snapshot.detail = 'A trusted ESH installation is required.';

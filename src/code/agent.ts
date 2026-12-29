@@ -90,6 +90,7 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
     save: watched((session: Session) => options.store.save(session)),
   });
   const release = store.lease(sessionId);
+  let searchBlocked = false;
   let answer = '', status: Session['status'] = 'running';
   const reads = new Map<string, SourceEvidence>();
   try {
@@ -139,7 +140,17 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
             result = { ...evidence, completeFile: true, content }; break;
           }
           case 'list': result = ws.list(action.path); break;
-          case 'search': result = ws.search(action.query); break;
+          case 'search': {
+            if (searchBlocked) throw new Error('Search already failed in this turn. Use a narrower directory listing or read a known file.');
+            try {
+              result = await ws.searchAsync(action.query, signal);
+            } catch (error) {
+              // Do not start another expensive scan after the worker stalls.
+              if (error instanceof Error && error.name === 'TimeoutError') searchBlocked = true;
+              throw error;
+            }
+            break;
+          }
           case 'propose': {
             if (mode !== 'propose') throw new Error('Read-only task mode refuses edit proposals. Continue inspection or answer with final; only the operator can enable edits with Shift+Tab or /mode auto in chat, or --mode propose for a run.');
             const proposal = ws.propose(action.path, action.content);

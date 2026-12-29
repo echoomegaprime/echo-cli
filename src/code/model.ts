@@ -196,7 +196,7 @@ export class LocalModel implements Model {
   }
   async next(messages: Message[], signal?: AbortSignal): Promise<Action> {
     if (Buffer.byteLength(JSON.stringify(messages)) > 180000) throw new Error('Context limit reached; start a focused session');
-    const response = this.endpoint.port === '11501' && this.model === 'huihui_ai/Qwen3.8-abliterated:27b'
+    const response = ['11501','11502'].includes(this.endpoint.port) && this.model === 'huihui_ai/Qwen3.8-abliterated:27b'
       ? await this.forgeAction(messages,signal)
       : await this.request('api/chat', { model: this.model, stream: false, think: false,
           format: ACTION_FORMAT,

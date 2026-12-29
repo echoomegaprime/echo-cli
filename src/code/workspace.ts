@@ -1,3 +1,4 @@
+import { Worker } from 'node:worker_threads';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   closeSync, existsSync, fchmodSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync,
@@ -232,6 +233,50 @@ export class Workspace {
       }
     };
     walk('.', 0); return hits;
+  }
+  /** Reuse the same protected traversal away from the terminal event loop. The
+   * deadline covers worker startup, filesystem reads and credential filtering. */
+  async searchAsync(query: string, signal?: AbortSignal): Promise<ReturnType<Workspace['search']>> {
+    if (signal?.aborted) throw new DOMException('Workspace search interrupted.', 'AbortError');
+    if (typeof query !== 'string' || !query || query.length > 200)
+      throw new Error('Search query must contain 1-200 literal characters');
+    const source = import.meta.url.endsWith('.ts');
+    const unavailable = 'Workspace search unavailable. List a directory or read a known file.';
+    let worker: Worker;
+    try {
+      const entry=new URL(source ? './workspace-search.ts' : './workspace-search.js', import.meta.url);
+      // Node 20 workers do not reliably inherit TS loaders. This fixed bootstrap is for
+      // source checkouts only. Installed builds load the compiled worker directly.
+      const bootstrap="import {workerData} from 'node:worker_threads'; const {tsImport}=await import(workerData.loader); await tsImport(workerData.entry,workerData.entry);";
+      worker = new Worker(source ? new URL('data:text/javascript,'+encodeURIComponent(bootstrap)) : entry, {
+        workerData: { root:this.root, excluded:this.excluded, query, entry:entry.href,
+          loader:source ? import.meta.resolve('tsx/esm/api') : undefined },
+        execArgv: [], env: {}, resourceLimits: { maxOldGenerationSizeMb:128 },
+      });
+    } catch { throw new Error(unavailable); }
+    return new Promise((resolve,reject)=>{
+      let settled=false;
+      const finish=(error?:Error,hits?:ReturnType<Workspace['search']>)=>{
+        if (settled) return;
+        settled=true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort',cancel);
+        worker.unref();
+        void worker.terminate().catch(()=>undefined);
+        if (error) reject(error);
+        else if (hits) resolve(hits);
+        else reject(new Error(unavailable));
+      };
+      const cancel=()=>finish(new DOMException('Workspace search interrupted.', 'AbortError'));
+      const timer=setTimeout(()=>finish(new DOMException(
+        'Workspace search timed out. Results are unknown. List a directory or read a known file.', 'TimeoutError'
+      )),8000);
+      worker.once('error',()=>finish(new Error(unavailable)));
+      worker.once('exit',()=>finish(new Error(unavailable)));
+      worker.once('message',hits=>finish(undefined,hits));
+      signal?.addEventListener('abort',cancel,{once:true});
+      if (signal?.aborted) cancel();
+    });
   }
   propose(path: string, content: string): Proposal {
     const target = this.target(path);

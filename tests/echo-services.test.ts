@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TerminalDesk } from '../src/code/terminal.js';
 import { BuildReader } from '../src/code/cli-reader.js';
 import { EchoServices } from '../src/code/echo-services.js';
 import { StdioMcp } from '../src/prime/stdio.js';
@@ -170,17 +171,114 @@ describe('Echo Code live services', () => {
     expect(broker.invoke).toHaveBeenCalledTimes(calls);
   });
 
-  it('uses only a fixed local unauthenticated Swarm Brain health route', async () => {
-    const { services, broker } = fake();
-    const request=vi.fn().mockResolvedValue(Response.json({service:'echo-swarm-brain',ok:true,dependencies:{postgres:true,alpha_llm:true},activeAgents:50}));
-    vi.stubGlobal('fetch',request);
-    const reply=await services.command('/swarm brain');
-    expect(request).toHaveBeenCalledExactlyOnceWith('http://127.0.0.1:8260/health',expect.objectContaining({method:'GET',redirect:'error'}));
-    expect(reply).toMatchObject({ok:true});
-    expect(JSON.stringify(reply)).not.toContain('activeAgents');
-    expect(broker.invoke).not.toHaveBeenCalled();
-    request.mockResolvedValue(Response.json({service:'other',ok:true}));
+  it('marks clipped SDK records, arrays, counters and selected plans as partial without fake rows',async()=>{
+    const nodes=Array.from({length:43},(_,i)=>({name:'n'+i}));
+    const {services,broker}=fake({ok:true,count:43,nodes});
+    const nexus=await services.command('/nexus');
+    expect(nexus).toMatchObject({ok:true,truncated:true,data:{count:43,truncated:true}});
+    expect((nexus?.data as {nodes: unknown[]}).nodes).toHaveLength(40);
+    const model=await services.forTurn().execute({action:'tool',tool:'echo_cli',args:{operation:'nexus'}});
+    expect(model.result).toMatchObject({evidence:{truncated:true}});
+    broker.invoke.mockResolvedValue({truncated:false,items:Array.from({length:204},(_,i)=>i)});
+    const big=await services.read('echo.buildtracker.court',{}) as {items:unknown[]};
+    expect(big).toMatchObject({truncated:true});
+    expect(big.items).toHaveLength(200);
+    broker.invoke.mockResolvedValue({nested:Object.fromEntries(Array.from({length:81},(_,i)=>['x'+i,i]))});
+    expect(await services.read('echo.buildtracker.court',{})).toMatchObject({truncated:true});
+    broker.invoke.mockResolvedValue({plans:[],selected:{id:'p',current_gate:'P13',deps:Array(201).fill('dependency')}});
+    expect(await new BuildReader(services).command('/tracker','plan',['p'])).toMatchObject({truncated:true,plan:{id:'p'}});
+    broker.invoke.mockResolvedValue({ok:true,nodes:nodes.slice(0,40),count:40});
+    expect(await services.command('/nexus')).not.toHaveProperty('truncated');
+  });
+
+  const health={ok:true,phase:'swarm-brain-v2',live_lanes:3,sovereign_key_loaded:true};
+  function swarmFixture() {
+    const {broker,services}=fake(health);
+    broker.read.mockImplementation(async id=>id!=='echo.swarm.ask'?detail(id):{
+      ...detail(id),capability:{...detail(id).capability,tier:1,required_scope:'swarm.write'},
+    });
+    const crew={list:vi.fn(),stop:vi.fn(),start:vi.fn(),status:vi.fn(),close:vi.fn(),probe:vi.fn(),output:vi.fn()};
+    const desk=new TerminalDesk(crew,services,{command:vi.fn(),close:vi.fn()});
+    return {broker,services,desk};
+  }
+  it('checks real Swarm Brain identity through the read-only SDK and filters internal fields',async()=>{
+    const {services,broker}=swarmFixture();
+    const result=await services.command('/swarm brain');
+    expect(result).toMatchObject({ok:true,source:'echo.swarm.brain_health',data:{phase:health.phase,live_lanes:3}});
+    expect(JSON.stringify(result)).not.toContain('sovereign');
+    await expect(services.read('echo.swarm.ask',{question:'no'})).rejects.toThrow();
+    broker.invoke.mockResolvedValue({...health,phase:'other'});
     expect(await services.command('/swarm brain')).toMatchObject({ok:false});
+  });
+  it('never dispatches advice from a script, without approval, or without two live lanes',async()=>{
+    const {broker,desk}=swarmFixture(), approve=vi.fn().mockResolvedValue(false);
+    expect(await desk.route('/adviserswarm Check',undefined,true,approve)).toMatchObject({ok:false});
+    expect(await desk.route('/adviserswarm Check')).toMatchObject({ok:false});
+    expect(broker.invoke).not.toHaveBeenCalled();
+    expect(await desk.route('/adviserswarm Check',undefined,false,approve)).toMatchObject({ok:false});
+    expect(approve).toHaveBeenCalledWith(expect.stringMatching(/external.*charges.*store/));
+    broker.invoke.mockResolvedValue({...health,live_lanes:1});
+    expect(await desk.route('/adviserswarm Check',undefined,false,approve)).toMatchObject({ok:false});
+    expect(approve).toHaveBeenCalledOnce();
+    expect(broker.invoke.mock.calls.map(([request])=>request.capability)).toEqual(Array(2).fill('echo.swarm.brain_health'));
+    expect(JSON.stringify(broker.invoke.mock.calls)).not.toContain('Check');
+  });
+  it('never sends a question after an interrupted permission prompt',async()=>{
+    const {desk,broker}=swarmFixture(), controller=new AbortController();
+    const result=await desk.route('/adviserswarm private question',controller.signal,false,async()=>{
+      controller.abort();
+      return true;
+    });
+    expect(result).toMatchObject({ok:false});
+    expect(broker.invoke).toHaveBeenCalledOnce();
+    expect(JSON.stringify(broker.invoke.mock.calls)).not.toContain('private question');
+  });
+
+  it('rechecks the pinned tier and scope after approval and cancels before a write',async()=>{
+    const {broker,desk}=swarmFixture();
+    const submit=()=>desk.route('/adviserswarm Check',undefined,false,async()=>{
+      broker.read.mockResolvedValue(detail('echo.swarm.ask'));
+      return true;
+    });
+    expect(await submit()).toMatchObject({ok:false});
+    expect(broker.invoke).toHaveBeenCalledOnce();
+  });
+  it('invokes the explicitly approved SDK command once, strips raw output and never retries an uncertain result',async()=>{
+    const {broker,desk}=swarmFixture();
+    const approve=vi.fn().mockResolvedValue(true);
+    broker.invoke.mockResolvedValueOnce(health).mockResolvedValueOnce({
+      ok:true,run_id:'abc',mode:'ask',final_answer:'good',raw:'internal',
+    }).mockResolvedValueOnce(health).mockRejectedValueOnce(new Error('lost transport'));
+    const submit=()=>desk.route('/adviserswarm Check',undefined,false,approve);
+    const result=await submit();
+    expect(result).toMatchObject({ok:true,output:'good',source:'echo.swarm.ask'});
+    expect(JSON.stringify(result)).not.toContain('internal');
+    expect(broker.invoke.mock.calls[1][0]).toMatchObject({capability:'echo.swarm.ask',idempotency_key:expect.any(String),
+      params:{command:'ask',question:'Check',depth:'fast',budget_sec:25,max_lanes:3,mode:'ask',debate:false}});
+    expect(await submit()).toMatchObject({ok:false,reason:expect.stringMatching(/unconfirmed/)});
+    expect(broker.invoke).toHaveBeenCalledTimes(4);
+    expect(approve).toHaveBeenCalledTimes(2);
+  });
+
+
+  it('conceals all denied SDK payloads and refuses model attempts to submit a swarm question',async()=>{
+    const {broker,services,desk}=swarmFixture(), approve=vi.fn().mockResolvedValue(true);
+    const receipt={ok:false,verdict:'denied',error:'forbidden private trace',audit_id:'private receipt',
+      final_answer:'private answer',mode:'ask',run_id:'private run'};
+    const denied={ok:false,error:JSON.stringify({error:'scope_forbidden',required:'swarm.read',granted:['private grant list']})};
+    broker.invoke.mockResolvedValueOnce(denied).mockResolvedValueOnce(health).mockResolvedValueOnce(receipt);
+    for(let n=0;n<2;n++) {
+      const result=await desk.route('/adviserswarm Check',undefined,false,approve);
+      expect(result).toMatchObject({ok:false});
+      expect(JSON.stringify(result)).not.toContain('private');
+    }
+    const model=services.forTurn();
+    for(const tool of ['echo_services','echo_cli']) {
+      const attempt=await model.execute({action:'tool',tool,args:{operation:'echo.swarm.ask',query:'Check'}});
+      expect(attempt.result).toMatchObject({ok:false});
+    }
+    expect(broker.invoke).toHaveBeenCalledTimes(3);
+    expect(approve).toHaveBeenCalledOnce();
   });
 
   it('filters the complete tracker index before bounding either owner or model results', async () => {

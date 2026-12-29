@@ -39,9 +39,9 @@ def status():
 
 def decide():
     lines=[]
-    for t in turns:
+    for index,t in enumerate(turns):
         for role,text in (("user",t["prompt"]),("assistant",t["answer"])):
-            lines.append(json.dumps({"type":role,"message":{"role":role,
+            lines.append(json.dumps({"type":role,"uuid":p["humanId"] if index==0 and role=="user" else "", "message":{"role":role,
                 "content":[{"type":"text","text":text}]}},ensure_ascii=False))
     data="\n".join(lines).encode("utf-8")
     if len(data)>400000:
@@ -66,7 +66,10 @@ def decide():
 
 store=GovernedStore()
 cid,cwd,op=p["cid"],p["cwd"],p["op"]
-if op=="leave":
+if op=="ready":
+    s=status()
+    result={"running":bool(s["armed"] and not s["kill_switch"] and s["global_mode"]!="off")}
+elif op=="leave":
     store.disarm(cid)
     result={"disarmed":not status()["session_armed"]}
 elif op=="enter":
@@ -89,13 +92,15 @@ export class Autopilot {
   private needsDisarm = false;
   private pending?: string;
   private history = '';
+  // Bind one real submission to its continuation chain, even if the same words are typed again.
+  private humanId = '';
   private readonly cid: string;
 
   constructor(private workspaceRoot: string, sessionId: string, private stateDir: string) {
     this.cid = 'echo-code:' + sessionId + ':' + randomUUID();
   }
 
-  private invoke(op: 'enter'|'leave'|'next', turns?: Turn[]) {
+  private invoke(op: 'enter'|'leave'|'next'|'ready', turns?: Turn[]) {
     const cwd = realpathSync(this.workspaceRoot);
     const outside = (path:string) => {
       try {
@@ -116,7 +121,7 @@ export class Autopilot {
     const stateDir=resolve(this.stateDir);
     if (op==='next') mkdirSync(stateDir,{recursive:true,mode:0o700});
     const result=spawnSync(python,['-I','-B','-S','-c',bridge],{
-      input:JSON.stringify({op,plugin,cid:this.cid,cwd,stateDir,turns}), encoding:'utf8',
+      input:JSON.stringify({op,plugin,cid:this.cid,cwd,stateDir,turns,humanId:this.humanId}), encoding:'utf8',
       cwd:plugin,env,windowsHide:true,timeout:4000,maxBuffer:32768,killSignal:'SIGKILL',
     });
     if (op==='enter' && result.pid>0) this.needsDisarm=true;
@@ -141,6 +146,8 @@ export class Autopilot {
     return {running:false,reason:unavailable};
   }
 
+  ready(){ return this.active && this.invoke('ready').running===true; }
+
   leave():void {
     this.active=false;
     if (!this.needsDisarm) return;
@@ -159,6 +166,7 @@ export class Autopilot {
         JSON.stringify(turns.slice(0,-1))!==this.history))) {
       return {reason:'Cannot verify this continuation against the current operator request.'};
     }
+    if (turns.length===1) this.humanId=randomUUID();
     this.pending=undefined;
     try {
       const {message,reason}=this.invoke('next',turns);

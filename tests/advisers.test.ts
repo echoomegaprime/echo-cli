@@ -24,53 +24,33 @@ describe('explicit advice commands', () => {
     expect(web).not.toHaveBeenCalled();
   });
 
-  it('cancels after identity discovery without sending any question', async () => {
-    const controller=new AbortController();
-    const web=vi.fn(async()=>{
-      controller.abort();
-      return Response.json({ok:true,service:'echo-swarm-brain',status:'ok',dependencies:{postgres:true,alpha_llm:true}});
-    });
+  it('marks clipped adviser text in the answer and receipt without splitting Unicode', async () => {
+    const prefix = 'a'.repeat(11999);
+    const advice = vi.fn().mockResolvedValue(JSON.stringify({
+      is_error:false,result:prefix+'🌕hidden suffix',modelUsage:{'claude-fable-5-2':{outputTokens:3005}},
+    }));
+    const reply = await advise('/advisefable Check', undefined, {advice});
+    expect(reply).toMatchObject({ok:true,truncated:true});
+    expect(reply?.output).toBe(prefix+'…[truncated 15 chars]');
+  });
+
+  it('requires a bound operator route and never uses a loopback HTTP fallback', async () => {
+    const web=vi.fn(), swarm=vi.fn().mockResolvedValue('answer');
     vi.stubGlobal('fetch',web);
-    expect(await advise('/adviseswarm Is it ready?',controller.signal)).toMatchObject({ok:false});
-    expect(web).toHaveBeenCalledTimes(1);
+    expect(await advise('/ADVISERSWARM review')).toMatchObject({ok:false});
+    expect(await advise('/ADVISERSWARM review',AbortSignal.abort(),undefined,swarm)).toMatchObject({ok:false});
+    expect(swarm).not.toHaveBeenCalled();
+    expect(web).not.toHaveBeenCalled();
   });
 
-  it.each([
-    {ok:true,service:'other',dependencies:{postgres:true,alpha_llm:true}},
-    {ok:false,service:'echo-swarm-brain',dependencies:{postgres:true,alpha_llm:true}},
-    {ok:true,service:'echo-swarm-brain',dependencies:{postgres:true,alpha_llm:false}},
-  ])('never sends a question to the wrong or unhealthy listener (%#)', async health => {
-    const web=vi.fn().mockResolvedValue(Response.json(health));
-    vi.stubGlobal('fetch', web);
-    expect(await advise('/ADVISERSWARM private question')).toMatchObject({ok:false});
-    expect(web).toHaveBeenCalledExactlyOnceWith('http://127.0.0.1:8260/health',
-      expect.objectContaining({method:'GET',redirect:'error'}));
-    expect(JSON.stringify(web.mock.calls)).not.toContain('private question');
-  });
-
-  it('sends one typed question after the Swarm Brain check and returns only its synthesis', async () => {
-    const web=vi.fn()
-      .mockResolvedValueOnce(Response.json({ok:true,service:'echo-swarm-brain',status:'ok',dependencies:{postgres:true,alpha_llm:true}}))
-      .mockResolvedValueOnce(Response.json({ok:true,synthesis:'\u001b[31madvice\u001b[0m',raw:'hidden'}));
-    vi.stubGlobal('fetch', web);
-    const reply=await advise('/adviserswarm Review release safety.');
-    expect(reply).toMatchObject({ok:true,untrusted:true,output:'advice',source:'echo-swarm-brain'});
-    expect(web).toHaveBeenCalledTimes(2);
-    expect(web.mock.calls[1][0]).toBe('http://127.0.0.1:8260/swarm/think');
-    expect(web.mock.calls[1][1]).toMatchObject({method:'POST',redirect:'error'});
-    expect(JSON.parse(web.mock.calls[1][1].body)).toEqual({question:'Review release safety.'});
-  });
-
-  it('uses local Swarm Brain at the four-process limit while refusing another provider', async () => {
-    const host = { list: vi.fn().mockReturnValue(Array(4).fill({state:'running'})), advice: vi.fn() };
-    const web = vi.fn()
-      .mockResolvedValueOnce(Response.json({ok:true, service:'echo-swarm-brain', status:'ok', dependencies:{postgres:true,alpha_llm:true}}))
-      .mockResolvedValueOnce(Response.json({ok:true, synthesis:'Local advice'}));
-    vi.stubGlobal('fetch', web);
-    expect(await advise('/adviserswarm Is this ready?', undefined, host)).toMatchObject({ok:true, output:'Local advice'});
-    expect(await advise('/adviseastra Is this ready?', undefined, host)).toMatchObject({ok:false,reason:expect.stringMatching(/four active/)});
+  it('uses the SDK adviser at the four-process limit while refusing another provider',async()=>{
+    const host={list:vi.fn().mockReturnValue(Array(4).fill({state:'running'})),advice:vi.fn()};
+    const swarm=vi.fn().mockResolvedValue('\x1b[31madvice\x1b[0m');
+    expect(await advise('/adviserswarm Review safety.',undefined,host,swarm))
+      .toMatchObject({ok:true,source:'echo.swarm.ask',output:'advice',untrusted:true});
+    expect(swarm).toHaveBeenCalledExactlyOnceWith('Review safety.',undefined);
+    expect(await advise('/adviseastra Other?',undefined,host,swarm)).toMatchObject({ok:false,reason:expect.stringMatching(/four active/)});
     expect(host.advice).not.toHaveBeenCalled();
-    expect(web).toHaveBeenCalledTimes(2);
   });
 
   it('requires an explicit matching primary Fable model when helper models emit tokens', async () => {

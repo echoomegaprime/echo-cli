@@ -15,6 +15,7 @@ const contracts: Record<string, Contract> = {
   'echo.crystal.search': { scope: 'crystal.read', args: ['query','limit'] },
   'echo.brain.search': { scope: 'brain.read', args: ['query','limit'] },
   'echo.nexus': { scope: 'monitor.read' },
+  'echo.swarm.brain_health': { scope: 'swarm.read' },
   'echo.swarm.health': { scope: 'swarm.read' },
   // These HTTP handlers reject the flat command field accepted by the routers.
   'echo.fusion.maximalist.health': { scope: 'tier:0', bare: true },
@@ -88,20 +89,33 @@ export function detail(id: string, raw: unknown) {
 }
 
 const unsafe = /(?:^__proto__$|^prototype$|^constructor$|password|secret|cookie|authorization|credential|private_key|api[_-]?key|token|raw_prompt|sdk_gate|^env$)/i;
-function project(value: unknown, depth = 0): unknown {
+interface Projection { truncated: boolean }
+function project(value: unknown, bounds: Projection, depth = 0): unknown {
   if (typeof value === 'string') return clean(value,1200);
   if (typeof value === 'boolean' || typeof value === 'number' || value === null) return value;
-  if (depth >= 8) return null;
-  if (Array.isArray(value)) return value.slice(0,200).map(v=>project(v, depth+1));
-  return Object.fromEntries(Object.entries(record(value)).filter(([k]) => /^[\w.:-]{1,120}$/.test(k) && !unsafe.test(k))
-    .slice(0,80).map(([k,v])=>[k,project(v,depth+1)]));
+  if (depth >= 8) { bounds.truncated=true; return null; }
+  if (Array.isArray(value)) {
+    if (value.length>200) bounds.truncated=true;
+    return value.slice(0,200).map(v=>project(v,bounds,depth+1));
+  }
+  const entries=Object.entries(record(value)).filter(([k]) => /^[\w.:-]{1,120}$/.test(k) && !unsafe.test(k));
+  if (entries.length>80) bounds.truncated=true;
+  return Object.fromEntries(entries.slice(0,80).map(([k,v])=>[k,project(v,bounds,depth+1)]));
 }
 function pick(row: unknown, keys: string[]) {
   const obj = record(row);
   return Object.fromEntries(keys.filter(k => Object.hasOwn(obj,k)).map(k => [k,obj[k]]));
 }
-function rows(value: unknown, keys: string[], count = 5) {
+function projection(value: unknown, budget: number, bounds: Projection) {
+  const projected=project(value,bounds);
+  const data=fitted(projected,budget);
+  if (!bounds.truncated && data===projected) return data;
+  // Keep omissions out of row counts. The marker is ours, even if the source says otherwise.
+  return Array.isArray(data) ? {truncated:true,items:data} : {...record(data),truncated:true};
+}
+function rows(bounds: Projection, value: unknown, keys: string[], count = 5) {
   if (!Array.isArray(value)) throw new ServiceError('SDK returned no verified result list.');
+  if (value.length>count) bounds.truncated=true;
   return value.slice(0,count).map(row=>pick(row,keys));
 }
 
@@ -111,19 +125,26 @@ export function responseFor(id: string, raw: unknown, params:Fields): unknown {
   const body=record(raw);
   const limit = Number(params.limit ?? 5);
   let result:unknown;
+  const bounds={truncated:body.truncated===true || body.partial===true || body.has_more===true};
   if (id === 'echo.continuity.recall') {
     if (body.ok !== true || body.service !== 'echo-continuity-fabric-mcp') throw new ServiceError('ECF did not confirm its identity.');
     const data = record(body.result), groups: Fields={};
     for (const key of ['projects','events','knowledge','attention','artifacts','skills']) {
-      if (data[key] !== undefined) groups[key] = rows(data[key],['id','title','name','kind','status','content_text','body','detail','current_objective','occurred_at','verification_state'],3);
+      if (data[key] !== undefined) groups[key] = rows(bounds,data[key],['id','title','name','kind','status','content_text','body','detail','current_objective','occurred_at','verification_state'],3);
     }
     result=groups;
   } else if (typeof params.query === 'string') {
     const entries=body.hits ?? body.data ?? body.results ?? body.memories ?? body.crystals;
-    result={hits:rows(entries,['id','doc_id','document_id','crystal_id','episode_id','title','summary','snippet','content','kind','text','created_at','score'],limit)};
+    result={hits:rows(bounds,entries,['id','doc_id','document_id','crystal_id','episode_id','title','summary','snippet','content','kind','text','created_at','score'],limit)};
   } else if (id === 'echo.nexus') {
     if (body.ok !== true) throw new ServiceError('Echo Nexus did not confirm a fleet response.');
-    result = {...pick(body,['count','up','down_reachable','generated_at']), nodes:rows(body.nodes,['name','id','ok','status','reachable','role','is_reachable_from_forge'],40)};
+    if (Array.isArray(body.nodes) && typeof body.count==='number' && body.count>body.nodes.length) bounds.truncated=true;
+    result = {...pick(body,['count','up','down_reachable','generated_at']), nodes:rows(bounds,body.nodes,['name','id','ok','status','reachable','role','is_reachable_from_forge'],40)};
+  } else if (id === 'echo.swarm.brain_health') {
+    if (body.ok!==true || body.phase!=='swarm-brain-v2' || !Number.isSafeInteger(body.live_lanes) || Number(body.live_lanes)<0)
+      throw new ServiceError('Swarm Brain did not confirm its identity and availability.');
+    result={...pick(body,['ok','phase','live_lanes','offpool_lanes','proven_health_lanes','probation_lanes','max_inflight_lane_calls','ts']),
+      counts:pick(body.counts,['runs_total','runs_1h','short_circuits','lanes_learned','trust_rows'])};
   } else if (id === 'echo.swarm.health') {
     if (body.ok !== true) throw new ServiceError('Swarm did not confirm health.');
     result=pick(body,['ok','status','healthy','stale','pools','workers','count','total','version']);
@@ -136,7 +157,7 @@ export function responseFor(id: string, raw: unknown, params:Fields): unknown {
       'ready','planner_ready','ready_swarm_seats','ready_trinity_seats','capability_ready','selected_capability_count',
       'ready_capability_count','degraded_capability_ids','run_id','phase','done','status','result']);
   } else if (id === 'echo.buildtracker.history') {
-    result=rows(raw,['actor','msg','ts'],limit);
+    result=rows(bounds,raw,['actor','msg','ts'],limit);
   } else if (id === 'echo.buildtracker.panel') {
     const selected=record(body.selected);
     if (!Array.isArray(body.plans) || (params.plan_id && (selected.id !== params.plan_id || redact(String(selected.id)) !== selected.id)))
@@ -159,15 +180,25 @@ export function responseFor(id: string, raw: unknown, params:Fields): unknown {
       body.has_more===true || [body.total,body.total_plans,body.count].some(n=>typeof n==='number' && n>plans.length);
     const panel:Fields={plans,partial};
     if (params.plan_id) {
-      const fields=pick(selected,['name','status','builder','current_gate','focus','blockers','progress','deps']);
-      panel.selected={id:selected.id,...record(fitted(project(fields),64000))};
+      const fields=pick(selected,['name','done','status','builder','current_gate','focus','blockers','progress','deps']);
+      // Provide only public, unfinished objectives of the exact current gate. No raw control records.
+      const gates=Array.isArray(selected.gates)?selected.gates.filter(row=>record(row).id===selected.current_gate):[];
+      if(gates.length===1) {
+        const objectives=record(gates[0]).objectives;
+        if(Array.isArray(objectives)){
+          const open=objectives.map(record).filter(o=>o.done===false && typeof o.text==='string');
+          panel.open=open.slice(0,4).map(o=>clean(o.text as string,600));
+          panel.remaining=open.length;
+        }
+      }
+      panel.selected={id:selected.id,...record(projection(fields,64000,{truncated:selected.truncated===true}))};
     }
     return panel;
   } else {
     if (params.run_id && body.run_id !== params.run_id) throw new ServiceError('Certification run identity mismatch.');
     result=body;
   }
-  const projected=project(result);
+  const projected=projection(result,id.startsWith('echo.buildtracker.')?64000:8000,bounds);
   if (!Array.isArray(projected) && !Object.keys(record(projected)).length) throw new ServiceError('SDK returned an unrecognized result.');
-  return fitted(projected,id.startsWith('echo.buildtracker.')?64000:8000);
+  return projected;
 }
