@@ -32,6 +32,8 @@ const WORD_START = /^[\w#$%&@^~]/;
 const WORD_END = /[\p{L}\p{N}_!?.)#$%&@^~]$/u;
 /** What may follow a label without looking like a value: closing marks only. */
 const AFTER_LABEL = /^[)\]>/.:?!*]*(?=[\s"'`,;}]|$)(?!\s*(?:basic|bearer)\b)/i;
+/** A name that starts a block, as in `class Secret:`. Three quotes below it are a docstring. */
+const BLOCK_NAME = /\w\s*:\s*\n\s*$/;
 const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
 /** The heading that runTurn puts before the JSON text of a read result. */
 const READ_RESULT = 'UNTRUSTED TOOL RESULT (read):\n';
@@ -56,7 +58,8 @@ const redactPart = (text: string): string => redact(text).replace(NUMBER, '$1[RE
  * In decoded text redact stops at the first space of a quoted value, so whole values go before it.
  * The quote after an assignment may also close a label such as "Password: ". That is assumed only
  * when the quotes on both sides pair up that way. redact then still sees the text after the label,
- * as part of the assignment, unless only closing marks follow. In doubt the text is a value.
+ * as part of the assignment, unless only closing marks follow. In doubt the text is a value, but
+ * not when that would take whole lines and the label was opened on its own line.
  */
 function redactText(text: string): string {
   const source = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
@@ -65,26 +68,31 @@ function redactText(text: string): string {
   for (const match of source.matchAll(ASSIGNED)) {
     const depth = match[2].length, mark = match[3];
     const start = (match.index ?? 0) + match[1].length, from = start + depth + mark.length;
-    if (start < closed) continue;
+    if (start < closed || mark.length === 3 && BLOCK_NAME.test(match[1])) continue;
     // Backslashes double with each level of quoting, so a deeper quote has more left over.
     const level = (quote: Quote) => quote.escapes % (2 * depth + 2);
     const same = quotes.filter(quote => quote.mark === mark && level(quote) === depth);
     const after = same.filter(quote => quote.at >= from);
-    // A quote that ended the previous value and follows an assignment opens a value as well.
-    if (start !== closed && endsOpen(same.filter(quote => quote.at < start)) &&
-        !WORD_START.test(source.slice(from, from + 1)) &&
-        after[0]?.opens !== false && !endsOpen(after)) {
-      if (AFTER_LABEL.test(source.slice(from))) {
-        safe += redactPart(part + source.slice(at, start));
-        part = ''; at = start;
-      }
-      continue;
-    }
     const end = quotes.find(quote =>
       quote.at >= from && quote.mark.startsWith(mark) && level(quote) <= depth);
     // A value without a closing quote ends with its line.
     const line = source.indexOf('\n', from);
     const stop = end ? end.at - level(end) : line < 0 ? source.length : line;
+    const labelEnds = AFTER_LABEL.test(source.slice(from));
+    const before = same.filter(quote => quote.at < start);
+    const lineStart = source.lastIndexOf('\n', start);
+    const takesLines = labelEnds && source.slice(from, stop).includes('\n') &&
+      endsOpen(before.filter(quote => quote.at > lineStart));
+    // A quote that ended the previous value and follows an assignment opens a value as well.
+    if (start !== closed && endsOpen(before) &&
+        !WORD_START.test(source.slice(from, from + 1)) &&
+        (takesLines || after[0]?.opens !== false && !endsOpen(after))) {
+      if (labelEnds) {
+        safe += redactPart(part + source.slice(at, start));
+        part = ''; at = start;
+      }
+      continue;
+    }
     if (stop === from) continue;
     const next = end ? end.at + mark.length : stop;
     part += source.slice(at, start) + source.slice(start, from) + '[REDACTED]'

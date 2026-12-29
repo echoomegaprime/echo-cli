@@ -62,6 +62,18 @@ describe('the lines after a credential in a read result', () => {
       `name="a b"\r\npassword: ${marker}\r\n\r\nport: 1\r\n`],
     ['no credential', `title="A \\"name\\""\npath=C:\\new\n${rest}`,
       `title="A \\"name\\""\npath=C:\\new\n${rest}`],
+    ...[
+      ['a class docstring', 'class Secret:\n    """Holds one value.\n\n    It is never printed.\n'
+        + '    """\n    port = 5432\n'],
+      ['a docstring after a return type', 'def load() -> AccessToken:\r\n    \'\'\'Return it.\r\n'
+        + '    Never print it.\r\n    \'\'\'\r\n    return cache\r\n'],
+      ['a label in single quotes', `Set 'password=' first.\nport 1\nUse 'host's.\n`],
+      ['a label in double quotes', 'Set "password=" first.\nport 1\nUse "host"s.\n'],
+      ['a quoted name in backticks',
+        'Set `config["password"]=` first.\nport 1\nUse `host`s.\n'],
+    ].map(([kind, text]) => [kind, text, text]),
+    ['a label in backticks', 'Set `password=` first.\nport 1\nUse `host`s.\n',
+      `Set \`password=${marker} first.\nport 1\nUse \`host\`s.\n`],
   ])('stay with %s', async (_kind, text, content) => {
     const { message, everything, read } = await readTurn(text);
     expect(read).toBe(content);
