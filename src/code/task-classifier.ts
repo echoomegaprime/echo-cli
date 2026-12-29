@@ -17,6 +17,8 @@ const CODE_FENCE = /```[\s\S]*?```/g;
 const CODE_EXT = 'ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|cs|cpp|cc|c|h|hpp|rb|php|sh|ps1'
   + '|sql|css|scss|html|vue|svelte|toml|yaml|yml';
 const CODE_FILE = String.raw`[\w.-]+\.(?:${CODE_EXT})\b`;
+const OWN_OPERATION = 'deploy(?:ment)?|build|gate|tunnel|services?|nodes?|jobs?|runs?|backups?'
+  + '|sync|migration|restart|cutover|release|rollout|canary';
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -174,9 +176,16 @@ const RULES: Record<TaskClass, Rule[]> = {
     { name: 'echo-internal', weight: 3, re: /\b(?:sitrep|situation report|status report|fleet status|node status|cluster health|esh\b|sdk cap(?:abilit(?:y|ies))?|echo\.[a-z]+\.[a-z_.]+|crystal memory|crystal_|continuity fabric|\becf\b|arcanum|knowledge forge|echo prime|echo omega|throne room|personality forge|steward|sol gate|sovereign key|build queue|prompts\.(?:add|claim))\b/i },
     { name: 'status question', weight: 2, re: /\b(?:how(?: (?:is|are)|['’]s) (?:the |our |my )?(?:fleet|cluster|nodes?|gate|tunnel|services?|backups?|disk|gpu|memory|quench|forge|anvil|temper|hammer|crucible|everything|things)\b.{0,24}\b(?:doing|looking|today|right now|holding|going|tonight|this morning)|what(?:['’]s| is) (?:running|down|up|broken|pending|queued)|is (?:\w+ )?(?:up|down|online|offline|alive|healthy)\b|anything (?:on fire|broken|pending|urgent)|what happened overnight|where (?:are we|do we stand) (?:on|with))\b/i },
     // Operations on our own systems ("what happened to the deploy on ANVIL") are fleet questions, not web news.
-    { name: 'own operation', weight: 3, re: /\b(?:what happened (?:to|with|on|during)|status of|how did) (?:the |our |my |last night's |this morning's )?(?:deploy(?:ment)?|build|gate|tunnel|services?|nodes?|jobs?|runs?|backups?|sync|migration|restart|cutover|release|rollout|canary)\b/i },
+    { name: 'own operation', weight: 3, re: new RegExp(
+      /\b(?:what happened (?:to|with|on|during)|status of|how did) /.source
+        + /(?:the |our |my |last night['’]s |this morning['’]s )?/.source
+        + String.raw`(?:${OWN_OPERATION})\b`, 'i') },
     { name: 'personal', weight: 3, re: /\b(?:my (?:mom|mother|dad|father|wife|husband|son|daughter|kids?|children|family|friend|brother|sister|birthday|anniversary|health|doctor|therapist|medication|diagnosis|mortgage|rent|salary|paycheck|taxes|bank|savings|debt|budget|spending|schedule|calendar|appointment|feelings?|mood|sleep|diet|weight|workout))\b|\b(?:i(?:['’]m| am) (?:tired|exhausted|stressed|anxious|worried|sad|angry|frustrated|happy|excited|burnt out|overwhelmed|sick|unwell)|remind me|don['’]?t let me forget|i feel|i['’]m feeling|love you|miss you|proud of|how are you|good (?:morning|night|evening)|thank you|thanks echo|hey echo|(?:did|do|have) i spen[dt]|i spent|groceries|my (?:health )?appointment)\b/i },
-    { name: 'conversation', weight: 1, re: /\b(?:what do you think|your opinion|tell me about yourself|who are you|can you|should i|let's talk|chat|advice|recommend|suggest|plan (?:my|our|the) (?:day|week|trip|evening)|brainstorm|idea)\b/i },
+    { name: 'conversation', weight: 1, re: [
+      /\b(?:what do you think|your opinion|tell me about yourself|who are you|can you)\b/i,
+      /\b(?:should i|let['’]s talk|chat|advice|recommend|suggest|brainstorm|idea)\b/i,
+      /\bplan (?:my|our|the) (?:day|week|trip|evening)\b/i,
+    ] },
   ],
 };
 
