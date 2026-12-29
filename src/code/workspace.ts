@@ -61,16 +61,30 @@ const STRIPE_OR_SLACK_TOKEN = new RegExp(
   String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))`
   + String.raw`(?:sk_(?:live|test)_[A-Za-z0-9]{16,}|xox[abopsr]-[A-Za-z0-9-]{10,})`, 'g');
 const REFERENCE = String.raw`\$\{[^\s{}]*\}`;
+/** Inside single quotes, plain or escaped, opened before the scheme. The limits bound the search. */
+const IN_SINGLE_QUOTES = String.raw`(?:(?<![\w\\])'[^'\r\n]{0,400}://[^\s/]{0,400}(?<!\\)`
+  + String.raw`|\\'[^'\r\n]{0,400}://[^\s/]{0,400}\\)`;
+/**
+ * An apostrophe is legal in a login. Inside single quotes it ends the address, unless it is escaped,
+ * doubled, written as '\'' for a shell, or directly before a letter or digit.
+ */
+const LOGIN_APOSTROPHE = String.raw`(?:(?<!${IN_SINGLE_QUOTES})'`
+  + String.raw`|(?<=${IN_SINGLE_QUOTES})'(?:(?:\\')?'|(?=\w)))`;
 /** The colon in a reference with a default value, as in compose files, does not end the user name. */
-const LOGIN_USER = String.raw`(?:${REFERENCE}|(?!${REFERENCE})[^\s/?#:"'\x60])*`;
+const LOGIN_USER = String.raw`(?:${REFERENCE}|(?!${REFERENCE})[^\s/?#:"'\x60]`
+  + `|${LOGIN_APOSTROPHE})*`;
+/** Text up to another at sign, which shows that the login did not end at the one before it. */
+const LOGIN_REST = String.raw`(?:[^\s/?#@"'\x60\\]|${LOGIN_APOSTROPHE})*@`;
 /**
  * The login of an address with a password, up to the last at sign before the path. Not a login: an
- * opening bracket (IPv6 or the marker), a port before a query, or only a variable as the password.
+ * opening bracket (IPv6 or the marker), a port before a query with a named value, or only a
+ * variable as the password.
  */
 const ADDRESS_LOGIN = new RegExp(
   String.raw`(?<=[a-z\d+.-]://)(?!\[)${LOGIN_USER}:`
-  + String.raw`(?!\$\{[a-z_]\w*\}[@?#,\\]|\d{1,5}[?#,\\])[^\s/"'\x60][^\s/@"'\x60]*@`
-  + String.raw`(?:[^\s/?#@"'\x60\\]*@)*`, 'gi');
+  + String.raw`(?!\$\{[a-z_][\w.]*\}@(?!${LOGIN_REST})|\d{1,5}\?[^\s@=]+=)`
+  + String.raw`(?:[^\s/"'\x60]|${LOGIN_APOSTROPHE})(?:[^\s/@"'\x60]|${LOGIN_APOSTROPHE})*@`
+  + `(?:${LOGIN_REST})*`, 'gi');
 export function redact(text: string): string {
   // Key blocks go first: a quoted value may hold only the BEGIN line of a key split over literals.
   text = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
