@@ -59,6 +59,24 @@ describe('redact refresh tokens and passphrases in file text', () => {
   });
 
   it.each([
+    [`body = "grant_type=refresh_token&refresh_token=${hidden}/${hidden}&client_secret=" + other`,
+      'body = "grant_type=refresh_token&refresh_token=[REDACTED]&client_secret=" + other'],
+    [`refresh_token=${hidden}&client_secret=\n`, 'refresh_token=[REDACTED]&client_secret=\n'],
+    [`refresh_token=${hidden}&password= ${hidden}`,
+      'refresh_token=[REDACTED]&password= [REDACTED]'],
+    [`passphrase: ${hidden}&access_token = ${hidden}`,
+      'passphrase: [REDACTED]&access_token = [REDACTED]'],
+    [`passphrase=${hidden}&password="${hidden}"`,
+      'passphrase=[REDACTED]&password="[REDACTED]"'],
+    [`passphrase = $password = ${hidden}`, 'passphrase = $password = [REDACTED]'],
+    [String.raw`passphrase = dir\\password = ${hidden}`,
+      String.raw`passphrase = [REDACTED]\\password = [REDACTED]`],
+  ])('hides a value and the one of a credential name in the same text in %j', (input, expected) => {
+    expect(redact(input)).toBe(expected);
+    expect(redact(expected)).toBe(expected);
+  });
+
+  it.each([
     [`refresh_token:\n  ${hidden}\nafter`, 'refresh_token:\n  [REDACTED]\nafter'],
     [`"passphrase":\n  "${hidden} two",`, '"passphrase":\n  "[REDACTED]",'],
     [`passphrase =\n  '${hidden} two';`, `passphrase =\n  '[REDACTED]';`],
@@ -119,6 +137,7 @@ describe('redact refresh tokens and passphrases in file text', () => {
     `GOOGLE_REFRESH_TOKEN=${hidden}`,
     `{"refresh_token": "${hidden}"}`,
     `passphrase: "${hidden} two words"`,
+    `body = "refresh_token=${hidden}&client_secret=" + other`,
   ])('refuses an edit when the new or the existing content has %s', text => {
     const root = folder();
     writeFileSync(join(root, 'existing.txt'), text);

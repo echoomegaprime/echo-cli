@@ -37,17 +37,23 @@ const QUOTED_PATTERNS = [
   quotedPatterns(RENEWAL_NAME, RENEWAL_GAP), quotedPatterns(SECRET_NAME, String.raw`\s*`),
 ];
 /** A value without quotes. A backslash is part of it, unless it escapes the quote after it, as in JSON. */
-const PLAIN_VALUE = String.raw`(?:[^\s"',;}\\]|\\(?:\\|(?!["'\\])))+`;
+const PLAIN_CHAR = String.raw`(?:[^\s"',;}\\]|\\(?:\\|(?!["'\\])))`;
+const PLAIN_VALUE = `${PLAIN_CHAR}+`;
 const AUTHORIZATION_SCHEME = new RegExp(
   String.raw`(authorization\s*[=:])[ \t]*(["']?)[ \t]*(?:basic|bearer)\b[ \t]+` + PLAIN_VALUE, 'gi');
 const NAMED_SECRET = new RegExp(
   String.raw`(${SECRET_NAME}\s*[=:]\s*)`
   + String.raw`(?!\\["'])(["']?)` + PLAIN_VALUE, 'gi');
-/** After an equals sign the value is on the same line; after a colon it may be on the next one. */
+/** Another credential name whose own value comes next, with the character that parts it, as in &name= */
+const NEXT_NAME = String.raw`(?:\\\\|[^\w.-])?(?<![\w.-])[\w.-]*${ANY_NAME}`
+  + String.raw`(?:[ \t]+[=:]|[=:][\s"'])`;
+/**
+ * After an equals sign the value is on the same line; after a colon it may be on the next one.
+ * It ends before another credential name, so that the value of that name is still found.
+ */
 const NAMED_RENEWAL_SECRET = new RegExp(
   String.raw`(${RENEWAL_NAME}\s*(?:=${SAME_LINE}|:${RENEWAL_GAP}))`
-  + String.raw`(?!["']?[^\s"',;}]*${ANY_NAME}(?:[ \t]+[=:]|[=:][\s"']))`
-  + String.raw`(?!\\["'])(["']?)` + PLAIN_VALUE, 'gi');
+  + String.raw`(?!\\["'])(["']?)(?:(?!${NEXT_NAME})${PLAIN_CHAR})+`, 'gi');
 /** No word boundary: the shape is distinct, and an escaped line break may put a letter before it. */
 const GITHUB_FINE_GRAINED_TOKEN = /github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59,}/g;
 /** Not inside a word, as in task_test_, but directly after an escaped line break or tab, as in JSON. */
