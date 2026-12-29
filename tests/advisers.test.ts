@@ -61,6 +61,31 @@ describe('explicit advice commands', () => {
     expect(JSON.parse(web.mock.calls[1][1].body)).toEqual({question:'Review release safety.'});
   });
 
+  it('uses local Swarm Brain at the four-process limit while refusing another provider', async () => {
+    const host = { list: vi.fn().mockReturnValue(Array(4).fill({state:'running'})), advice: vi.fn() };
+    const web = vi.fn()
+      .mockResolvedValueOnce(Response.json({ok:true, service:'echo-swarm-brain', status:'ok', dependencies:{postgres:true,alpha_llm:true}}))
+      .mockResolvedValueOnce(Response.json({ok:true, synthesis:'Local advice'}));
+    vi.stubGlobal('fetch', web);
+    expect(await advise('/adviserswarm Is this ready?', undefined, host)).toMatchObject({ok:true, output:'Local advice'});
+    expect(await advise('/adviseastra Is this ready?', undefined, host)).toMatchObject({ok:false,reason:expect.stringMatching(/four active/)});
+    expect(host.advice).not.toHaveBeenCalled();
+    expect(web).toHaveBeenCalledTimes(2);
+  });
+
+  it('requires an explicit matching primary Fable model when helper models emit tokens', async () => {
+    const id = 'claude-fable-5-2', helper = 'claude-helper';
+    const usage = { [id]: {outputTokens:3}, [helper]: {outputTokens:8} };
+    const reply = {is_error:false, result:'Good', modelUsage:usage};
+    const advice = vi.fn().mockResolvedValueOnce(JSON.stringify({...reply,model:id}));
+    expect(await advise('/advisefable Check', undefined, {advice})).toMatchObject({ok:true,output:'Good',source:id});
+    for (const bad of [reply, {...reply,model:helper}, {...reply,model:id,modelUsage:{[helper]:{outputTokens:1}}},
+      {...reply,model:helper,modelUsage:{[id]:{outputTokens:1}}}]) {
+      advice.mockResolvedValueOnce(JSON.stringify(bad));
+      expect(await advise('/advisefable Check', undefined, {advice})).toMatchObject({ok:false});
+    }
+  });
+
   it('refuses explicit substitutions, unsuccessful turns and gate failures without a retry',async()=>{
     const advice=vi.fn()
       .mockResolvedValueOnce(JSON.stringify({result:'hidden',modelUsage:{'claude-fable-5-1':{outputTokens:7}}}))
@@ -84,13 +109,19 @@ class Esh:
         home=pathlib.Path.home()
         (home/'seen').write_text(json.dumps(dict(argv=argv,task=task,cwd=cwd,leaked='VENDOR_CREDENTIAL' in os.environ)))
         text='Rotate Bearer fake-value' if 'compact fixture' in task else 'Advice'
+        if 'long fixture' in task: text='A'*10000+' end'
         if '--output-format' in argv:
             output=json.dumps(dict(is_error=False,result=text,modelUsage={'claude-fable-5-2':{'outputTokens':3}}),separators=(',',':'))
         else:
             output='\n'.join(json.dumps(msg,separators=(',',':')) for msg in [dict(type='item.completed',item=dict(type='agent_message',text=text)),dict(type='turn.completed')])
+        # ESH keeps whole lines. An oversized first event falls out of the
+        # half-budget tail when the final turn.completed event arrives.
+        frames=output.splitlines(keepends=True)
+        clipped=len(frames)==2 and len(frames[0].encode())>kw['budget_bytes']//2
+        if clipped: output=frames[-1]
         if 'malformed fixture' in task: output='broken Bearer fake-value'
         return dict(envelope_version=1,session=session_name,exit=0,ok=True,untrusted=True,
-                    audit_id='esh_20261229064201_5f0a9b76',verdict='allowed',stdout=output)
+                    audit_id='esh_20261229064201_5f0a9b76',verdict='allowed',stdout=output,truncated=dict(stdout=clipped,stderr=False))
 `;
 
 describe.skipIf(process.platform!=='linux')('advice through the ESH fixture, no actual provider',()=>{
@@ -143,6 +174,13 @@ describe.skipIf(process.platform!=='linux')('advice through the ESH fixture, no 
     const bad=await advise(command+' malformed fixture',undefined,crew);
     expect(bad).toMatchObject({ok:false});
     expect(JSON.stringify(bad)).not.toContain('fake-value');
+    expect(crew.list()).toEqual([]);
+  });
+
+  it('keeps the end of a 10 KB Codex answer and its turn.completed event', async () => {
+    const result = await advise('/adviseastra long fixture', undefined, crew);
+    expect(result?.ok).toBe(true);
+    expect(result?.output).toBe('A'.repeat(10000)+' end');
     expect(crew.list()).toEqual([]);
   });
 

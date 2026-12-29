@@ -59,3 +59,19 @@ it('has no command string, crew, adviser, order, general SDK invoke or credentia
   expect(read).not.toHaveBeenCalled();
   expect(command).not.toHaveBeenCalled();
 });
+
+it('keeps invalid and unknown evidence distinct on local model verification reads',async()=>{
+  const {tools,localCli,read}=setup();
+  for(const [body,verification] of [
+    [{valid:false},'invalid'],[{},'unknown'],[{valid:false,artifact_count:0},'unknown'],
+    [{valid:true,artifact_count:1,invalid_artifacts:[]},'valid'],
+  ] as const){
+    read.mockResolvedValueOnce({run_id:'r1',...body});
+    const turn=tools.forTurn({audience:'owner',localCli})!;
+    const outcome=await turn.execute({action:'tool',tool:'echo_cli',args:{operation:'certforge_verify',query:'r1'}});
+    expect(outcome.result).toMatchObject(verification==='valid' ?
+      {ok:true,operation:'certforge_verify',evidence:{verification,data:{scope:'evidence_only'}}} :
+      {ok:false,operation:'certforge_verify',verification,untrusted:true});
+  }
+  expect(read).toHaveBeenCalledTimes(4);
+});

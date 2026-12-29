@@ -30,7 +30,10 @@ function providerAnswer(provider: Provider, stdout: string) {
     const reply = record(JSON.parse(stdout));
     const models = Object.entries(record(reply.modelUsage))
       .filter(([, usage]) => Number(record(usage).outputTokens) > 0);
-    if (reply.is_error !== false || models.length !== 1 || models[0][0] !== requested) throw mismatch;
+    // Token counts establish participation, never which model authored the
+    // answer. With helpers, require an explicit primary ID in the result.
+    if (reply.is_error !== false || !models.some(([id]) => id === requested) ||
+        (reply.model === undefined ? models.length !== 1 : reply.model !== requested)) throw mismatch;
     return answer(requested, reply.result);
   }
   // Codex JSONL may omit model identity. Report the pinned request accurately.
@@ -102,9 +105,10 @@ export async function advise(line: string, signal?: AbortSignal, host?: Host): P
   if (signal?.aborted) return failed('Advice cancelled before submission.');
   let owned: Crew | undefined;
   try {
+    // The loopback service does not consume a crew process slot.
+    if (name === 'swarm') return await consultBrain(question, signal);
     if (host?.list && host.list().filter(job => ['starting', 'running'].includes(job.state)).length >= 4)
       return failed('Crew limit is four active tasks.');
-    if (name === 'swarm') return await consultBrain(question, signal);
     const crew = host ?? (owned = new Crew(process.cwd()));
     if (!crew.advice) return failed('A governed ESH adviser is unavailable.');
     const provider = name === 'astra' ? 'codex' : 'claude';

@@ -18,6 +18,18 @@ class Esh:
                      audit_id='esh_20261229064201_5f0a9b76',exit=0,stdout=task)
         meta=dict(owner=self.client,argv=argv,client=env.get('ESH_CLIENT'),cwd=cwd,
                   leaked='VENDOR_ACCESS_TOKEN' in os.environ or 'ESH_GRANT' in os.environ or 'ESH_DEV_UNSAFE' in os.environ)
+        if 'advice fixture' in task:
+            text='界'*12000
+            line=json.dumps(dict(type='item.completed',item=dict(type='agent_message',text=text)))+'\n'
+            tail='{"type":"turn.completed"}\n'
+            marker='[... %d bytes omitted; full output in artifact ...]\n'%len(line)
+            # ESH splits the budget in half, evicting the answer if a later line displaces it.
+            dropped=len(line)+len(tail)>kw['budget_bytes']//2
+            receipt['stdout']=(marker if dropped else line)+tail
+            receipt['truncated']=dict(stdout=dropped,stderr=False,artifact='fixture')
+            if 'metadata' in task: receipt['truncated']['stdout']=True
+            if 'stderr' in task: receipt['truncated']['stderr']=True
+            if 'marker only' in task: receipt.update(stdout=marker+line+tail,truncated=False)
         if task=='gated': receipt.update(ok=False,verdict='gated',exit=None,reason='Grant required',stdout='must not show')
         if task=='bad session': receipt['session']='unrelated'
         if task=='bad receipt': receipt.pop('audit_id')
@@ -170,6 +182,18 @@ describe.skipIf(process.platform !== 'linux')('Crew with installed CLI stand-ins
     expect(crew.output(id)).not.toContain('\x1b');
     expect(crew.output(id)).not.toContain('\u202e');
     await expect(crew.stop('../unrelated')).rejects.toThrow();
+  });
+
+  it('retains a 12,000-character escaped JSONL answer and refuses incomplete ESH advice', async () => {
+    file('.codex/models_cache.json', JSON.stringify({models:[{slug:'gpt-6.3-astra'}]}));
+    const reply = await crew.advice('codex', 'advice fixture');
+    const lines = reply.trim().split('\n').map(line => JSON.parse(line));
+    expect(lines[0].item.text === '界'.repeat(12000)).toBe(true);
+    expect(lines[1].type).toBe('turn.completed');
+    for (const mode of ['metadata','stderr','marker only']) {
+      await expect(crew.advice('codex', 'advice fixture ' + mode)).rejects.toThrow(/truncated/i);
+    }
+    expect(crew.list()).toEqual([]);
   });
 
   it('bounds concurrency, targets one of several identical workers and reaps the rest on close', async () => {

@@ -279,8 +279,11 @@ try:
             task=None
         if stop.is_set(): raise SystemExit(43)
         run_dir=folder if mode=='advice' else os.getcwd()
+        # ESH divides output into a head and a rolling tail. Each half needs
+        # space for 12,000 JSON-escaped characters plus the completion event.
+        budget=320*1024 if mode=='advice' else 16384
         result=Esh(owner).exec(argv,session_name=name,cwd=run_dir,stdin=task,env=env,
-                               grant=grant,timeout=240,budget_bytes=16384)
+                               grant=grant,timeout=240,budget_bytes=budget)
 finally:
     done.set()
 print(json.dumps({'receipt':result,'cancelled':terminated.is_set()}))
@@ -313,6 +316,12 @@ function receipt(job: Job, data: string, advice?: AdviceTurn) {
     task.state = 'gated';
     task.detail = r.verdict === 'gated' ? 'ESH requires a grant for this provider.' : 'ESH denied this request.';
   } else if (r.verdict !== 'allowed') throw new Error();
+  else if (advice && (r.truncated === true || r.truncated?.stdout || r.truncated?.stderr ||
+      [r.stdout, r.stderr].some(stream => typeof stream === 'string' &&
+        /^\[\.\.\. \d+ bytes omitted(?:; full output in artifact)? \.\.\.\]\r?$/m.test(stream)))) {
+    task.state = 'failed';
+    task.detail = 'ESH truncated the adviser output. Check the ESH ledger before retrying.';
+  }
   else if (r.ok === true && r.exit === 0 && !r.timed_out && typeof r.stdout === 'string' &&
            (advice ? r.stdout.trim() : display(r.stdout))) {
     if (advice) advice.reply = r.stdout;

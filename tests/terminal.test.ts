@@ -66,6 +66,25 @@ it('routes only named reads with exact ids and refuses a default plan substitute
   }
   expect(services.read).not.toHaveBeenCalled();
 });
+it('distinguishes a successful read from valid CertForge evidence',async()=>{
+  const {desk,services}=fixture();
+  const valid={run_id:'Run_1',valid:true,artifact_count:2,invalid_artifacts:[],merkle_root:'root',chain_tip:'tip'};
+  const check=async(data:unknown)=>{
+    services.read.mockResolvedValue(data);
+    return desk.route('/certforge verify Run_1');
+  };
+  expect(await check(valid)).toMatchObject({ok:true,untrusted:true,verification:'valid',data:{scope:'evidence_only',valid:true}});
+  const invalid=await check({...valid,valid:false,invalid_artifacts:[{reason:'mismatch'}]});
+  expect(invalid).toMatchObject({ok:false,verification:'invalid',run_id:'Run_1'});
+  expect(displayResult(invalid!)).toContain('invalid evidence');
+  for(const data of [{run_id:'Run_1'},{...valid,valid:'true'},{...valid,run_id:'run_1'},
+    {...valid,artifact_count:0},{...valid,valid:false,artifact_count:0},{...valid,truncated:true},
+    {...valid,invalid_artifacts:[{}]},{...valid,artifact_count:'2'},{...valid,ok:false}]) {
+    expect(await check(data)).toMatchObject({ok:false,verification:'unknown'});
+  }
+  services.read.mockResolvedValue({run_id:'Run_1',valid:false});
+  expect(await desk.route('/certforge status Run_1')).toMatchObject({ok:true,data:{valid:false}});
+});
 it('never counts omitted or malformed rows as tracker plans',async()=>{
   const {desk,services}=fixture();
   services.read.mockResolvedValue({plans:[{id:'p1',name:'real'},null,{},'…[54 more items omitted]']});

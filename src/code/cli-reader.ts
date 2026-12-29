@@ -9,6 +9,25 @@ const id = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;
 const denied = (reason:string) => ({ok:false,reason});
 const read = (data:unknown) => ({ok:true,untrusted:true,data});
 
+/** The verify endpoint checks evidence artifacts only. Fetching its report
+ * cannot establish a signed release verdict or authorize a deployment. */
+function verification(runId:string, raw:unknown):Reply {
+  const report=record(raw);
+  const unknown={ok:false,untrusted:true,verification:'unknown',run_id:runId,
+    reason:'CertForge evidence verification is inconclusive.'};
+  if (report.run_id!==runId) return unknown;
+  if (report.valid===false) {
+    if (report.artifact_count===0) return {...unknown,reason:'CertForge returned no evidence artifacts to verify.'};
+    return {ok:false,untrusted:true,verification:'invalid',run_id:runId,
+      reason:'CertForge reports invalid evidence for this run.'};
+  }
+  if (report.valid!==true || report.truncated || report.ok===false || report.error ||
+      !Number.isSafeInteger(report.artifact_count) || Number(report.artifact_count)<1 ||
+      !Array.isArray(report.invalid_artifacts) || report.invalid_artifacts.length) return unknown;
+  return {ok:true,untrusted:true,verification:'valid',data:{scope:'evidence_only',run_id:runId,
+    valid:true,artifact_count:report.artifact_count,merkle_root:report.merkle_root,chain_tip:report.chain_tip}};
+}
+
 /** Both operator slash commands and local inference share these checked reads.
  * No dependency on the operator router, process launching, or a model-supplied command. */
 export class BuildReader {
@@ -24,7 +43,8 @@ export class BuildReader {
       if (verb === '/certforge') {
         if ((!sub || sub==='health') && !args.length) return read(await this.services.read('echo.certforge.health',{},signal));
         if (!['status','verify'].includes(sub) || args.length!==1 || !id.test(args[0])) return denied('Use /certforge health, status ID or verify ID.');
-        return read(await this.services.read('echo.certforge.'+sub,{run_id:args[0]},signal));
+        const data=await this.services.read('echo.certforge.'+sub,{run_id:args[0]},signal);
+        return sub==='verify' ? verification(args[0],data) : read(data);
       }
     return undefined;
   }
@@ -81,6 +101,7 @@ export function cliReadTool(services: Reader):ToolModule {
       const reply = Object.hasOwn(builds,op)
         ? await reader.command('/'+builds[op][0],builds[op][1],q?[q]:[],signal)
         : await services.command('/'+(statuses[op] || queries[op]+' '+q),signal);
+      if (op==='certforge_verify' && reply?.ok===false) return {...reply,operation:op};
       if (!reply || reply.ok!==true) return denied(str(reply?.reason || reply?.error) || 'Read unavailable.');
       if (op==='plans' && Array.isArray(reply.plans)) {
         // Fit whole rows, retaining the match count and exact IDs. Generic
