@@ -151,4 +151,42 @@ describe('Echo GitHub Autonomy read-only terminal', () => {
     expect((await owner.command(query, abort.signal))?.ok).toBe(false);
     expect(connection.call).toHaveBeenCalledTimes(1);
   });
+
+  it('preserves the real stdio initialization and JSON text result path with a fixed local stand-in', async () => {
+    const script = [
+      "const rl = require('node:readline').createInterface({input:process.stdin});",
+      "rl.on('line', line => { const msg=JSON.parse(line); if (!msg.id) return;",
+      "const results = " + JSON.stringify({
+        initialize:{protocolVersion:'2024-11-05',capabilities:{tools:{}}},
+        'tools/list':{tools:[tool('accounts',[])]},
+        'tools/call':{content:[{type:'text',text:JSON.stringify({account_count:3,accounts})}]},
+      }) + ";",
+      "if (msg.method === 'tools/call' && msg.params.name !== 'echo_github_accounts') process.exit(2);",
+      "console.log(JSON.stringify({id:msg.id,jsonrpc:'2.0',result:results[msg.method]})); });",
+    ].join('\n');
+    const adapter = new GitHubAutonomy(() => StdioMcp.connect({command:process.execPath,args:['-e',script]},2000));
+    try {
+      expect(await adapter.command('/github accounts')).toMatchObject({ok:true, accounts});
+    } finally { adapter.close(); }
+  });
+
+  it('refuses unavailable discovery and conflicting visibility instead of implying healthy access', async () => {
+    const {owner, connection, data} = setup();
+    connection.listTools.mockResolvedValueOnce([]);
+    expect((await owner.command('/github status'))?.ok).toBe(false);
+    data.get_repository = {...metadata, private:true};
+    expect((await owner.command('/github repo ' + repo))?.ok).toBe(false);
+  });
+
+  it('closes a late session after cancellation without calling a tool', async () => {
+    const {connection} = setup();
+    let resolve!: (owner: typeof connection) => void;
+    const adapter = new GitHubAutonomy(() => new Promise<typeof connection>(done => { resolve = done; }));
+    const pending = adapter.command('/github accounts');
+    adapter.close();
+    resolve(connection);
+    expect((await pending)?.ok).toBe(false);
+    expect(connection.call).not.toHaveBeenCalled();
+    expect(connection.close).toHaveBeenCalledOnce();
+  });
 });
