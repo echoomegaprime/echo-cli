@@ -6,6 +6,7 @@ import { PromptEnhancer } from '../src/prime/enhance.js';
 type Provider = 'claude' | 'grok' | 'qwen';
 const providers: Provider[] = ['claude', 'grok', 'qwen'];
 const added = ['a colour theme', 'a clear order'];
+const [begin, end] = ['BEGIN', 'END'].map(word => `-----${word} PRIVATE KEY-----`);
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -51,6 +52,21 @@ const texts = [
   ['a quoted value over two lines',
     'Set password: "corp login\nhunter2 end" now.\nThen stop.',
     'Set password: "[REDACTED]" now.\nThen stop.'],
+  ['a quoted value that starts with a comma',
+    'Set password: ",hunter2" now.\nThen stop.',
+    'Set password: "[REDACTED]" now.\nThen stop.'],
+  ['a quoted value that starts with a space',
+    'Set password: " hunter2" now.\nThen stop.',
+    'Set password: "[REDACTED]" now.\nThen stop.'],
+  ['a private key split over quoted parts',
+    `Set password = "${begin}" + "hunter2" + "${end}" now.\nThen stop.`,
+    'Set password = "[REDACTED]" now.\nThen stop.'],
+  ['a quoted label before a quoted value over two lines',
+    'Fill "Password:" then set password = "one\nhunter2".\nThen stop.',
+    'Fill "Password:" then set password = "[REDACTED]".\nThen stop.'],
+  ['a quoted label between other quoted words',
+    'Put "Password:" above "Email:".\nUse a "blue" theme.',
+    'Put "Password:" above "Email:".\nUse a "blue" theme.'],
   ['no credential label',
     'Create a form.\n\n- Use "blue".\n\t- Save to C:\\new\\temp.',
     'Create a form.\n\n- Use "blue".\n\t- Save to C:\\new\\temp.'],
@@ -65,6 +81,19 @@ describe('enhance keeps the lines after a credential label', () => {
     expect(result.added).toEqual(added);
     expect(result.addedSource).toBe('model');
     expect(JSON.stringify(result)).not.toMatch(/hunter2|new-login/);
+  });
+
+  it.each(providers)('%s: a list of quoted labels does not join the next line', async provider => {
+    const text = 'Use labels ["Email:", "Password:"] in order.\nUse a "blue" theme.';
+    const result = await enhance(provider, JSON.stringify({ text, added }));
+    expect(result.text).toMatch(/^Use labels \["Email:", "Password:"/);
+    expect(result.text).toMatch(/ in order\.\nUse a "blue" theme\.$/);
+    expect(result.added).toEqual(added);
+  });
+
+  it.each(providers)('%s: hides a private key that runs into the additions', async provider => {
+    const content = JSON.stringify({ text: `Use ${begin} hunter2`, added: [`more ${end}`] });
+    expect(JSON.stringify(await enhance(provider, content))).not.toContain('hunter2');
   });
 
   it.each(providers)('%s: an enhancement in a Markdown fence', async provider => {

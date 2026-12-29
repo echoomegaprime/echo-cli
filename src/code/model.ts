@@ -44,16 +44,41 @@ export function parseAction(value: unknown): Action {
 const redactModelText = (text: string): string => text
   .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2/gi, '$1$2[REDACTED]$2');
 const redactModelValue = (text: string): string => redact(redactModelText(text));
-const SECRET_LABEL = String.raw`(?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*`;
-/** A quoted value goes up to its closing quote, also when that quote is on a later line. */
+/** Key blocks go first: a quoted value may hold only the BEGIN line of a key split over literals. */
+const KEY_BLOCK = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
+const SECRET_LABEL =
+  String.raw`(?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*`;
+/**
+ * A quoted value goes up to its closing quote, also when that quote is on a later line.
+ * After a single quote, which may be an apostrophe, a space or a closing mark starts no value.
+ */
 const QUOTED_VALUE = new RegExp(
-  `(${SECRET_LABEL})` + String.raw`(["'])(?![\s.,;:)}"'])`
+  `(${SECRET_LABEL})` + String.raw`(["'])(?!(?<=')[\s.,;:)}"'])`
   + String.raw`(?:(?:\\[^\r\n]|(?!\2)[^\\\r\n])+|(?:(?!\2)[\s\S])+)\2`, 'gi');
+/** Text between two quoted parts: no word touches the quote before it or the quote after it. */
+const BETWEEN_QUOTES = /^[^\p{L}\p{N}_#$%&@^~][\s\S]*(?<![\p{L}\p{N}_!?.)#$%&@^~])$/u;
+/** The quote after a label may also close a quoted label, as in "Password:". In doubt it is a value. */
+function hideQuotedValues(text: string): string {
+  let safe = '', at = 0, match: RegExpExecArray | null;
+  QUOTED_VALUE.lastIndex = 0;
+  while ((match = QUOTED_VALUE.exec(text)) !== null) {
+    const [whole, label, quote] = match, start = match.index + label.length;
+    const quotes = (part: string): number => part.split(quote).length - 1;
+    if (BETWEEN_QUOTES.test(whole.slice(label.length + 1, -1))
+      && quotes(text.slice(0, start)) % 2 === 1 && quotes(text.slice(start + 1)) % 2 === 0) {
+      QUOTED_VALUE.lastIndex = start + 1;
+      continue;
+    }
+    safe += `${text.slice(at, start)}${quote}[REDACTED]${quote}`;
+    at = QUOTED_VALUE.lastIndex;
+  }
+  return safe + text.slice(at);
+}
 /** The last backslash of a value without quotes, which redact leaves when a quote follows it. */
 const STRAY_BACKSLASH = new RegExp(
   `(${SECRET_LABEL}` + String.raw`\[REDACTED\])\\(?=["'])`, 'gi');
 const redactEnvelopeText = (text: string): string =>
-  redact(text.replace(QUOTED_VALUE, '$1$2[REDACTED]$2')).replace(STRAY_BACKSLASH, '$1');
+  redact(hideQuotedValues(text)).replace(STRAY_BACKSLASH, '$1');
 /** A string in JSON text, together with its field name when it has one. */
 const JSON_STRING = /("[^"\\]*(?:\\.[^"\\]*)*"\s*:\s*)?"[^"\\]*(?:\\.[^"\\]*)*"/g;
 function redactJsonString(token: string, name = ''): string {
@@ -64,16 +89,18 @@ function redactJsonString(token: string, name = ''): string {
   return clean === value ? token : name + JSON.stringify(clean);
 }
 /**
- * Redacts the content of a final action. An enhancement is JSON text with a text field: its strings are
- * decoded first, because an escaped line break would read as part of the value before it.
+ * Redacts the content of a final action. An enhancement is JSON text with a text field: its
+ * strings are decoded first, because an escaped line break would read as part of the value before it.
+ * A key block that runs over several strings leaves no valid JSON, so it is hidden as plain text.
  */
 export function redactFinalContent(content: string, redactPlain = redact): string {
-  const start = content.indexOf('{'), end = content.lastIndexOf('}') + 1;
   try {
-    const json = content.slice(start, end), envelope = JSON.parse(json) as { text?: unknown };
+    const keyless = content.replace(KEY_BLOCK, '[REDACTED PRIVATE KEY]');
+    const start = keyless.indexOf('{'), end = keyless.lastIndexOf('}') + 1;
+    const json = keyless.slice(start, end), envelope = JSON.parse(json) as { text?: unknown };
     if (typeof envelope.text === 'string') {
-      return redactPlain(content.slice(0, start)) + json.replace(JSON_STRING, redactJsonString)
-        + redactPlain(content.slice(end));
+      return redactPlain(keyless.slice(0, start)) + json.replace(JSON_STRING, redactJsonString)
+        + redactPlain(keyless.slice(end));
     }
   } catch { /* plain text answer */ }
   return redactPlain(content);
