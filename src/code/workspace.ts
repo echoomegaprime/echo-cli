@@ -9,22 +9,25 @@ const MAX_FILE = 65536;
 const BLOCKED = /^(?:\.git|\.git-credentials|\.env(?:\..*)?|\.ssh|\.aws|\.azure|\.codex|\.claude|\.echo(?:-code|-prime)?|\.netrc|\.npmrc|\.pgpass|node_modules|appdata|credentials?(?:\..*)?|secrets?(?:\..*)?|id_rsa.*|id_ed25519.*|id_ecdsa.*|id_dsa.*|.*\.(?:pem|key|pfx|p12)|AGENTS\.md|CLAUDE\.md)$/i;
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
+/** Any prefix may stand before the name, but nothing may follow it, as in passphrase_hint. */
+const SECRET_NAME = '(?:api[_-]?key|(?:access|refresh)[_-]?token'
+  + '|secret|password|passphrase|authorization)';
 /** A credential name in quotes, as in JSON: the whole quoted value goes, escaped quotes included. */
 const QUOTED_SECRET = new RegExp(
-  String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)`
+  String.raw`(${SECRET_NAME}`
   + String.raw`["']\s*:\s*(["']))(?:\\(?:\r\n|[\s\S])|(?!\2)[^\\\r\n])+\2`, 'gi');
 const UNQUOTED_NAME_QUOTED_SECRET = new RegExp(
-  String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(["'])`
+  String.raw`(${SECRET_NAME}\s*[=:]\s*)(["'])`
   + String.raw`(?![\s,;}"'])(?:\\[^\r\n]|(?!\2)[^\\\r\n])+\2`, 'gi');
 const ESCAPED_QUOTED_SECRET = new RegExp(
-  String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)\\(["'])`
+  String.raw`(${SECRET_NAME}\s*[=:]\s*)\\(["'])`
   + String.raw`(?:\\(?:\r\n|[\s\S])|(?!\2)[^\\\r\n])+\\\2`, 'gi');
 /** A value without quotes. A backslash is part of it, unless it escapes the quote after it, as in JSON. */
 const PLAIN_VALUE = String.raw`(?:[^\s"',;}\\]|\\(?:\\|(?!["'\\])))+`;
 const AUTHORIZATION_SCHEME = new RegExp(
   String.raw`(authorization\s*[=:])[ \t]*(["']?)[ \t]*(?:basic|bearer)\b[ \t]+` + PLAIN_VALUE, 'gi');
 const NAMED_SECRET = new RegExp(
-  String.raw`((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)`
+  String.raw`(${SECRET_NAME}\s*[=:]\s*)`
   + String.raw`(?!\\["'])(["']?)` + PLAIN_VALUE, 'gi');
 /** No word boundary: the shape is distinct, and an escaped line break may put a letter before it. */
 const GITHUB_FINE_GRAINED_TOKEN = /github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59,}/g;
