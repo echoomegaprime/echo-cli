@@ -71,7 +71,19 @@ describe('the lines after a credential in a read result', () => {
       ['a label in double quotes', 'Set "password=" first.\nport 1\nUse "host"s.\n'],
       ['a quoted name in backticks',
         'Set `config["password"]=` first.\nport 1\nUse `host`s.\n'],
+      ['a label after a lone quote on an earlier line', `const quote = "'";\n`
+        + `args.push('--password=' + value);\nconst port = 5432;\nrun('x');\n`],
+      ['a label that ends a docstring',
+        '"""Login.\n\nReturns the password:"""\nport = 5432\nx = """doc"""\n'],
+      ['a loose quote before an apostrophe',
+        `# strips password=' prefix\nport = 5432\n# the users' home\n`],
     ].map(([kind, text]) => [kind, text, text]),
+    ['a label in a string with other quotes',
+      `password=${hidden}\ngrep 'password="' config.xml\nport=5432\necho "host=db"\n`,
+      `password=${marker}\ngrep 'password="' config.xml\nport=5432\necho "host=db"\n`],
+    ['a quoted label before a plain value',
+      `echo "password="$DB_PASS\nport=5432\nversion=$(grep x file | tr -d '"')\n`,
+      `echo "password="${marker}\nport=5432\nversion=$(grep x file | tr -d '"')\n`],
     ['a label in backticks', 'Set `password=` first.\nport 1\nUse `host`s.\n',
       `Set \`password=${marker} first.\nport 1\nUse \`host\`s.\n`],
   ])('stay with %s', async (_kind, text, content) => {
@@ -86,11 +98,14 @@ describe('the lines after a credential in a read result', () => {
   });
 
   it.each([
-    ['a space after the quote', `" one ${hidden}"`],
-    ['a line break', `"one\n${hidden}"`],
-  ])('stay when a quoted value has %s', async (_kind, value) => {
-    const { fields, everything } = await readTurn(`password=${value}\n${rest}`);
-    expect(fields.content).toBe(`password="${marker}"\n${rest}`);
+    ['a space after the quote', `" one ${hidden}"`, `"${marker}"`],
+    ['a line break', `"one\n${hidden}"`, `"${marker}"`],
+    ['three quotes', `"""\none ${hidden}\n"""`, `"""${marker}"""`],
+    ['no closing quote', `"one ${hidden}`, `"${marker}`],
+  ])('stay when a quoted value has %s', async (_kind, value, safe) => {
+    const after = `${rest}user="bob"\n`;
+    const { fields, everything } = await readTurn(`password=${value}\n${after}`);
+    expect(fields.content).toBe(`password=${safe}\n${after}`);
     expect(everything).not.toContain(hidden);
   });
 

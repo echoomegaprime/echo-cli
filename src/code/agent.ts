@@ -1,5 +1,5 @@
 import { Workspace, hash, redact } from './workspace.js';
-import { SessionStore, redactFields } from './sessions.js';
+import { SessionStore, redactRead } from './sessions.js';
 import type { Session, Message } from './sessions.js';
 import type { Model } from './model.js';
 import type { ToolEvent, TurnExecutor } from './tools/index.js';
@@ -143,7 +143,7 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
       }
       // A file keeps its lines only when its text is redacted before the line breaks are escaped.
       const detail = action.action === 'read'
-        ? JSON.stringify(redactFields(result)) : redact(JSON.stringify(result));
+        ? JSON.stringify(redactRead(result)) : redact(JSON.stringify(result));
       given.push(detail);
       store.append(sessionId, { role: 'user', content: `UNTRUSTED TOOL RESULT (${label}):\n${detail}` });
       // The executors settle cancellation as bounded unknown-outcome evidence.
