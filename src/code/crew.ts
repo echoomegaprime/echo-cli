@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { accessSync, constants, readFileSync, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join, relative } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -126,6 +126,46 @@ function qcoderEndpoint(): string {
   throw new Error('QCoder needs a local FORGE 27B profile.');
 }
 
+export const ADVISER_MODELS = { codex: 'gpt-6.3-astra', claude: 'claude-fable-5-2' } as const;
+type Adviser = keyof typeof ADVISER_MODELS;
+export class AdviceUnavailable extends Error {}
+
+/** A CLI's presence does not imply it can serve this exact requested version.
+ * Read only the local model catalogs, without refreshing them or opening auth files. */
+function listed(provider: Adviser): boolean {
+  const model = ADVISER_MODELS[provider];
+  const codex = provider === 'codex';
+  const dir = codex ? join(homedir(), '.codex') : join(homedir(), '.claude', 'cache', 'model-catalog');
+  try {
+    const files = codex ? ['models_cache.json'] :
+      readdirSync(dir).filter(name => name.endsWith('.json')).slice(0, 64);
+    return files.some(name => {
+      try {
+        const file = join(dir, name);
+        const stat = lstatSync(file);
+        if (!stat.isFile() || stat.size > 4194304) return false;
+        const catalog = JSON.parse(readFileSync(file, 'utf8'));
+        const rows = codex ? catalog.models : catalog.catalog?.config?.models;
+        return Array.isArray(rows) && rows.some(row => (codex ? row?.slug : row?.id) === model);
+      } catch { return false; }
+    });
+  } catch { return false; }
+}
+
+function adviserFlags(provider: Adviser): string[] {
+  const model = ADVISER_MODELS[provider];
+  return provider === 'claude' ? [
+    '-p', '--model', model, '--output-format', 'json', '--restricted', '--safe-mode',
+    '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence',
+    '--permission-prompts', 'none', '--tools', '',
+  ] : [
+    'exec', '--model', model, '--json', '--ephemeral', '--ignore-user-config',
+    '--skip-git-repo-check', '--sandbox', 'read-only', '--color', 'never',
+    '--disable', 'shell_tool', '--disable', 'multi_agent', '--disable', 'plugins',
+    '--disable', 'enable_mcp_apps', '-c', 'web_search="disabled"', '-',
+  ];
+}
+
 function flags(provider: CrewProvider, id: string): string[] {
   switch (provider) {
     case 'claude':
@@ -187,7 +227,7 @@ function flags(provider: CrewProvider, id: string): string[] {
 // death. ESH starts its own process group on Linux and a Job Object on Windows.
 const BRIDGE = String.raw`
 import json, os, pathlib, signal, sys, tempfile, threading
-root, name, seat, provider, *argv = sys.argv[1:]
+root, name, seat, provider, mode, *argv = sys.argv[1:]
 sys.path.insert(0,root)
 from esh import paths, grants
 from esh.core import Esh
@@ -238,7 +278,8 @@ try:
             argv.extend(['--prompt-file',str(path)])
             task=None
         if stop.is_set(): raise SystemExit(43)
-        result=Esh(owner).exec(argv,session_name=name,cwd=os.getcwd(),stdin=task,env=env,
+        run_dir=folder if mode=='advice' else os.getcwd()
+        result=Esh(owner).exec(argv,session_name=name,cwd=run_dir,stdin=task,env=env,
                                grant=grant,timeout=240,budget_bytes=16384)
 finally:
     done.set()
@@ -309,6 +350,31 @@ export class Crew {
   }
 
   start(provider: CrewProvider, task: string): CrewTask {
+    return this.launch(provider, task);
+  }
+
+  /** Operator advice shares the crew limit, containment, cancellation and ledger.
+   * The model and flags come from this module only. Drop the raw reply after delivery. */
+  async advice(provider: Adviser, question: string, signal?: AbortSignal): Promise<string> {
+    if (signal?.aborted) throw new AdviceUnavailable('Advice cancelled before submission.');
+    if ((provider !== 'codex' && provider !== 'claude') || !listed(provider))
+      throw new AdviceUnavailable('The exact adviser model is missing from the installed CLI catalog.');
+    const task = this.launch(provider, question, provider);
+    const job = this.lookup(task.id);
+    signal?.addEventListener('abort', job.cancel, { once: true });
+    if (signal?.aborted) job.cancel();
+    try {
+      await job.done;
+      if (signal?.aborted) throw new AdviceUnavailable('Advice interrupted. Check the ESH ledger before retrying.');
+      if (job.task.state !== 'done') throw new AdviceUnavailable(job.task.detail);
+      return job.output;
+    } finally {
+      signal?.removeEventListener('abort', job.cancel);
+      this.jobs.delete(task.id);
+    }
+  }
+
+  private launch(provider: CrewProvider, task: string, adviser?: Adviser): CrewTask {
     if (this.closed) throw new Error('Crew is closed.');
     if (!PROVIDERS.includes(provider)) throw new Error('Choose claude, codex, qcoder or muse.');
     if (
@@ -339,7 +405,8 @@ export class Crew {
     }
     const child = spawn(
       gateway.python,
-      ['-I', '-B', '-c', BRIDGE, gateway.esh, session, seat, provider, ...cli, ...flags(provider, uuid)],
+      ['-I', '-B', '-c', BRIDGE, gateway.esh, session, seat, provider, adviser ? 'advice' : 'task',
+       ...cli, ...(adviser ? adviserFlags(adviser) : flags(provider, uuid))],
       { cwd: this.root, env, shell: false, detached: !windows, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }
     );
     const snapshot: CrewTask = {
