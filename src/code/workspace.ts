@@ -60,9 +60,22 @@ const GITHUB_FINE_GRAINED_TOKEN = /github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59,}/g
 const STRIPE_OR_SLACK_TOKEN = new RegExp(
   String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))`
   + String.raw`(?:sk_(?:live|test)_[A-Za-z0-9]{16,}|xox[abopsr]-[A-Za-z0-9-]{10,})`, 'g');
+const REFERENCE = String.raw`\$\{[^\s{}]*\}`;
+/** The colon in a reference with a default value, as in compose files, does not end the user name. */
+const LOGIN_USER = String.raw`(?:${REFERENCE}|(?!${REFERENCE})[^\s/?#:"'\x60])*`;
+/**
+ * The login of an address with a password, up to the last at sign before the path. Not a login: an
+ * opening bracket (IPv6 or the marker), a port before a query, or only a variable as the password.
+ */
+const ADDRESS_LOGIN = new RegExp(
+  String.raw`(?<=[a-z\d+.-]://)(?!\[)${LOGIN_USER}:`
+  + String.raw`(?!\$\{[a-z_]\w*\}[@?#,\\]|\d{1,5}[?#,\\])[^\s/"'\x60][^\s/@"'\x60]*@`
+  + String.raw`(?:[^\s/?#@"'\x60\\]*@)*`, 'gi');
 export function redact(text: string): string {
   // Key blocks go first: a quoted value may hold only the BEGIN line of a key split over literals.
   text = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
+  // Before the named values: a user called password would take the host along with its value.
+  text = text.replace(ADDRESS_LOGIN, '[REDACTED]@');
   for (const { quotedName, unquotedName, escapedQuotes } of QUOTED_PATTERNS) {
     text = text.replace(quotedName, '$1[REDACTED]$2')
       .replace(unquotedName, '$1$2[REDACTED]$2')
