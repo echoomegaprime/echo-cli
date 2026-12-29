@@ -6,7 +6,12 @@ import {
 import { basename, isAbsolute, join, relative, resolve, sep, dirname } from 'node:path';
 
 const MAX_FILE = 65536;
-const BLOCKED = /^(?:\.git|\.git-credentials|\.env(?:\..*)?|\.ssh|\.aws|\.azure|\.codex|\.claude|\.echo(?:-code|-prime)?|\.netrc|\.npmrc|\.pgpass|node_modules|appdata|credentials?(?:\..*)?|secrets?(?:\..*)?|id_rsa.*|id_ed25519.*|id_ecdsa.*|id_dsa.*|.*\.(?:pem|key|pfx|p12)|AGENTS\.md|CLAUDE\.md)$/i;
+const BLOCKED = new RegExp(
+  String.raw`^(?:\.git|\.git-credentials|\.env(?:rc)?(?:\..*)?|\.ssh|\.aws|\.azure|\.kube`
+  + String.raw`|\.codex|\.claude|\.echo(?:-code|-prime)?|\.netrc|\.npmrc|\.pypirc|\.pgpass`
+  + String.raw`|node_modules|appdata|credentials?(?:\..*)?|secrets?(?:\..*)?`
+  + String.raw`|id_rsa.*|id_ed25519.*|id_ecdsa.*|id_dsa.*|.*\.(?:pem|key|pfx|p12)`
+  + String.raw`|AGENTS\.md|CLAUDE\.md)$`, 'i');
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
 const SECRET_NAME = '(?:api[_-]?key|access[_-]?token|secret|password|authorization)';
