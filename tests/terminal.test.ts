@@ -84,3 +84,15 @@ it('maps only 1-4 builders to the existing Finisher and sanitizes terminal outpu
   expect(displayResult({ok:true,output:'a\u001b[2Jb\u202e'})).toContain('ab');
   expect(displayResult({ok:false,reason:'denied'},true)).toContain('\u001b[31m');
 });
+
+it('keeps adviser requests in the interactive terminal, apart from model tools and scripts',async()=>{
+  const {desk,crew,services}=fixture();
+  const advice=vi.fn().mockResolvedValue(JSON.stringify({modelUsage:{'claude-fable-5-2':{outputTokens:2}},is_error:false,result:'Check tests.'}));
+  Object.assign(crew,{advice});
+  expect(await desk.route('/ADVISEFABLE Review the tests')).toMatchObject({ok:true,output:'Check tests.'});
+  expect(await desk.route('/ADVISEASTRA Review the tests',undefined,true)).toMatchObject({ok:false});
+  expect(await desk.route('/ADVISERSWARM')).toMatchObject({ok:false});
+  expect(await desk.route('/adviseinvalid wrong target')).toMatchObject({ok:false});
+  expect(advice).toHaveBeenCalledOnce();
+  expect(services.command).not.toHaveBeenCalled();
+});
