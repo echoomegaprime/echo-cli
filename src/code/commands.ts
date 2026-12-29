@@ -191,6 +191,10 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
         const collect=()=>taskBlock(prompt,lifetime.signal);
         const text=tasks ? await (composer?composer.secondaryInput('tasks',collect):collect()) : typed;
         const line = block?text.trim():text.trim().replace(/^\/[a-zA-Z-]+(?=\s|$)/,v=>v.toLowerCase());
+        if(literal&&line.startsWith('/')){
+          console.log(paint(colors,'94','Pasted command withheld. Type the command directly, or use /tasks to send it as text. Nothing sent.'));
+          continue;
+        }
         if (!block && line === '/exit') break;
         if (!line) continue;
         if(!block && line==='/help'){console.log(shortcuts.join('\n')+'\n/desk  all commands    /exit  close Echo Code');continue;}

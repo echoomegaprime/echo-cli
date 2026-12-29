@@ -93,7 +93,7 @@ it('ignores changes behind the active objective and checks the done flag',async(
   let reads=0;
   svc.read.mockImplementation(async()=>{
     if(++reads===5)config.ready.mockReturnValue(false);
-    return {...panel,open:['Verify build','Other '+reads]};
+    return {...panel,remaining:2,open:['Verify build','Other '+reads]};
   });
   await director.run(id,config);
   expect(team.start).toHaveBeenCalledTimes(4);
@@ -223,4 +223,29 @@ it.each(['completed','paused','blocked','read failure'])('preserves the crew han
   expect(String(result.output??result.reason)).not.toMatch(/agents dispatched|private diagnostics/);
   expect(String(result.reason??result.output)).toContain('/details');
   expect(team.start).toHaveBeenCalledTimes(4);
+});
+
+it('recovers a proposal delivered during cancellation without launching any duplicate work',async()=>{
+  const {team,config,signal,svc,queue}=fixture();
+  const planner=vi.fn(async()=>{
+    queueMicrotask(()=>signal.abort());
+    return {id:'echo-code-'+'d'.repeat(32),base:'c'.repeat(40),verdict:'needs_person',summary:'Review signature'};
+  });
+  const director=new PlanDirector(team,svc,queue,10,5,planner);
+  expect((await director.run(id,config)).ok).toBe(false);
+  const recovered=await director.run(id,{...config,signal:new AbortController().signal});
+  expect(recovered.output).toContain('Review signature');
+  expect(team.start).toHaveBeenCalledTimes(4);
+  expect(planner).toHaveBeenCalledOnce();
+  expect(config.allow).toHaveBeenCalledOnce();
+});
+it('does not interpret omitted objectives during a watch as an empty gate',async()=>{
+  const {config,svc,panel,director}=fixture();
+  config.log.mockImplementation(msg=>{
+    if(String(msg).startsWith('Watching'))svc.read.mockResolvedValueOnce({selected:panel.selected} as typeof panel);
+  });
+  const result=await director.run(id,config);
+  expect(result.ok).toBe(false);
+  expect(result.reason).toContain('Could not verify');
+  expect(result.handoff).toContain('codex');
 });

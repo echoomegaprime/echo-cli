@@ -436,6 +436,7 @@ export class Crew {
     for (const key of ['ESH_HOME', 'ESH_TRUST_DIR', 'ESH_CLIENT', 'ESH_GRANT'])
       if (process.env[key]) env[key] = process.env[key];
     if (windows) {
+      if(process.env.ProgramData)env.ProgramData=process.env.ProgramData;
       env.TEMP = env.TMP = env.TMPDIR = windowsTemp;
     }
     const child = spawn(

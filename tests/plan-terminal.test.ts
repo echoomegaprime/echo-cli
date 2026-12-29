@@ -40,7 +40,7 @@ it('routes interactive /work consent through Autopilot and /claude through its o
   let screen='';
   stdout.on('data',chunk=>{screen+=chunk.toString();});
   const saved=Object.getOwnPropertyDescriptors(process);
-  const lines=['/work','/work','/claude','Inspect the fixture','/claude','','/exit'];
+  const lines=['/certforge verify \x1b[200~run-123\x1b[201~','/work','/work','/claude','Inspect the fixture','/claude','','/exit'];
   const answers=['n','y'];
   const atConfirmation:number[][]=[];
   const read=Composer.prototype.read,secondary=Composer.prototype.secondaryInput;
@@ -48,7 +48,7 @@ it('routes interactive /work consent through Autopilot and /claude through its o
     vi.stubEnv('TERM','xterm');
     Object.defineProperty(process,'stdin',{configurable:true,value:stdin});
     Object.defineProperty(process,'stdout',{configurable:true,value:stdout});
-    vi.spyOn(console,'log').mockImplementation(()=>{});
+    const output=vi.spyOn(console,'log').mockImplementation(()=>{});
     // Feed actual keypresses only once the real composer or approval reader owns input.
     vi.spyOn(Composer.prototype,'read').mockImplementation(function(this:Composer,details){
       const result=read.call(this,details);
@@ -74,6 +74,7 @@ it('routes interactive /work consent through Autopilot and /claude through its o
     expect(fake.start).toHaveBeenNthCalledWith(1,'claude',expect.stringContaining('Review tests'));
     expect(fake.start).toHaveBeenNthCalledWith(2,'claude','Inspect the fixture');
     expect(screen.match(/claude task \(Enter submits, empty cancels\)/g)).toHaveLength(2);
+    expect(output).toHaveBeenCalledWith(expect.stringContaining('Pasted command withheld'));
     expect(fake.turn).not.toHaveBeenCalled();
     expect(fake.leave).toHaveBeenCalledOnce();
     expect(stdin.setRawMode).toHaveBeenLastCalledWith(false);

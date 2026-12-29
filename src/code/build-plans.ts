@@ -54,9 +54,13 @@ export class PlanDirector {
       throw new PlanStopped('Build Tracker has stopped or completed this plan.');
     if(row.id!==id||typeof row.current_gate!=='string'||!safeId.test(row.current_gate)||row.truncated||panel.partial)
       throw new Error('The current gate could not be verified. No agents started.');
-    const open=Array.isArray(panel.open)?panel.open.filter((text):text is string=>typeof text==='string'&&!!text.trim()):[];
+    if(!Array.isArray(panel.open)||!Number.isSafeInteger(panel.remaining)||Number(panel.remaining)<0||
+       panel.open.length!==Math.min(4,Number(panel.remaining))||
+       !panel.open.every(text=>typeof text==='string'&&!!text.trim()))
+      throw new Error('The current gate objectives could not be verified.');
+    const open=panel.open as string[];
     const blockers=Array.isArray(row.blockers)?row.blockers.filter(v=>!/^(closed|resolved)$/i.test(String(record(v).state))).length:0;
-    return {id,gate:row.current_gate,open,remaining:Number(panel.remaining)||open.length,
+    return {id,gate:row.current_gate,open,remaining:Number(panel.remaining),
       done:Number(progress.objDone)||0,total:Number(progress.objTotal)||0,blockers};
   }
   async run(id:string,options:RunOptions):Promise<Record<string,unknown>>{
@@ -139,7 +143,14 @@ export class PlanDirector {
     if(missing.length)return {ok:false,reason:'Incomplete review. Still need '+missing.join(', ')+'. Check /crew probe. Nothing dispatched.'};
     if(providers.length>free())return {ok:false,reason:'Crew busy. Need '+providers.length+' free slots for '+providers.join(', ')+'. Nothing dispatched. Check /crew list.'};
     const assess=id===master&&!progress.proposal;
-    if(!available.length||(!assess && !providers.length))return {ok:false,reason:'No free outstanding CLI role. Check /crew probe and /crew list.'};
+    if(prior&&!providers.length&&!assess){
+      this.previous.add(batch);
+      this.partial.delete(batch);
+      const proposal=prior.proposal;
+      const summary=proposal?'Finisher · '+proposal.verdict+' · '+proposal.id+'\n'+proposal.summary:'All reviews received. See /crew for individual reports.';
+      return {ok:true,untrusted:true,output:summary,proposal,plan,finisher:f};
+    }
+    if(!available.length)return {ok:false,reason:'No free outstanding CLI role. Check /crew probe and /crew list.'};
     const warning=progress.uncertain?'Previous stop or remote result unconfirmed. Check FORGE and /crew for duplicates first. ':'';
     const first=[...providers,...(assess?['FORGE Finisher planner']:[])].join(', ');
     const scope=[...available,...(id===master?['FORGE Finisher planner']:[])].join(', ');
