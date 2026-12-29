@@ -13,7 +13,7 @@ node dist/code-main.js doctor
 node dist/code-main.js run "Read src/example.ts and explain it" --workspace C:\path\to\source
 ```
 
-The separate `echo-code` binary is added to the package. It does not initialize or alter the older CLI's stored API-key configuration. Default endpoint is http://127.0.0.1:11434 and model is qwen2.5-coder:7b; use --model for another already-installed local model. A missing model fails; there is no download or paid fallback. For another operator-owned machine, establish an authorized loopback tunnel separately; the application itself accepts only loopback origins.
+The separate `echo-code` binary is added to the package. It does not initialize or alter the older CLI's stored API-key configuration. Interactive chat defaults to FORGE Qwen 3.8 27B at http://127.0.0.1:11501. The QUENCH launcher verifies the SSH tunnel and model. Other local Ollama models default to port 11434. The run and doctor commands retain qwen2.5-coder:7b. To resume an older chat, use the original workspace and pass its saved model with --model, for example --model qwen2.5-coder:7b. A missing model stops the request. There is no automatic download or paid fallback.
 
 `run` and `chat` default to `--mode read-only`. The dispatcher refuses proposals
 before constructing or storing an edit, even when a prompt, source file, prior turn,

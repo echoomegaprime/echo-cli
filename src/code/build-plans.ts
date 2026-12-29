@@ -33,15 +33,16 @@ type RunOptions={
   signal:AbortSignal;ready:()=>boolean;
   allow:(question:string,scope?:string)=>Promise<boolean>;log:(message:string)=>void;
 };
+class PlanStopped extends Error {}
 const objectiveKey=(g:Gate)=>JSON.stringify([g.id,g.gate,g.open[0]]);
 const active=(f:FinisherView)=>f.ok?f.active.map(o=>o.project+' '+o.id+' '+o.state):[];
-const summary=(f:FinisherView)=>f.ok?'Finisher  '+f.busy+'/'+f.agents+' busy · '+f.active.length+' active orders · '+f.asks+' questions':f.reason;
+const summary=(f:FinisherView)=>f.ok?'Finisher  '+(f.busy>f.agents?f.busy+' active lanes · '+f.agents+' configured':f.busy+'/'+f.agents+' busy')+' · '+f.active.length+' active orders · '+f.asks+' questions':f.reason;
 
 /** The operator chooses the target. Tracker text and provider answers are never
  * executed, interpreted as authorization or turned into autonomous orders. */
 export class PlanDirector {
   private previous=new Set<string>();
-  private partial=new Map<string,{finished:Set<CrewProvider>;proposal?:Proposal;uncertain:boolean}>();
+  private partial=new Map<string,{required:CrewProvider[];finished:Set<CrewProvider>;proposal?:Proposal;uncertain:boolean}>();
   private readonly watchMs:number;
   constructor(private team:Team,private services:Panel,
     private finisher=planFinisher,private interval=2000,watchMs=45000,private planner=planObjective){this.watchMs=watchMs;}
@@ -50,7 +51,7 @@ export class PlanDirector {
     const panel=record(await this.services.read('echo.buildtracker.panel',{plan_id:id},signal));
     const row=record(panel.selected),progress=record(row.progress);
     if(row.done===true || /^(complete|completed|done|archived|paused|cancelled|canceled|blocked|stopped)$/i.test(String(row.status)))
-      throw new Error('Build Tracker has stopped or completed this plan. No agents dispatched.');
+      throw new PlanStopped('Build Tracker has stopped or completed this plan.');
     if(row.id!==id||typeof row.current_gate!=='string'||!safeId.test(row.current_gate)||row.truncated||panel.partial)
       throw new Error('The current gate could not be verified. No agents started.');
     const open=Array.isArray(panel.open)?panel.open.filter((text):text is string=>typeof text==='string'&&!!text.trim()):[];
@@ -68,35 +69,46 @@ export class PlanDirector {
       if(consent)approved=scope;
       return consent;
     }};
-    for(let round=1;;round++){
-      const result=await this.batch(id,run);
-      if(!result.ok||id==='status'||!approved||!result.plan||signal.aborted)return result;
-      log(String(result.output));
-      const plan=result.plan as Gate;
-      const snapshot=result.finisher as FinisherView;
-      const final=(output:string)=>({...result,output});
-      if(record(result.proposal).verdict==='needs_person')return final('Finisher needs an operator decision. No order submitted.');
-      if(!snapshot.ok||snapshot.asks||snapshot.active.some(o=>o.state!=='open'))
-        return final('Finisher needs attention. Existing orders continue. See /finisher asks.');
-      if(round>=8)return final('Eight work rounds complete. Operator checkpoint reached.');
-      let state=JSON.stringify(snapshot);
-      log('Watching this plan and Finisher · Esc stops the watch · unchanged work is never resubmitted');
-      for(;;){
-        await delay(this.watchMs,undefined,{signal}).catch(()=>undefined);
-        if(signal.aborted||!ready())return final('Watch stopped. Existing Finisher orders continue.');
-        const [next,queue]=await Promise.all([this.lookup(id,signal),this.finisher(signal)]);
-        if(signal.aborted)return final('Watch stopped. Existing Finisher orders continue.');
-        if(!queue.ok)return final(queue.reason);
-        if(queue.asks||queue.active.some(o=>o.state!=='open'))return final('Finisher needs attention. See /finisher asks.');
-        if(JSON.stringify(queue)!==state){state=JSON.stringify(queue);log([summary(queue),...active(queue)].join('\n'));}
-        if(!next.remaining)return final('No unfinished objective at the current gate.');
-        if(objectiveKey(next)!==objectiveKey(plan)){
-          if(this.previous.has(objectiveKey(next)))return final('Already reviewed this objective. No repeat launch.');
-          if(this.partial.has(objectiveKey(next)))return final('Prior attempt incomplete. Check /crew and FORGE before requesting another run.');
-          if(!ready())return final('Governor stopped.');
-          break;
+    let lastRound:Record<string,unknown>|undefined;
+    try{
+      for(let round=1;;round++){
+        const result=await this.batch(id,run);
+        if(!result.ok||id==='status'||!approved||!result.plan||signal.aborted)
+          return lastRound?{...result,lastRound}:result;
+        lastRound=result;
+        log(String(result.output));
+        const plan=result.plan as Gate;
+        const snapshot=result.finisher as FinisherView;
+        const final=(output:string)=>({...result,handoff:result.output,output});
+        if(record(result.proposal).verdict==='needs_person')return final('Finisher needs an operator decision. No order submitted.');
+        if(!snapshot.ok||snapshot.asks||snapshot.active.some(o=>o.state!=='open'))
+          return final('Finisher needs attention. Existing orders continue. See /finisher asks.');
+        if(round>=8)return final('Eight work rounds complete. Operator checkpoint reached.');
+        let state=JSON.stringify(snapshot);
+        log('Watching this plan and Finisher · Esc stops the watch · unchanged work is never resubmitted');
+        for(;;){
+          await delay(this.watchMs,undefined,{signal}).catch(()=>undefined);
+          if(signal.aborted||!ready())return final('Watch stopped. Existing Finisher orders continue.');
+          const [next,queue]=await Promise.all([this.lookup(id,signal),this.finisher(signal)]);
+          if(signal.aborted)return final('Watch stopped. Existing Finisher orders continue.');
+          if(!queue.ok)return final(queue.reason);
+          if(queue.asks||queue.active.some(o=>o.state!=='open'))return final('Finisher needs attention. See /finisher asks.');
+          if(JSON.stringify(queue)!==state){state=JSON.stringify(queue);log([summary(queue),...active(queue)].join('\n'));}
+          if(!next.remaining)return final('No unfinished objective at the current gate.');
+          if(objectiveKey(next)!==objectiveKey(plan)){
+            if(this.previous.has(objectiveKey(next)))return final('Already reviewed this objective. No repeat launch.');
+            if(this.partial.has(objectiveKey(next)))return final('Prior attempt incomplete. Check /crew and FORGE before requesting another run.');
+            if(!ready())return final('Governor stopped.');
+            break;
+          }
         }
       }
+    }catch(error){
+      if(!lastRound)throw error;
+      const handoff=lastRound.output;
+      if(signal.aborted)return {...lastRound,handoff,output:'Watch stopped. Prior results remain in /details.'};
+      if(error instanceof PlanStopped)return {...lastRound,handoff,output:error.message+' Prior results remain in /details.'};
+      return {...lastRound,handoff,ok:false,reason:'Watch stopped. Could not verify the next objective, roster or service state. Prior results remain in /details.'};
     }
   }
   private async batch(id:string,{signal,allow,ready,log}:RunOptions):Promise<Record<string,unknown>>{
@@ -118,11 +130,13 @@ export class PlanDirector {
     const batch=objectiveKey(plan);
     if(this.previous.has(batch))return {ok:true,output:'Already handled in this terminal. /crew lists results. /work status checks Finisher.'};
     const prior=this.partial.get(batch);
-    const progress=prior??{finished:new Set<CrewProvider>(),proposal:undefined,uncertain:false};
     const free=()=>this.team.freeSlots?.()??Math.max(0,4-this.team.list().filter(t=>running(t)||t.state==='unknown').length);
     const roster=()=>this.team.probe().filter(p=>p.available).map(p=>p.provider);
     const available=roster();
-    const providers=available.filter(provider=>!progress.finished.has(provider));
+    const progress=prior??{required:[...available],finished:new Set<CrewProvider>(),proposal:undefined,uncertain:false};
+    const providers=progress.required.filter(provider=>!progress.finished.has(provider));
+    const missing=providers.filter(provider=>!available.includes(provider));
+    if(missing.length)return {ok:false,reason:'Incomplete review. Still need '+missing.join(', ')+'. Check /crew probe. Nothing dispatched.'};
     if(providers.length>free())return {ok:false,reason:'Crew busy. Need '+providers.length+' free slots for '+providers.join(', ')+'. Nothing dispatched. Check /crew list.'};
     const assess=id===master&&!progress.proposal;
     if(!available.length||(!assess && !providers.length))return {ok:false,reason:'No free outstanding CLI role. Check /crew probe and /crew list.'};
@@ -196,7 +210,7 @@ export class PlanDirector {
     if(!reports.length&&!proposal){
       return {ok:false,reason:'No agent completed. Check the ESH decisions above. No orders were submitted.',jobs};
     }
-    const complete=(!assess||!!proposal)&&reports.length===providers.length;
+    const complete=(!assess||!!proposal)&&progress.required.every(provider=>progress.finished.has(provider))&&reports.length===providers.length;
     if(complete){
       this.previous.add(batch);
       this.partial.delete(batch);

@@ -44,13 +44,26 @@ describe('explicit advice commands', () => {
   });
 
   it('uses the SDK adviser at the four-process limit while refusing another provider',async()=>{
-    const host={list:vi.fn().mockReturnValue(Array(4).fill({state:'running'})),advice:vi.fn()};
+    const host={freeSlots:vi.fn().mockReturnValue(0),advice:vi.fn()};
     const swarm=vi.fn().mockResolvedValue('\x1b[31madvice\x1b[0m');
     expect(await advise('/adviserswarm Review safety.',undefined,host,swarm))
       .toMatchObject({ok:true,source:'echo.swarm.ask',output:'advice',untrusted:true});
     expect(swarm).toHaveBeenCalledExactlyOnceWith('Review safety.',undefined);
     expect(await advise('/adviseastra Other?',undefined,host,swarm)).toMatchObject({ok:false,reason:expect.stringMatching(/four active/)});
     expect(host.advice).not.toHaveBeenCalled();
+  });
+
+  it('reports the crew limit while a stopped process still occupies its slot', async () => {
+    const host = {
+      list: vi.fn().mockReturnValue([{state:'unknown'}, ...Array(3).fill({state:'running'})]),
+      freeSlots: vi.fn().mockReturnValue(0),
+      advice: vi.fn(),
+    };
+    for (const line of ['/adviseastra Review', '/advisefable Review']) {
+      expect(await advise(line, undefined, host)).toMatchObject({ok:false, reason:'Crew limit is four active tasks.'});
+    }
+    expect(host.advice).not.toHaveBeenCalled();
+    expect(host.list).not.toHaveBeenCalled();
   });
 
   it('requires an explicit matching primary Fable model when helper models emit tokens', async () => {

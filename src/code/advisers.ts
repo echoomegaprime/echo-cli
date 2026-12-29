@@ -5,7 +5,7 @@ import { throwIfAborted } from './cancellation.js';
 import { clip, record } from './tools/util.js';
 import { redact } from './workspace.js';
 
-type Host = Partial<Pick<Crew, 'advice' | 'list'>>;
+type Host = Partial<Pick<Crew, 'advice' | 'freeSlots'>>;
 type Provider = keyof typeof ADVISER_MODELS;
 type SwarmAdvice = (question:string, signal?:AbortSignal)=>Promise<string>;
 const failed = (reason: string) => ({ ok: false, reason });
@@ -74,7 +74,7 @@ export async function advise(line: string, signal?: AbortSignal, host?: Host, sw
       throwIfAborted(signal);
       return answer('echo.swarm.ask',synthesis);
     }
-    if (host?.list && host.list().filter(job => ['starting', 'running'].includes(job.state)).length >= 4)
+    if (host?.freeSlots?.() === 0)
       return failed('Crew limit is four active tasks.');
     const crew = host ?? (owned = new Crew(process.cwd()));
     if (!crew.advice) return failed('A governed ESH adviser is unavailable.');

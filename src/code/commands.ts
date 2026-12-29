@@ -152,7 +152,8 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
       if (!process.stdin.isTTY) throw new Error('Interactive chat needs a terminal; use run for scripts');
       const { workspace, store } = context(opts), { model, name } = await selectModel(opts, command);
       const s = opts.session ? store.get(opts.session) : store.create(workspace.root, name);
-      if (s.workspace !== workspace.root || s.model !== name) throw new Error('Resume workspace/model mismatch');
+      if (s.workspace !== workspace.root) throw new Error('Resume workspace/model mismatch. Open the original workspace.');
+      if (s.model !== name) throw new Error('Resume workspace/model mismatch. Use the saved model shown by sessions with --model. For older default sessions use --model qwen2.5-coder:7b.');
       const services = new EchoServices(undefined,opts.forgeSdk), crew=new Crew(workspace.root);
       const desk = new TerminalDesk(crew,services,new GitHubAutonomy(undefined,workspace.root));
       const director=new PlanDirector(crew,services);
@@ -169,7 +170,10 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
       process.once('SIGHUP',finish);
       process.once('SIGTERM',finish);
       let last: Record<string,unknown> | undefined;
-      const welcome=()=>console.log(banner(name,workspace.root,process.stdout.columns||80,colors));
+      const welcome=()=>{
+        console.log(banner(name,workspace.root,process.stdout.columns||80,colors));
+        console.log(paint(colors,'2','Session '+s.id+'  ·  Edits stay staged until separate approval.'));
+      };
       if(composer)welcome();
       else {
         console.log('Session '+s.id+'  ·  Shift+Tab or /mode  ·  /desk  ·  /exit');
@@ -269,6 +273,10 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
             const content=String(safeResult(result.answer || result.status));
             const color=failed?'31':/[?？]/.test(content)?'94':'';
             console.log((composer?paint(colors,failed?'31':'36','● '):'')+(color?paint(colors,color,content):content));
+            if(result.status==='pending_approval'){
+              const pending=store.get(s.id).proposals.filter(p=>p.status==='pending'&&/^[a-f0-9-]{8,64}$/i.test(p.id));
+              for(const proposal of pending)console.log(paint(colors,'94','Staged  '+proposal.id+'  ·  Session '+s.id));
+            }
             if(result.tools?.calls)console.log(paint(colors,'2','  ↳ '+result.tools.calls+' tool call'+
               (result.tools.calls===1?'':'s')+(composer?'  ·  Ctrl+O':'')+'  ·  /details'));
             const unsupported=result.claims?.unverified.length ?? 0;

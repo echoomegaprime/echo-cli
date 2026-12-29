@@ -164,6 +164,14 @@ export class Composer {
   private changingAt(at:number){
     if(at<this.prefix){this.prefix=0;this.literal=true;this.state.menu=false;}
   }
+  private erase(from:number,to:number){
+    const s=this.state;
+    this.changingAt(from);
+    s.text=s.text.slice(0,from)+s.text.slice(to);
+    s.at=from;s.selected=0;
+    // Only a completely empty draft loses its paste provenance.
+    if(!s.text)this.set({text:'',literal:this.askingTask});
+  }
   private set(value:Draft){
     this.prefix=value.prefix??0;
     this.state.text=value.text;
@@ -304,15 +312,15 @@ export class Composer {
     }
     if(ctrl('a')||name==='home')s.at=0;
     else if(ctrl('e')||name==='end')s.at=s.text.length;
-    else if(ctrl('k')){this.changingAt(s.at);s.text=s.text.slice(0,s.at);}
+    else if(ctrl('k'))this.erase(s.at,s.text.length);
     else if(name==='backspace'||name==='left'){
       const prev=segments.segment(s.text).containing(s.at-1)?.index??0;
-      if(name==='backspace'){this.changingAt(prev);s.text=s.text.slice(0,prev)+s.text.slice(s.at);}
-      s.at=prev;s.selected=0;
+      if(name==='backspace')this.erase(prev,s.at);
+      else {s.at=prev;s.selected=0;}
     }else if(name==='delete'||name==='right'||ctrl('d')){
       const next=s.at+(segments.segment(s.text).containing(s.at)?.segment.length??0);
-      if(name==='right')s.at=next;else {this.changingAt(s.at);s.text=s.text.slice(0,s.at)+s.text.slice(next);}
-      s.selected=0;
+      if(name==='right'){s.at=next;s.selected=0;}
+      else this.erase(s.at,next);
     }else if(ch&&!k.ctrl&&!k.meta&&!/[\p{Cc}\p{Cf}]/u.test(ch))this.insert(ch);
   };
 }

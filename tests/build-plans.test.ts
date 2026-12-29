@@ -190,3 +190,37 @@ it('keeps the approved roster across a partial retry and changed objective',asyn
   expect(team.start).toHaveBeenCalledTimes(9);
   expect(planner).toHaveBeenCalledTimes(2);
 });
+
+it('remembers missing roles until the original reviewers all complete',async()=>{
+  const {team,svc,queue,config}=fixture();
+  const planner=vi.fn(async()=>({id:'echo-code-'+'d'.repeat(32),base:'c'.repeat(40),verdict:'done',summary:'Check'}));
+  const app=new PlanDirector(team,svc,queue,1,2,planner);
+  const base=team.status.getMockImplementation()!;
+  team.status.mockImplementation(key=>{const task=base(key);if(key==='0'||key==='1')task.state='failed';return task;});
+  config.log.mockImplementation(msg=>{if(String(msg).startsWith('Watching'))config.ready.mockReturnValue(false);});
+  await app.run(id,config);
+  const probe=team.probe;
+  team.probe=()=>probe().filter(p=>p.provider!=='codex');
+  config.ready.mockReturnValue(true);
+  expect(await app.run(id,config)).toMatchObject({ok:false,reason:expect.stringMatching(/Still need codex/)});
+  expect(team.start).toHaveBeenCalledTimes(4);
+  team.probe=probe;
+  await app.run(id,config);
+  expect(team.start.mock.calls.slice(4).map(c=>c[0])).toEqual(['claude','codex']);
+  expect(planner).toHaveBeenCalledOnce();
+  expect((await app.run(id,config)).output).toContain('Already handled');
+});
+it.each(['completed','paused','blocked','read failure'])('preserves the crew handoff on %s during the watch',async state=>{
+  const {team,svc,config,panel,director}=fixture();
+  config.log.mockImplementation(msg=>{
+    if(!String(msg).startsWith('Watching'))return;
+    if(state==='read failure')svc.read.mockRejectedValueOnce(new Error('private diagnostics'));
+    else panel.selected.status=state;
+  });
+  const result=await director.run(id,config);
+  expect(result.handoff).toContain('codex');
+  expect(result.reports).toHaveLength(4);
+  expect(String(result.output??result.reason)).not.toMatch(/agents dispatched|private diagnostics/);
+  expect(String(result.reason??result.output)).toContain('/details');
+  expect(team.start).toHaveBeenCalledTimes(4);
+});

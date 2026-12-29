@@ -128,6 +128,19 @@ describe('Echo Code terminal, with actual key decoding and approval readline',()
     expect(await again).toEqual(item);
   });
 
+  it.each([
+    ['Backspace','/work!', '\x7f','\x7f'.repeat(5)],
+    ['Delete','!/work','\x01\x1b[3~','\x1b[3~'.repeat(5)],
+    ['Ctrl+K','/work!','\x1b[D\x0b','\x01\x0b'],
+  ])('restores typed commands only when %s removes the entire pasted draft',async(_key,text,partial,rest)=>{
+    const t=terminal(), first=t.read();
+    t.send(paste(text)+partial+enter);
+    expect(await first).toEqual({text:'/work',literal:true});
+    const second=t.read();
+    t.send(paste(text)+partial+rest+'/plan'+enter);
+    expect(await second).toEqual({text:'/plan',literal:false});
+  });
+
   it('distinguishes the identical slash text as a typed command and a later literal paste',async()=>{
     const t=terminal();
     const typed=t.read();
