@@ -50,6 +50,11 @@ export interface AutoagentBuilt {kind:'autoagent';tool:'make_agent'|'make_bot';p
 export interface DelegatedTask {kind:'delegated_task';tool:'delegate_task';taskKey:string;task:string;agent:string;botId:string;runId?:string;messageId?:string;eventId?:string;status:string;botStatus?:string;done:boolean;duplicate:boolean;output?:string;proof?:unknown;error?:{code?:string;message?:string};approval?:{required:true;reasons:string[]};untrusted:true;summary:string}
 const num=(v:unknown):number|null=>typeof v==='number'&&Number.isFinite(v)?v:null;
 const str=(v:unknown,max:number):string=>typeof v==='string'?redact(v).slice(0,max):'';
+/** Redacts first, then marks a shortened text with an ellipsis so it cannot pass for the whole. */
+const excerpt=(text:string,max:number):string=>{
+ const clean=redact(text);
+ return clean.length>max?clean.slice(0,max)+'…':clean;
+};
 /** Normalises the prompt (trim, collapse whitespace, case kept) so re-asking the same thing hashes the same. */
 export function promptSha256(prompt:string):string{return createHash('sha256').update(prompt.replace(/\s+/g,' ').trim()).digest('hex');}
 /** Turns the model's suggested name into the contract slug (`^[a-z0-9][a-z0-9-]{1,62}$`), or undefined when nothing usable remains. */
@@ -435,7 +440,11 @@ export class AutoAgents {
  private snapshot(run:AdkRunStatus){
   const final=run.steps.slice(-100).map(object).reverse().find(step=>step.kind==='final'&&step.ok===true),data=object(final?.data);
   const proof=object(run.proof),receipt=Object.keys(proof).length?{run_id:proof.run_id,lease_id:proof.lease_id,events_sha256:proof.events_sha256,verdict:proof.verdict,actions:proof.actions,receipts:proof.receipts}:undefined;
-  return {runId:run.runId,status:run.status,done:['done','failed','gated'].includes(run.status),...(typeof data.text==='string'?{output:str(data.text,AUTOAGENT_LIMITS.taskText)}:{}),...(receipt?{proof:bounded(receipt,4000)}:{}),...(run.error?{error:{code:run.error.code,message:str(run.error.message,600)}}:{}),...(run.spent?{spent:bounded(run.spent,1000)}:{})};
+  return {runId:run.runId,status:run.status,done:['done','failed','gated'].includes(run.status),
+   ...(typeof data.text==='string'?{output:excerpt(data.text,AUTOAGENT_LIMITS.taskText)}:{}),
+   ...(receipt?{proof:bounded(receipt,4000)}:{}),
+   ...(run.error?{error:{code:run.error.code,message:str(run.error.message,600)}}:{}),
+   ...(run.spent?{spent:bounded(run.spent,1000)}:{})};
  }
  async runStatus(input:unknown,ctx:ToolContext){
   const adk=this.adk(ctx),args=argsOf(input,['run_id','wait_ms'],'bot_run_status'),runId=identifier(args.run_id,'run'),wait=args.wait_ms===undefined?0:args.wait_ms;
