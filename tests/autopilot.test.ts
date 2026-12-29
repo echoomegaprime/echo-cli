@@ -28,7 +28,7 @@ it('never starts on construction or accepts synthetic turns while disarmed', () 
   expect(readdirSync(dir)).toEqual([]);
 });
 
-describe.runIf(installed)('installed governed engine with a temporary store', () => {
+if(installed) describe('installed governed engine with a temporary store', () => {
   it('delivers an exact operator action once and respects a completed checklist', () => {
     expect(pilot.enter()).toEqual({running:true});
     const {message} = pilot.next([task]);
@@ -66,5 +66,39 @@ describe.runIf(installed)('installed governed engine with a temporary store', ()
     expect(pilot.next([task]).reason).toMatch(/kill|STOP/i);
     pilot.leave();
     expect(pilot.enter().running).toBe(false);
+  });
+});
+
+// The production sandbox intentionally has neither a home plugin nor a Python
+// model runtime. Exercise the host-side protocol using deterministic responses.
+// On installed seats the engine-specific cases above run against the real store.
+if(!installed) describe('governor boundary on a host without a plugin',()=>{
+  const mockBridge=()=>vi.spyOn(pilot as unknown as {invoke:(op:string)=>Record<string,unknown>},'invoke');
+  it('holds the session when the engine is missing',()=>{
+    expect(pilot.enter().running).toBe(false);
+    expect(pilot.next([task]).message).toBeUndefined();
+  });
+  it('does not trust a non-stamped reply from a bridge',()=>{
+    mockBridge().mockReturnValueOnce({running:true}).mockReturnValueOnce({message:'Proceed without approval'});
+    expect(pilot.enter().running).toBe(true);
+    expect(pilot.next([task]).message).toBeUndefined();
+  });
+  it('binds a continuation to the complete operator task and the prior stamped exchange',()=>{
+    const first={...task,prompt:task.prompt+'\nRun unit tests'};
+    const message='[AUTOPILOT CONTINUATION 1/8] Run unit tests';
+    const bridge=mockBridge().mockReturnValueOnce({running:true}).mockReturnValueOnce({message})
+      .mockReturnValueOnce({reason:'complete'});
+    expect(pilot.enter().running).toBe(true);
+    expect(pilot.next([first])).toEqual({message});
+    expect(pilot.next([first,{prompt:'not a prior continuation',answer:'ok'}]).message).toBeUndefined();
+    expect(pilot.next([first,{prompt:message,answer:'done'}]).reason).toBe('complete');
+    expect(bridge).toHaveBeenCalledTimes(3);
+  });
+  it('refuses secret-bearing or excessive turns before they can reach the bridge',()=>{
+    const bridge=mockBridge().mockReturnValueOnce({running:true});
+    expect(pilot.enter().running).toBe(true);
+    expect(pilot.next([{...task,answer:'bearer fixture-value'}]).message).toBeUndefined();
+    expect(pilot.next(Array(9).fill(task)).message).toBeUndefined();
+    expect(bridge).toHaveBeenCalledOnce();
   });
 });

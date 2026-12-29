@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EchoServices } from '../src/code/echo-services.js';
+import { StdioMcp } from '../src/prime/stdio.js';
 import type { SdkBroker } from '../src/prime/hub.js';
 
 const scope = (id: string) => ({
@@ -23,6 +24,69 @@ const fake = (body: unknown = {}) => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Echo Code live services', () => {
+  it('reopens a lost SDK transport only on the next request and shares the replacement', async () => {
+    // The first child completes the handshake and one read, then loses framing.
+    const server = `
+      import {createInterface} from 'node:readline';
+      createInterface({input:process.stdin}).on('line', line => {
+        const {method,id,params}=JSON.parse(line);
+        const send = result => console.log(JSON.stringify({jsonrpc:'2.0',id,result}));
+        if (method==='initialize') send({protocolVersion:'2024-11-05',capabilities:{tools:{}}});
+        if (method==='tools/list') send({tools:['sdk_search','sdk_read','sdk_invoke'].map(name=>({name,inputSchema:{}}))});
+        if (method==='tools/call') {
+          if (params.arguments.query==='broken') console.log('malformed');
+          else send({structuredContent:{results:[]}});
+        }
+      });
+    `;
+    const open = StdioMcp.connect.bind(StdioMcp);
+    const connect = vi.spyOn(StdioMcp, 'connect').mockImplementation(() =>
+      open({command:process.execPath,args:['--input-type=module','-e',server]},5000));
+    const services = new EchoServices(undefined, true);
+    try {
+      expect(await services.command('/sdk search first')).toMatchObject({ok:true});
+      expect(await services.command('/sdk search broken')).toMatchObject({ok:false});
+      expect(connect).toHaveBeenCalledOnce();
+      const reads = await Promise.all([services.command('/sdk search one'),services.command('/sdk search two')]);
+      expect(reads).toMatchObject([{ok:true},{ok:true}]);
+      expect(connect).toHaveBeenCalledTimes(2);
+      services.close();
+      expect(await services.command('/sdk search after')).toMatchObject({ok:false});
+      expect(connect).toHaveBeenCalledTimes(2);
+    } finally { services.close(); connect.mockRestore(); }
+  });
+
+  it('charges tool work but not pauses for model inference or operator approval', async () => {
+    let now=1000;
+    const clock=vi.spyOn(Date,'now').mockImplementation(()=>now);
+    try {
+      const {services,broker}=fake();
+      broker.search.mockImplementation(async()=>{ now+=15000; return []; });
+      const turn=services.forTurn();
+      const read=(query:string)=>turn.execute({action:'tool',tool:'echo_services',args:{operation:'search',query}});
+      expect(turn.instructions()).toContain('30 s of tool time');
+      expect(await read('first')).toMatchObject({result:{ok:true}});
+      now+=90000;
+      expect(await read('second')).toMatchObject({result:{ok:true}});
+      expect(await read('third')).toMatchObject({result:{ok:false,error:expect.stringContaining('Tool budget exhausted')}});
+      expect(broker.search).toHaveBeenCalledTimes(2);
+    } finally { clock.mockRestore(); }
+  });
+
+  it('keeps exact identifier case through failed reads, same-step keys and subsequent deduplication', async () => {
+    const {services,broker}=fake({plans:[],selected:{id:'CaseID'}});
+    const turn=services.forTurn();
+    const plan=(query:string)=>turn.execute({action:'tool',tool:'echo_cli',args:{operation:'plan',query}});
+    expect(await plan('caseid')).toMatchObject({result:{ok:false}});
+    expect(await plan('CaseID')).toMatchObject({result:{ok:true}});
+    expect(await plan('CaseID')).toMatchObject({result:{ok:true,deduplicated:true}});
+    expect(broker.invoke).toHaveBeenCalledTimes(2);
+    const show=(query:string)=>({tool:'echo_services',args:{operation:'show',query}});
+    await turn.execute({action:'tools',calls:[show('echo.CaseID'),show('echo.caseid'),show('echo.CaseID')]});
+    expect(broker.read.mock.calls.slice(-2).map(([id])=>id)).toEqual(['echo.CaseID','echo.caseid']);
+    expect(turn.used).toBe(4);
+  });
+
   it('leaves unrelated lines and an untouched model turn entirely offline', async () => {
     const { services, broker } = fake();
     expect(await services.command('/finisher orders')).toBeUndefined();

@@ -46,7 +46,7 @@ The GitHub Autonomy reader requires the absolute path to a reviewed `mcp-remote/
 
 Use `/sdk search TEXT` and `/sdk show echo.capability.id` to inspect the live catalog. A listing alone gives no permission to invoke a capability. Use `/nexus`, `/ecf TEXT`, `/memory TEXT`, `/crystal TEXT`, `/knowledge TEXT`, `/brain TEXT`, `/swarm status` or `/maximalist capabilities` for named reads. `/maximalist result RUN_ID` checks the requested identifier. The Maximalist adapter recognizes the reconstructed profile. `/swarm brain` checks the local worker identity and dependencies on loopback only.
 
-The local Qwen model can request the on-demand discovery and memory tools when the operator explicitly starts `echo-code chat --echo-tools`. This permits sending model-generated queries to the selected broker and returning short excerpts to local inference. The tool budget is six calls per turn. External models cannot enable this option. No model tool starts agents, changes builder counts, answers Finisher questions, writes memory or publishes work. Treat memory as historical evidence, check timestamps and confirm runtime state before acting.
+The local Qwen model can request the on-demand discovery and memory tools when the operator explicitly starts `echo-code chat --echo-tools`. This permits sending model-generated queries to the selected broker and returning short excerpts to local inference. The CLI allows up to six calls and 30 seconds of tool execution per turn. Model generation and time waiting for approval do not count toward those 30 seconds. External models cannot enable this option. No model tool starts agents, changes builder counts, answers Finisher questions, writes memory or publishes work. Treat memory as historical evidence, check timestamps and confirm runtime state before acting.
 
 ## Ask an adviser
 
@@ -84,7 +84,7 @@ Press **Shift+Tab** while typing in the main prompt or enter `/mode NAME`. The p
 
 The existing `read-only` and `propose` flags remain available as Plan and Auto. `/mode bypass`, `/mode echo autopilot`, `/autopilot on` and `/autopilot off` are accepted. An unavailable or paused governor is shown as held. Changing modes never overrides ESH, tool scopes, secret exclusions or signed approvals.
 
-For Echo Autopilot, put each requested task on a separate line. The terminal passes only the current exchanges to the installed governor. A continuation is generated for a matching unfinished item, never an answer to an operator question. A question, blocker, staged edit, interrupted turn, STOP control or duplicate delivery ends continuation. Leaving the mode disarms that session. The current adapter expects Echo Autopilot 2.1.0 under the installed Qwen extension on Windows or the Echo Universal checkout on FORGE.
+For multiple tasks, enter `/tasks` and wait for the `task >` prompt. Type or paste one task per line. Enter `/end` on its own line to submit the block, or `/cancel` to discard it. The entire block goes to the model as one request. Lines inside it cannot trigger terminal commands. The terminal passes only the current exchanges to the installed governor. A continuation is generated for a matching unfinished item, never an answer to an operator question. A question, blocker, staged edit, interrupted turn, STOP control or duplicate delivery ends continuation. Leaving the mode disarms that session. The current adapter expects Echo Autopilot 2.1.0 under the installed Qwen extension on Windows or the Echo Universal checkout on FORGE.
 
 ### Windows on QUENCH
 

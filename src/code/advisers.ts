@@ -21,7 +21,8 @@ function answer(source: string, value: unknown) {
   return { ok: true, untrusted: true, output, source };
 }
 
-/** Never render CLI events, diagnostics or tool activity as an answer. */
+/** Parse the original JSON/JSONL before redacting only the verified answer.
+ * Never expose raw events, parser diagnostics or tool activity to the UI. */
 function providerAnswer(provider: Provider, stdout: string) {
   const requested = ADVISER_MODELS[provider];
   const mismatch = new AdviceUnavailable('The adviser did not confirm the requested model or completed turn.');
@@ -108,9 +109,9 @@ export async function advise(line: string, signal?: AbortSignal, host?: Host): P
     if (!crew.advice) return failed('A governed ESH adviser is unavailable.');
     const provider = name === 'astra' ? 'codex' : 'claude';
     const task = 'Give advice only. Do not run tools, inspect files or perform actions.\n\n' + question;
-    const raw = await crew.advice(provider, task, signal);
+    const reply = providerAnswer(provider, await crew.advice(provider, task, signal));
     if (signal?.aborted) return failed('Advice interrupted. Check the ESH ledger before retrying.');
-    return providerAnswer(provider, raw);
+    return reply;
   } catch (error) {
     if (error instanceof AdviceUnavailable) return failed(error.message);
     if (name === 'swarm') return failed('Swarm Brain unavailable or interrupted. No other adviser was called.');

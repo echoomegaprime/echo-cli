@@ -10,7 +10,13 @@ import { runFinisher } from '../src/code/finisher.js';
 
 const state = vi.hoisted(()=>({lines:[] as string[]}));
 vi.mock('node:readline/promises',()=>({
-  createInterface:()=> Object.assign(new EventEmitter(),{close:vi.fn(),question:async()=>state.lines.shift()||'/exit'}),
+  createInterface:()=>{
+    const prompt=Object.assign(new EventEmitter(),{close:vi.fn(),question:async()=>state.lines.shift()||'/exit',
+      setPrompt:vi.fn(),prompt:()=>{queueMicrotask(()=>{
+        if(prompt.listenerCount('line')) prompt.emit('line',state.lines.shift()||'/exit');
+      });}});
+    return prompt;
+  },
 }));
 vi.mock('../src/code/agent.js',async original=>({
   ...await original<typeof import('../src/code/agent.js')>(),runTurn:vi.fn(async()=>({status:'completed'})),
@@ -54,4 +60,20 @@ it('enables only explicit local model tools, never vendor CLIs',async()=>{
   const tools=vi.mocked(runTurn).mock.calls[0][0].tools;
   expect(tools?.instructions()).toContain('echo_services');
   expect(tools?.instructions()).not.toContain('crew start');
+});
+
+it('does not dispatch a task block as a slash command and surfaces unsupported claims',async()=>{
+  vi.mocked(runFinisher).mockClear();
+  vi.mocked(runTurn).mockClear();
+  vi.mocked(runTurn).mockResolvedValueOnce({
+    status:'completed',pending:0,answer:'From a report',sessionId:'test',mode:'read-only',
+    answerVerification:'unverified_model_text',evidence:[],
+    claims:{total:1,verified:0,byKind:{},unverified:[{kind:'url',value:'https://example.org',start:0,end:19}]},
+  });
+  const log=await invoke(['/tasks','/builders 4','Check the plan','/end','/exit'],[]);
+  expect(runFinisher).not.toHaveBeenCalled();
+  expect(runTurn).toHaveBeenCalledOnce();
+  expect(vi.mocked(runTurn).mock.calls[0][0].prompt).toBe('/builders 4\nCheck the plan');
+  expect(log).toContain('1 unverified identifier');
+  expect(log).not.toContain('example.org');
 });

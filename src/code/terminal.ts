@@ -11,6 +11,7 @@ type Reply = Record<string, unknown>;
 const denied = (reason: string) => ({ok:false, reason});
 const id = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const commands = [
+  '/tasks   enter or paste several tasks, then /end or /cancel',
   '/crew probe | list | status ID | output ID | stop ID',
   '/crew start claude:2 codex qcoder -- TASK   (or muse, max 4 active)',
   '/builders [1-4]   /finisher orders | order ID | asks | watch ID',

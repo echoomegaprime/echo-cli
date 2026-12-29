@@ -102,3 +102,57 @@ it('stops before executing a declined read, and bypass only stages an edit',asyn
     expect(existsSync(join(root,'note.txt'))).toBe(false);
   } finally {rmSync(root,{force:true,recursive:true});}
 });
+
+it('keeps a refused Plan proposal recoverable without staging it or asking',async()=>{
+  const {runTurn}=await import('../src/code/agent.js');
+  const {Workspace}=await import('../src/code/workspace.js');
+  const {SessionStore}=await import('../src/code/sessions.js');
+  const {mkdtempSync,rmSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const root=mkdtempSync(join(tmpdir(),'plan-read-'));
+  try {
+    const store=new SessionStore(join(root,'.state')),workspace=new Workspace(root,[store.directory]);
+    const sessionId=store.create(workspace.root,'test').id;
+    const stage=vi.spyOn(workspace,'propose'), ask=vi.fn(async()=>false);
+    const model={next:vi.fn().mockResolvedValueOnce({action:'propose',path:'note.txt',content:'change'})
+      .mockResolvedValueOnce({action:'final',content:'Inspect the affected file first.'})};
+    const result=await runTurn({workspace,store,sessionId,prompt:'Plan this edit',mode:'read-only',model,authorizeAction:ask});
+    expect(result.status).toBe('completed');
+    expect(result.pending).toBe(0);
+    expect(stage).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+    expect(model.next.mock.calls[1][0].at(-1).content).toContain('Read-only task mode refuses');
+    expect(model.next.mock.calls[1][0][0].content).toContain('Shift+Tab');
+  }finally{rmSync(root,{recursive:true,force:true});}
+});
+it('accepts a paste burst as one operator request through readline, and stops on cancellation',async()=>{
+  const {createInterface}=await import('node:readline/promises');
+  const {PassThrough}=await import('node:stream');
+  const {taskBlock}=await import('../src/code/modes.js');
+  const input=new PassThrough(),output=new PassThrough();
+  const prompt=createInterface({input,output,terminal:true});
+  const {plugin,mode}=fixture();
+  const stop=new AbortController();
+  try {
+    mode.select('echo-autopilot');
+    const opening=nextPrompt(mode,prompt,input,stop.signal);
+    input.write('/tasks\r');
+    expect(await opening).toBe('/tasks');
+    const pasted=taskBlock(prompt,stop.signal);
+    input.write('Inspect the docs\r\nRun the tests\r\n/end\r\n');
+    const request=await pasted;
+    expect(request).toBe('Inspect the docs\nRun the tests');
+    plugin.next.mockReturnValue({message:'continue the tests'});
+    const turns=[{prompt:request,answer:'- [x] Inspect the docs\n- [ ] Run the tests'}];
+    expect(mode.next(turns,'completed')).toBe('continue the tests');
+    expect(plugin.next).toHaveBeenCalledWith(turns);
+    const cancelled=taskBlock(prompt,stop.signal);
+    input.write('never submit\r/cancel\r');
+    expect(await cancelled).toBe('');
+    const interrupt=taskBlock(prompt,stop.signal);
+    stop.abort();
+    expect(await interrupt).toBe('');
+    expect(prompt.listenerCount('line')).toBe(0);
+  }finally{prompt.close();input.destroy();output.destroy();}
+});

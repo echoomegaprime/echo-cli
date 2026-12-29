@@ -20,7 +20,7 @@ const tips:Record<ChatMode,string>={
   plan:'Inspect and plan only.',
   'bypass-permissions':'Skip prompts for reads and staging. Applying edits still needs approval.',
   manual:'Confirm each model action.',
-  'echo-autopilot':'Up to 8 governed continuations. Stop on questions or staged edits.',
+  'echo-autopilot':'Use /tasks for multiple items. Up to 8 continuations. Stop on questions or staged edits.',
 };
 const clean=(s:string)=>clip(redact(stripVTControlCharacters(s).replace(/[\p{Cc}\p{Cf}]/gu,' ')),170);
 export class Modes {
@@ -114,4 +114,40 @@ export async function nextPrompt(mode:Modes,prompt:Prompt,input:EventEmitter,sig
   input.on('keypress',switchMode);
   try{return await prompt.question(label(),{signal});}
   finally{input.off('keypress',switchMode);}
+}
+
+/** Collect paste bursts with one persistent listener. Every line is model input,
+ * never a desk command or a response to an approval question. */
+export function taskBlock(prompt: EventEmitter & Pick<Prompt,'setPrompt'|'prompt'>,signal:AbortSignal):Promise<string> {
+  if(signal.aborted) return Promise.resolve('');
+  return new Promise(resolve=>{
+    const lines:string[]=[];
+    let size=0;
+    const finish=(text:string)=>{
+      prompt.off('line',onLine);
+      prompt.off('SIGINT',cancel);
+      prompt.off('close',cancel);
+      signal.removeEventListener('abort',cancel);
+      resolve(text);
+    };
+    const cancel=()=>finish('');
+    const onLine=(line:string)=>{
+      const text=line.trim();
+      if(text==='/cancel'||text==='/exit') return cancel();
+      if(text==='/end') return finish(lines.join('\n'));
+      size+=line.length+1;
+      if(size>100000||lines.length>=1000) {
+        console.log('Task block too large. No tasks sent.');
+        return cancel();
+      }
+      if(text) lines.push(text);
+      prompt.prompt(false);
+    };
+    prompt.on('line',onLine);
+    prompt.once('SIGINT',cancel);
+    prompt.once('close',cancel);
+    signal.addEventListener('abort',cancel,{once:true});
+    prompt.setPrompt('task > ');
+    prompt.prompt(false);
+  });
 }

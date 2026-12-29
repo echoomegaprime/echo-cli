@@ -23,6 +23,7 @@ class Esh:
         if task=='bad receipt': receipt.pop('audit_id')
         if task=='error': receipt.update(ok=False,exit=4,stdout='',stderr='sensitive raw provider logs')
         if task=='empty': receipt['stdout']=''
+        if task=='ordinary': receipt['stdout']='{"result":"Bearer fake-value"}'
         if task=='unsafe': receipt['stdout']='\033[31mhello\033[0m password=[hidden] token=[omit] Bearer [omit] \u202e'
         if task=='wait':
             child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(25)'],start_new_session=True)
@@ -158,6 +159,9 @@ describe.skipIf(process.platform !== 'linux')('Crew with installed CLI stand-ins
     expect(() => crew.start('muse', 'x'.repeat(20000))).toThrow();
     expect(() => crew.start('muse', 'password=' + '[omitted]')).toThrow();
     expect(crew.list()).toHaveLength(0);
+    const ordinary = await finish(crew.start('codex', 'ordinary').id);
+    expect(crew.output(ordinary.id)).toContain('[REDACTED]');
+    expect(JSON.stringify([crew.list(), crew.output(ordinary.id)])).not.toContain('fake-value');
     const { id } = crew.start('codex', 'unsafe');
     await finish(id);
     expect(crew.output(id)).toContain('hello');

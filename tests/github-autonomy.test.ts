@@ -71,6 +71,28 @@ describe('Echo GitHub Autonomy read-only terminal', () => {
     expect((await owner.command('/github accounts'))?.ok).toBe(false);
   });
 
+  it('reconnects after a dropped proxy without replaying the failed request or losing the identity pin', async () => {
+    const first=setup(), next=setup();
+    const dropped={...first.connection,isClosed:false};
+    const connect=vi.fn().mockResolvedValueOnce(dropped).mockResolvedValue(next.connection);
+    const owner=new GitHubAutonomy(connect);
+    const line='/github repo '+repo;
+    expect(await owner.command(line)).toMatchObject({ok:true});
+    dropped.call.mockImplementationOnce(async()=>{ dropped.isClosed=true; throw new Error('dropped'); });
+    expect(await owner.command(line)).toMatchObject({ok:false});
+    expect(connect).toHaveBeenCalledOnce();
+    expect(dropped.call).toHaveBeenCalledTimes(2);
+    next.data.get_repository={...metadata,repository_id:15};
+    expect(await owner.command(line)).toMatchObject({ok:false,reason:expect.stringContaining('identity')});
+    next.data.get_repository=metadata;
+    expect(await owner.command(line)).toMatchObject({ok:true,repositoryId:14});
+    expect(connect).toHaveBeenCalledTimes(2);
+    owner.close();
+    expect(next.connection.close).toHaveBeenCalledOnce();
+    expect((await owner.command(line))?.ok).toBe(false);
+    expect(connect).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects incomplete, duplicate or mismatched account evidence', async () => {
     const {data, owner} = setup();
     for (const rows of [accounts.slice(1), [accounts[1],accounts[1],accounts[2]],

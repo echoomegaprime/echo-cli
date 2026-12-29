@@ -1,4 +1,4 @@
-import { MODES, Modes, allowedAction, nextPrompt } from './modes.js';
+import { MODES, Modes, allowedAction, nextPrompt, taskBlock } from './modes.js';
 import { Autopilot } from './autopilot.js';
 import { registerPrimeCommands } from '../prime/commands.js';
 import { Command, Option } from 'commander';
@@ -161,18 +161,21 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
       console.log('Session '+s.id+'  ·  Shift+Tab or /mode  ·  /desk  ·  /exit');
       console.log('Edits stay staged until separate approval. '+modes.description());
       try { while (!lifetime.signal.aborted) {
-        const text = await nextPrompt(modes,prompt,process.stdin,lifetime.signal);
+        const typed = await nextPrompt(modes,prompt,process.stdin,lifetime.signal);
+        const block=typed.trim()==='/tasks';
+        if(block) console.log('Enter or paste one task per line. Type /end to submit or /cancel to discard.');
+        const text=block ? await taskBlock(prompt,lifetime.signal) : typed;
         const line = text.trim();
-        if (line === '/exit') break;
+        if (!block && line === '/exit') break;
         if (!line) continue;
         try {
-          if(modes.command(line)){console.log(modes.description());continue;}
+          if(!block && modes.command(line)){console.log(modes.description());continue;}
         } catch (error) {
           console.log(displayResult({ok:false,reason:error instanceof Error?error.message:'Mode unavailable.'},colors));
           continue;
         }
-        if (await finisherLine(prompt, builderCommand(line) ?? text)) continue;
-        if (line === '/details') {
+        if (!block && await finisherLine(prompt, builderCommand(line) ?? text)) continue;
+        if (!block && line === '/details') {
           console.log(last ? displayResult(last,colors,true) : 'No previous desk result.');
           continue;
         }
@@ -180,7 +183,7 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
         const signal = AbortSignal.any([turn.signal,lifetime.signal]);
         prompt.on('SIGINT',cancel); process.on('SIGINT',cancel);
         try {
-          const reply = await desk.route(line,signal);
+          const reply = block ? undefined : await desk.route(line,signal);
           if (reply) {
             last = reply;
             console.log(displayResult(reply,colors));
@@ -189,6 +192,11 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
           const turns: Array<{prompt:string;answer:string}>=[];
           let request:string|undefined=text;
           const ask=async (summary:string)=>{
+            // Typeahead while the model was working cannot answer a new question.
+            if(prompt.line) {
+              prompt.write(null,{ctrl:true,name:'a'});
+              prompt.write(null,{ctrl:true,name:'k'});
+            }
             const question='Allow '+summary+'? [y/N] ';
             const reply=await prompt.question(colors?'\x1b[34m'+question+'\x1b[0m':question,{signal});
             return /^(?:y|yes)$/i.test(reply.trim());
@@ -204,6 +212,11 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
             const color=failed?31:/[?？]/.test(content)?34:0;
             console.log(colors && color?'\x1b['+color+'m'+content+'\x1b[0m':content);
             if(result.tools?.calls)console.log(result.tools.calls+' tool calls  ·  /details');
+            const unsupported=result.claims?.unverified.length ?? 0;
+            if(unsupported) {
+              const warning=unsupported+' unverified identifier'+(unsupported===1?'':'s')+'  ·  /details';
+              console.log(colors?'\x1b[33m'+warning+'\x1b[0m':warning);
+            }
             if(!modes.armed || signal.aborted) break;
             turns.push({prompt:request,answer:result.answer});
             request=modes.next(turns,result.status);

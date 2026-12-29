@@ -293,7 +293,10 @@ function display(text: string) {
     .trim()
     .slice(0, 32000);
 }
-function receipt(job: Job, data: string) {
+// Only the requesting advice turn owns its wire reply. It never enters the
+// task output map, status snapshots or diagnostic text.
+interface AdviceTurn { provider: Adviser; reply: string }
+function receipt(job: Job, data: string, advice?: AdviceTurn) {
   const { receipt: r, cancelled } = JSON.parse(data);
   if (
     r?.envelope_version !== 1 ||
@@ -310,8 +313,10 @@ function receipt(job: Job, data: string) {
     task.state = 'gated';
     task.detail = r.verdict === 'gated' ? 'ESH requires a grant for this provider.' : 'ESH denied this request.';
   } else if (r.verdict !== 'allowed') throw new Error();
-  else if (r.ok === true && r.exit === 0 && !r.timed_out && typeof r.stdout === 'string' && display(r.stdout)) {
-    job.output = display(r.stdout);
+  else if (r.ok === true && r.exit === 0 && !r.timed_out && typeof r.stdout === 'string' &&
+           (advice ? r.stdout.trim() : display(r.stdout))) {
+    if (advice) advice.reply = r.stdout;
+    else job.output = display(r.stdout);
     task.state = 'done';
     task.detail = 'Provider returned output. Review as untrusted text.';
   } else if (cancelled && r.exit !== 0) {
@@ -359,7 +364,8 @@ export class Crew {
     if (signal?.aborted) throw new AdviceUnavailable('Advice cancelled before submission.');
     if ((provider !== 'codex' && provider !== 'claude') || !listed(provider))
       throw new AdviceUnavailable('The exact adviser model is missing from the installed CLI catalog.');
-    const task = this.launch(provider, question, provider);
+    const turn: AdviceTurn = { provider, reply: '' };
+    const task = this.launch(provider, question, turn);
     const job = this.lookup(task.id);
     signal?.addEventListener('abort', job.cancel, { once: true });
     if (signal?.aborted) job.cancel();
@@ -367,14 +373,16 @@ export class Crew {
       await job.done;
       if (signal?.aborted) throw new AdviceUnavailable('Advice interrupted. Check the ESH ledger before retrying.');
       if (job.task.state !== 'done') throw new AdviceUnavailable(job.task.detail);
-      return job.output;
+      return turn.reply;
     } finally {
+      turn.reply = '';
       signal?.removeEventListener('abort', job.cancel);
       this.jobs.delete(task.id);
     }
   }
 
-  private launch(provider: CrewProvider, task: string, adviser?: Adviser): CrewTask {
+  private launch(provider: CrewProvider, task: string, advice?: AdviceTurn): CrewTask {
+    const adviser = advice?.provider;
     if (this.closed) throw new Error('Crew is closed.');
     if (!PROVIDERS.includes(provider)) throw new Error('Choose claude, codex, qcoder or muse.');
     if (
@@ -453,12 +461,13 @@ export class Crew {
         } else {
           try {
             if (code !== 0 || overflow) throw new Error();
-            receipt(job, data);
+            receipt(job, data, advice);
           } catch {
             snapshot.state = 'unknown';
             snapshot.detail = 'No valid ESH receipt. Check the ledger before retrying.';
           }
         }
+        data = '';
         resolve();
       });
     });

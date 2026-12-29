@@ -26,6 +26,8 @@ export class StdioMcp implements McpConnection {
   child.on('exit',()=>this.close(new Error('MCP process exited')));
   child.stdin.on('error',()=>this.close(new Error('MCP input closed')));
  }
+ /** Closed transports cannot be reused. Callers decide whether to open a new session for a later request. */
+ get isClosed():boolean{return this.closed;}
  private takePending(id:number){
   const pending=this.pending.get(id);
   if(pending){this.pending.delete(id);pending.cleanup();}

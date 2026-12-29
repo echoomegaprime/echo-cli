@@ -67,7 +67,7 @@ export class EchoServices {
     this.kit=new ToolKit({...DEFAULT_TOOLS,budget:{calls:6,wallMs:30000,resultChars:4000}}, {}, [module]);
   }
 
-  forTurn(): TurnExecutor { return this.kit.forTurn({audience:'owner',localCli:cliReadTool(this)})!; }
+  forTurn(): TurnExecutor { return this.kit.forTurn({audience:'owner',localCli:cliReadTool(this),activeTimeOnly:true})!; }
 
   close() {
     this.lifetime.abort();
@@ -83,11 +83,27 @@ export class EchoServices {
       return await sdkBroker(connection,{search:'sdk_search',read:'sdk_read',invoke:'sdk_invoke'});
     } catch (error) { connection.close(); throw error; }
   }
+  private broker(): SdkBroker | Promise<SdkBroker> {
+    if (this.attached) return this.attached;
+    // Only a later request reconnects. Never replay the read that lost its transport.
+    if (this.connection?.isClosed) {
+      this.connection=undefined;
+      this.opening=undefined;
+    }
+    if (!this.opening) {
+      const attempt=this.open();
+      this.opening=attempt;
+      // A late handshake failure must not evict a replacement already in use.
+      void attempt.catch(()=>{ if (this.opening===attempt) this.opening=undefined; });
+    }
+    return this.opening;
+  }
+
   private async bounded<T>(signal:AbortSignal|undefined, action:(sdk:SdkBroker,stop:AbortSignal)=>Promise<T>):Promise<T> {
     const stop=deadlineSignal(18000,signal?AbortSignal.any([signal,this.lifetime.signal]):this.lifetime.signal);
     try {
       return await abortable(async()=>{
-        const sdk=this.attached ?? await (this.opening??=this.open().catch(error=>{this.opening=undefined;throw error;}));
+        const sdk=await this.broker();
         throwIfAborted(stop);
         return action(sdk,stop);
       },stop);

@@ -83,10 +83,12 @@ class Esh:
         task=kw['stdin']
         home=pathlib.Path.home()
         (home/'seen').write_text(json.dumps(dict(argv=argv,task=task,cwd=cwd,leaked='VENDOR_CREDENTIAL' in os.environ)))
+        text='Rotate Bearer fake-value' if 'compact fixture' in task else 'Advice'
         if '--output-format' in argv:
-            output=json.dumps(dict(is_error=False,result='Advice',modelUsage={'claude-fable-5-2':{'outputTokens':3}}))
+            output=json.dumps(dict(is_error=False,result=text,modelUsage={'claude-fable-5-2':{'outputTokens':3}}),separators=(',',':'))
         else:
-            output='\n'.join(json.dumps(msg) for msg in [dict(type='item.completed',item=dict(type='agent_message',text='Advice')),dict(type='turn.completed')])
+            output='\n'.join(json.dumps(msg,separators=(',',':')) for msg in [dict(type='item.completed',item=dict(type='agent_message',text=text)),dict(type='turn.completed')])
+        if 'malformed fixture' in task: output='broken Bearer fake-value'
         return dict(envelope_version=1,session=session_name,exit=0,ok=True,untrusted=True,
                     audit_id='esh_20261229064201_5f0a9b76',verdict='allowed',stdout=output)
 `;
@@ -130,6 +132,17 @@ describe.skipIf(process.platform!=='linux')('advice through the ESH fixture, no 
       expect(call.argv).toEqual(expect.arrayContaining(['--restricted','--safe-mode','--no-session-persistence','--strict-mcp-config']));
       expect(call.argv[call.argv.indexOf('--tools')+1]).toBe('');
     }
+    expect(crew.list()).toEqual([]);
+  });
+
+  it.each(['/adviseastra','/advisefable'])('parses compact %s output before redacting the text', async command=>{
+    const result=await advise(command+' compact fixture',undefined,crew);
+    expect(result).toMatchObject({ok:true,output:'Rotate [REDACTED]',untrusted:true});
+    expect(JSON.stringify(result)).not.toContain('fake-value');
+    expect(crew.list()).toEqual([]);
+    const bad=await advise(command+' malformed fixture',undefined,crew);
+    expect(bad).toMatchObject({ok:false});
+    expect(JSON.stringify(bad)).not.toContain('fake-value');
     expect(crew.list()).toEqual([]);
   });
 

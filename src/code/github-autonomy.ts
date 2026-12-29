@@ -15,7 +15,7 @@ const shaPattern = /^[a-f0-9]{40}$/;
 const names = {accounts:'echo_github_accounts', repo:'echo_github_get_repository',
   cert:'echo_github_certificate_status', pr:'echo_github_get_pull_request'} as const;
 type Read = keyof typeof names;
-type Owner = McpConnection & {close(): void};
+type Owner = McpConnection & {close(): void; readonly isClosed?: boolean};
 type Target = {owner: string; repo: string};
 const record = (v: unknown): Json => v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Json : {};
 const fail = (action: string, reason: string): Json => ({ok:false, action, reason, untrusted:true});
@@ -154,6 +154,11 @@ export class GitHubAutonomy {
       return fail(action,'Configure ECHO_GITHUB_AUTONOMY_MCP_PROXY with the installed mcp-remote/dist/proxy.js path');
     try {
       const owner = await abortable(() => {
+        // Preserve the repository identity pin across connections. Never replay a failed request.
+        if (this.current?.isClosed) {
+          this.current = undefined;
+          this.session = undefined;
+        }
         this.session ??= this.connect().then(connection => {
           if (this.closed.signal.aborted) { connection.close(); throw mismatch; }
           this.current = connection;
