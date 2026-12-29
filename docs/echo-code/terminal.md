@@ -1,0 +1,49 @@
+# Echo Code terminal
+
+Start in the repository you want to inspect. The standalone binary is `echo-code`. The same terminal is available through the Echo CLI using `echo code`. In a shell where `echo` prints its arguments, use `echo-code` or the Node entry point below.
+
+```sh
+node dist/index.js code desk
+node dist/code-main.js desk crew probe
+node dist/code-main.js chat
+```
+
+On a workstation with the trusted FORGE SSH alias and a previously verified host key, use `echo-code chat --forge-sdk`. This connects the SDK reader to the existing Prime stdio bridge on FORGE on first use. The command runs a fixed Node entry point over SSH in batch mode. The client cannot select an arbitrary remote command or host. Credentials stay at the broker. This option leaves the current model, workspace, GitHub OAuth, Finisher, ESH and local Swarm Brain service on their existing transports. It does not connect a local model to a different inference endpoint.
+
+Use `/desk` to see commands, `/details` for the last result, and `/exit` to close. Desk commands and output stay out of the model conversation. For scripts, use e.g. `echo-code desk --forge-sdk tracker plans FOREMAN`. The script returns JSON and exits with status 2 on a rejected request. Only interactive chat starts agents.
+
+## One task across several agents
+
+```text
+/crew probe
+/crew start claude codex qcoder muse -- Review the staged change and identify missing regression tests.
+/crew list
+/crew status ID
+/crew output ID
+/crew stop ID
+```
+
+Use a count such as `codex:2` to run separate instances. At most four tasks can be active in a terminal. The roster shows separate ESH sessions and short IDs. Probe checks installation only. A launch sends your task and allows the selected provider to inspect the current workspace under its own account and ESH policy. Provider usage may be metered. Review the workspace and task before you start.
+
+Each request uses a fixed provider command and a fresh session. QCoder selects the configured FORGE Qwen 3.8 27B profile on Windows and local port 11501 on FORGE. There is no automatic provider substitution, grant or retry. Inspect the individual receipt with `/crew status ID` then `/details`. Output is untrusted. Stopping a local child cannot retract work already accepted by a remote service. On exit the terminal requests cancellation of its own active crew. Finisher orders have an independent lifetime.
+
+## Finisher and build evidence
+
+| Command | Result |
+| --- | --- |
+| `/builders` | Show the installed Finisher's shared builder count |
+| `/builders 2` | Explicitly set the shared builder count to two, within the existing 1–4 range |
+| `/finisher orders`, `/finisher order ID`, `/finisher asks`, `/finisher watch ID` | Existing native Finisher controls. Ctrl+C leaves a watch |
+| `/tracker plans FILTER`, `/tracker plan ID` | Find plans and read a verified selection, gate, focus and blockers |
+| `/tracker health`, `/tracker court` | Inspect Build Tracker and FOREMAN state |
+| `/hephaestion health`, `/hephaestion describe`, `/hephaestion queue` | Inspect the service or its first ten queue entries |
+| `/certforge health`, `/certforge status RUN_ID`, `/certforge verify RUN_ID` | Read existing certification evidence |
+| `/github help` | Show GitHub Autonomy read commands |
+
+The GitHub Autonomy reader requires the absolute path to a reviewed `mcp-remote/dist/proxy.js` outside the workspace in `ECHO_GITHUB_AUTONOMY_MCP_PROXY`. It uses the fixed OAuth endpoint. `/github status` opens the connection. Use `/github accounts`, `/github repo OWNER/REPO` and `/github cert OWNER/REPO FULL_SHA VERIFICATION_ID`. A PR read needs a compatible read operation in the MCP catalog. The adapter cannot create, approve or merge a PR.
+
+## Memory and fleet
+
+Use `/sdk search TEXT` and `/sdk show echo.capability.id` to inspect the live catalog. A listing alone gives no permission to invoke a capability. Use `/nexus`, `/ecf TEXT`, `/memory TEXT`, `/crystal TEXT`, `/knowledge TEXT`, `/brain TEXT`, `/swarm status` or `/maximalist capabilities` for named reads. `/maximalist result RUN_ID` checks the requested identifier. The Maximalist adapter recognizes the reconstructed profile. `/swarm brain` checks the local worker identity and dependencies on loopback only.
+
+The local Qwen model can request the on-demand discovery and memory tools when the operator explicitly starts `echo-code chat --echo-tools`. This permits sending model-generated queries to the selected broker and returning short excerpts to local inference. The tool budget is six calls per turn. External models cannot enable this option. No model tool starts agents, changes builder counts, answers Finisher questions, writes memory or publishes work. Treat memory as historical evidence, check timestamps and confirm runtime state before acting.

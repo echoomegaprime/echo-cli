@@ -22,7 +22,13 @@ import { collectOwnerReadiness, ownerContracts } from './owners.js';
 import type { RpcRequest } from './mcp.js';
 import { finisherArgs, runFinisher } from './finisher.js';
 
-interface Options { workspace: string; stateDir: string; model: string; endpoint: string; steps: string; session?: string; mode: TaskMode; provider?: ModelId }
+import { Crew } from './crew.js';
+import { EchoServices } from './echo-services.js';
+import { GitHubAutonomy } from './github-autonomy.js';
+import { TerminalDesk, builderCommand, displayResult, safeResult } from './terminal.js';
+import { redactDeep } from './tools/util.js';
+
+interface Options { forgeSdk?: boolean; echoTools?: boolean; workspace: string; stateDir: string; model: string; endpoint: string; steps: string; session?: string; mode: TaskMode; provider?: ModelId }
 /** The one place the CLI builds its Model: qwen = local Ollama (flags as before), claude/gpt/grok = that vendor's own CLI, no fallback. */
 async function selectModel(opts: Options, command: Command) {
   const id = opts.provider ?? 'qwen';
@@ -110,25 +116,79 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
         output(result); if (!['completed', 'pending_approval'].includes(result.status)) process.exitCode = 2;
       } finally { process.off('SIGINT', onInterrupt); }
     });
+  common(code.command('desk [request...]')
+    .description('Read ECHO services without model inference. Try desk crew probe or desk tracker plans.'))
+    .option('--forge-sdk', 'Use the installed SDK bridge on the trusted FORGE SSH host')
+    .action(async (request: string[], opts: Options) => {
+      const desk = new TerminalDesk(new Crew(opts.workspace),new EchoServices(undefined,opts.forgeSdk),new GitHubAutonomy());
+      const abort = new AbortController(), cancel = () => abort.abort();
+      process.once('SIGINT',cancel);
+      try {
+        const line = request.length ? '/'+request.join(' ').replace(/^\//,'') : '/desk';
+        const reply = await desk.route(line,abort.signal,true) ?? {ok:false,reason:'Unknown command. Run echo-code desk for help.'};
+        output(redactDeep(safeResult(reply)));
+        if (!reply.ok) process.exitCode=2;
+      } finally { process.off('SIGINT',cancel); await desk.close(); }
+    });
   common(code.command('chat')
-    .description('Interactive local conversation; use /finisher for the Finisher, /exit to finish'))
+    .description('Interactive conversation. Use /desk for agents and services, /finisher for orders, /exit to finish.'))
+    .option('--forge-sdk', 'Use the installed SDK bridge on the trusted FORGE SSH host')
+    .option('--echo-tools', 'Allow the local Qwen model to request bounded ECHO reads on demand')
     .option('--model <name>', 'Installed local Ollama model', process.env.ECHO_CODE_MODEL || 'qwen2.5-coder:7b')
     .option('--endpoint <origin>', 'Loopback Ollama origin', 'http://127.0.0.1:11434')
     .addOption(new Option('--mode <mode>', 'Mode for every turn in this chat invocation').choices(['read-only', 'propose']).default('read-only'))
     .option('--session <id>', 'Resume a session')
     .addOption(providerOption())
     .action(async (opts: Options, command: Command) => {
+      if (opts.echoTools && opts.provider && opts.provider !== 'qwen') throw new Error('--echo-tools requires the local qwen provider');
       if (!process.stdin.isTTY) throw new Error('Interactive chat needs a terminal; use run for scripts');
       const { workspace, store } = context(opts), { model, name } = await selectModel(opts, command);
       const s = opts.session ? store.get(opts.session) : store.create(workspace.root, name);
       if (s.workspace !== workspace.root || s.model !== name) throw new Error('Resume workspace/model mismatch');
+      const services = new EchoServices(undefined,opts.forgeSdk), desk = new TerminalDesk(new Crew(workspace.root),services,new GitHubAutonomy());
       const prompt = createPrompt({ input: process.stdin, output: process.stdout });
+      const colors = Boolean(process.stdout.isTTY && !process.env.NO_COLOR);
+      const lifetime = new AbortController();
+      const finish = () => { lifetime.abort(); prompt.close(); };
+      const eof = () => lifetime.abort();
+      prompt.once('close',eof);
+      process.once('SIGHUP',finish);
+      process.once('SIGTERM',finish);
+      let last: Record<string,unknown> | undefined;
       output({ sessionId: s.id, mode: opts.mode, approval: 'Edits remain staged; inspect with show and apply with approve in a separate invocation.' });
-      try { for (;;) {
-        const text = await prompt.question('ECHO > '); if (text.trim() === '/exit') break; if (!text.trim()) continue;
-        if (await finisherLine(prompt, text)) continue;
-        output(await runTurn({ workspace, store, sessionId: s.id, model, prompt: text, mode: opts.mode }));
-      } } finally { prompt.close(); }
+      console.log('/desk for agents, memory and build tools   /exit to finish');
+      try { while (!lifetime.signal.aborted) {
+        const text = await prompt.question('ECHO > ',{signal:lifetime.signal});
+        const line = text.trim();
+        if (line === '/exit') break;
+        if (!line) continue;
+        if (await finisherLine(prompt, builderCommand(line) ?? text)) continue;
+        if (line === '/details') {
+          console.log(last ? displayResult(last,colors,true) : 'No previous desk result.');
+          continue;
+        }
+        const turn = new AbortController(), cancel = () => turn.abort();
+        const signal = AbortSignal.any([turn.signal,lifetime.signal]);
+        prompt.on('SIGINT',cancel); process.on('SIGINT',cancel);
+        try {
+          const reply = await desk.route(line,signal);
+          if (reply) {
+            last = reply;
+            console.log(displayResult(reply,colors));
+            continue;
+          }
+          output(await runTurn({ workspace, store, sessionId: s.id, model, prompt: text, mode: opts.mode, signal,
+            ...(opts.echoTools ? {tools:services.forTurn()} : {}) }));
+        } finally { prompt.off('SIGINT',cancel); process.off('SIGINT',cancel); }
+      } } catch (error) {
+        if (!lifetime.signal.aborted) throw error;
+      } finally {
+        prompt.off('close',eof);
+        process.off('SIGHUP',finish);
+        process.off('SIGTERM',finish);
+        finish();
+        await desk.close();
+      }
     });
   const memory = code.command('memory').description('Prepare and verify explicit checkpoints through the existing Fabric owner');
   common(memory.command('prepare <session> <title> <detail>').description('Persist a pending checkpoint locally; no upload or automatic transcript capture'))

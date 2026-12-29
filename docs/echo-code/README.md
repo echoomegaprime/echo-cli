@@ -1,5 +1,7 @@
 # ECHO Code 0.1.0 — local preview
 
+Open the [agent terminal](terminal.md) with `echo-code chat` or `echo code chat`. Type `/desk` for provider sessions, Finisher, build evidence, fleet and on-demand SDK reads.
+
 A small ECHO-native coding assistant built inside the existing ECHO CLI. It runs against an installed local Ollama model and can inspect source, stage an edit, preserve a session and expose read-only source tools over local MCP. It does not need a Meta subscription or API key. Your machine still supplies the computing resources.
 
 Build from the repository with Node >=20:
