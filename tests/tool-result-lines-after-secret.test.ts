@@ -77,6 +77,10 @@ describe('the lines after a credential in a read result', () => {
         '"""Login.\n\nReturns the password:"""\nport = 5432\nx = """doc"""\n'],
       ['a loose quote before an apostrophe',
         `# strips password=' prefix\nport = 5432\n# the users' home\n`],
+      ['a loose quote before a quote in other quotes',
+        `# strips password=" prefix\nport = 5432\ntr -d '"'\nx.join(" ")\n`],
+      ['a loose quote before a string of one space',
+        '# strips password=" prefix\nport = 5432\nx.join(" ")\n'],
     ].map(([kind, text]) => [kind, text, text]),
     ['a label in a string with other quotes',
       `password=${hidden}\ngrep 'password="' config.xml\nport=5432\necho "host=db"\n`,
@@ -102,6 +106,17 @@ describe('the lines after a credential in a read result', () => {
     ['a line break', `"one\n${hidden}"`, `"${marker}"`],
     ['three quotes', `"""\none ${hidden}\n"""`, `"""${marker}"""`],
     ['no closing quote', `"one ${hidden}`, `"${marker}`],
+    ['a call after three quotes', `"""\n${hidden}\n""".strip()`, `"""${marker}""".strip()`],
+    ['a comment after three quotes', `"""\n${hidden}\n"""  # note`, `"""${marker}"""  # note`],
+    ['an argument after three quotes', `"""\n${hidden}\n""", region="x")`,
+      `"""${marker}""", region="x")`],
+    ['an equals sign at its end', `"one\n${hidden}==" ./run.sh`, `"${marker}" ./run.sh`],
+    ['a slash at its end', `"one\n${hidden}/"$HOME/x`, `"${marker}"$HOME/x`],
+    ['another string after it', `"one\n${hidden}==" MODE="a b"`, `"${marker}" MODE="a b"`],
+    ['single quotes and text after it', `'one\n${hidden}-' ./run.sh`, `'${marker}' ./run.sh`],
+    ['a doubled quote inside', `"ab""${hidden}"`, `"${marker}"`],
+    ['a doubled apostrophe inside', `'ab''${hidden}'`, `'${marker}'`],
+    ['doubled quotes around it', `""${hidden}""`, `""${marker}""`],
   ])('stay when a quoted value has %s', async (_kind, value, safe) => {
     const after = `${rest}user="bob"\n`;
     const { fields, everything } = await readTurn(`password=${value}\n${after}`);

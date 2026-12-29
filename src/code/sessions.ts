@@ -32,8 +32,10 @@ const WORD_START = /^[\w#$%&@^~]/;
 const WORD_END = /[\p{L}\p{N}_!?.)#$%&@^~]$/u;
 /** What may follow a label without looking like a value: closing marks only. */
 const AFTER_LABEL = /^[)\]>/.:?!*]*(?=[\s"'`,;}]|$)(?!\s*(?:basic|bearer)\b)/i;
-/** What may follow a closing quote up to the end of its line. */
-const LINE_ENDS = /^[;,)\]} \t\r]*(?:\n|$)/;
+/** A value between doubled quotes, as in a string of VB or CSV: "password=""value""". */
+const DOUBLED = new RegExp(
+  String.raw`(${CREDENTIAL}(?:${NAME_END})?${OPERATOR})(""|'')`
+  + String.raw`(?!\/?>|[\s"',;)}\]])[^\r\n]*?\2`, 'gi');
 const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
 /** The heading that runTurn puts before the JSON text of a read result. */
 const READ_RESULT = 'UNTRUSTED TOOL RESULT (read):\n';
@@ -107,13 +109,33 @@ function openQuote(quotes: Quote[]): Quote | undefined {
     return quote.opens ? quote : undefined;
   }, undefined);
 }
+/** The quote that closes a value; a doubled quote, as in "a""b", is still part of the value. */
+function closing(quotes: Quote[], first: Quote, open: Pick<Quote, 'mark' | 'escapes'>) {
+  const same = quotes.filter(quote => quote.at >= first.at && ends(quote, open));
+  let at = 0;
+  while (same[at + 1] &&
+      same[at + 1].at - same[at + 1].escapes === same[at].at + same[at].mark.length) at += 2;
+  return same.at(at);
+}
+/** True when the rest of the line shows that the quote starts a string there, or stands in one. */
+function opensString(text: string, quotes: Quote[], quote: Quote): boolean {
+  const lineStart = text.lastIndexOf('\n', quote.at), lineEnd = text.indexOf('\n', quote.at);
+  const line = quotes.filter(({ at }) => at > lineStart && (lineEnd < 0 || at < lineEnd));
+  const rest = line.filter(({ at }) => at > quote.at);
+  const outer = openQuote(line.filter(other => other.at < quote.at && !ends(other, quote)));
+  if (outer && rest.some(other => ends(other, outer))) return true;
+  const same = rest.filter(other => ends(other, quote));
+  return same.length % 2 === 1 && (same[0].closes || !same[0].opens);
+}
 /**
  * Redacts the text of a file. redact leaves a quoted value readable when it starts with a space or
  * spans lines, so such a value goes before it. A quote inside a string that is open on its line may
- * end that string, as in "password=". A value takes further lines only when the next quote looks
- * like a closing one. In doubt the lines stay, because the reader is told that the file is complete.
+ * end that string, as in "password=". A value takes further lines unless the next quote starts a
+ * string of its own, as in user="bob". Those lines stay, because the reader is told that the file
+ * is complete.
  */
-function redactFile(text: string): string {
+function redactFile(source: string): string {
+  const text = source.replace(DOUBLED, '$1$2[REDACTED]$2');
   const quotes = quotesIn(text);
   let safe = '', at = 0;
   for (const match of text.matchAll(ASSIGNED)) {
@@ -126,15 +148,17 @@ function redactFile(text: string): string {
     // Three quotes may also end a string that was opened on an earlier line.
     const outer = openQuote(before.filter(quote => quote.at > lineStart)) ??
       (mark.length === 3 ? openQuote(before.filter(quote => quote.mark === mark)) : undefined);
-    const end = quotes.find(quote => quote.at >= from &&
+    const first = quotes.find(quote => quote.at >= from &&
       (ends(quote, { mark, escapes }) || outer !== undefined && ends(quote, outer)));
-    if (outer && (!end || ends(end, outer))) continue;
+    if (outer && (!first || ends(first, outer))) continue;
+    const end = first && closing(quotes, first, { mark, escapes });
     const lineEnd = from + text.slice(from).search(/\r?\n|$/);
     let stop = lineEnd, next = lineEnd;
     // An apostrophe after a word looks like a closing quote, so a space after the first one is doubt.
-    const closesLines = (quote: Quote) => quote.mark === mark &&
-      (mark !== "'" || !/[ \t]/.test(text.slice(from, from + 1))) &&
-      (!quote.opens && quote.closes || LINE_ENDS.test(text.slice(quote.at + mark.length)));
+    const spaced = /[ \t]/.test(text.slice(from, from + 1));
+    const closesLines = (quote: Quote) => quote.mark === mark && (mark !== "'" || !spaced) &&
+      (!quote.opens && quote.closes ||
+        (quote.closes || !spaced) && !opensString(text, quotes, quote));
     if (end && (end.at < lineEnd || closesLines(end))) {
       stop = end.at - escapes; next = end.at + mark.length;
     } else if (AFTER_LABEL.test(text.slice(from))) continue;
