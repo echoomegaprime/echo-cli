@@ -44,6 +44,40 @@ export function parseAction(value: unknown): Action {
 const redactModelText = (text: string): string => text
   .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2/gi, '$1$2[REDACTED]$2');
 const redactModelValue = (text: string): string => redact(redactModelText(text));
+const SECRET_LABEL = String.raw`(?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*`;
+/** A quoted value goes up to its closing quote, also when that quote is on a later line. */
+const QUOTED_VALUE = new RegExp(
+  `(${SECRET_LABEL})` + String.raw`(["'])(?![\s.,;:)}"'])`
+  + String.raw`(?:(?:\\[^\r\n]|(?!\2)[^\\\r\n])+|(?:(?!\2)[\s\S])+)\2`, 'gi');
+/** The last backslash of a value without quotes, which redact leaves when a quote follows it. */
+const STRAY_BACKSLASH = new RegExp(
+  `(${SECRET_LABEL}` + String.raw`\[REDACTED\])\\(?=["'])`, 'gi');
+const redactEnvelopeText = (text: string): string =>
+  redact(text.replace(QUOTED_VALUE, '$1$2[REDACTED]$2')).replace(STRAY_BACKSLASH, '$1');
+/** A string in JSON text, together with its field name when it has one. */
+const JSON_STRING = /("[^"\\]*(?:\\.[^"\\]*)*"\s*:\s*)?"[^"\\]*(?:\\.[^"\\]*)*"/g;
+function redactJsonString(token: string, name = ''): string {
+  // A field that is itself named like a credential is hidden by its name.
+  const probe = name + '"x"';
+  if (redact(probe) !== probe) return redact(token);
+  const value = JSON.parse(token.slice(name.length)) as string, clean = redactEnvelopeText(value);
+  return clean === value ? token : name + JSON.stringify(clean);
+}
+/**
+ * Redacts the content of a final action. An enhancement is JSON text with a text field: its strings are
+ * decoded first, because an escaped line break would read as part of the value before it.
+ */
+export function redactFinalContent(content: string, redactPlain = redact): string {
+  const start = content.indexOf('{'), end = content.lastIndexOf('}') + 1;
+  try {
+    const json = content.slice(start, end), envelope = JSON.parse(json) as { text?: unknown };
+    if (typeof envelope.text === 'string') {
+      return redactPlain(content.slice(0, start)) + json.replace(JSON_STRING, redactJsonString)
+        + redactPlain(content.slice(end));
+    }
+  } catch { /* plain text answer */ }
+  return redactPlain(content);
+}
 function redactParsed(value: unknown): unknown {
   if (typeof value === 'string') return redactModelValue(value);
   if (Array.isArray(value)) return value.map(redactParsed);
@@ -114,7 +148,10 @@ export class LocalModel implements Model {
     try {
       const parsed = JSON.parse(response.message.content);
       const original = parseAction(parsed);
-      const action = original.action === 'propose' ? original : parseAction(redactParsed(parsed));
+      const action = original.action === 'propose' ? original
+        : original.action === 'final'
+          ? { ...original, content: redactFinalContent(original.content, redactModelValue) }
+          : parseAction(redactParsed(parsed));
       const reported = typeof response.model === 'string' && response.model.length > 0 && response.model.length <= 150 ? response.model : null;
       this.last = { requested: this.model, model: reported, reported: reported !== null };
       return action;
