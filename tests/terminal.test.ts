@@ -123,3 +123,10 @@ it('keeps adviser requests in the interactive terminal, apart from model tools a
   expect(advice).toHaveBeenCalledOnce();
   expect(services.command).not.toHaveBeenCalled();
 });
+
+it('sends multiline agent input as one task, including lines that look like commands',async()=>{
+  const {desk,crew}=fixture();
+  const task='inspect the report\n/finisher do something';
+  await desk.route('/crew start codex -- '+task);
+  expect(crew.start.mock.calls).toEqual([['codex',task]]);
+});

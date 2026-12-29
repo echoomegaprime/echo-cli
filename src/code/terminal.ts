@@ -110,7 +110,7 @@ export class TerminalDesk {
         return task.state==='unknown' ? {ok:false,reason:task.detail,crew:[task]} : {ok:true,crew:[task]};
       }
     }
-    const match = /^\/crew\s+start\s+([\w: ]+?)\s+--\s+(.+)$/.exec(line);
+    const match = /^\/crew\s+start\s+([\w: ]+?)\s+--\s+(.+)$/s.exec(line);
     if (!match) return denied('Use /crew start claude codex:2 muse -- TASK, /crew probe or /crew list.');
     const providers: CrewProvider[] = [];
     for (const token of match[1].split(/\s+/)) {

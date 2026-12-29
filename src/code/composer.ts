@@ -6,6 +6,8 @@ import type { Modes } from './modes.js';
 import { redact } from './workspace.js';
 
 export interface Submission { text:string; literal:boolean }
+// Keep the provenance of a typed agent prefix through stash and history.
+type Draft=Submission & {prefix?:number};
 const fresh=():ViewState=>({text:'',at:0,hint:'',selected:0,menu:true,offset:0,help:false,stash:false});
 const up=(n:number)=>n>0?'\x1b['+n+'A':'';
 const segments=new Intl.Segmenter(undefined,{granularity:'grapheme'});
@@ -16,10 +18,12 @@ export class Composer {
   readonly secondary=new PassThrough();
   private phase:'busy'|'edit'|'tasks'|'approve'='busy';
   private state=fresh();
-  private history:Submission[]=[];
+  private history:Draft[]=[];
+  private prefix=0;
+  private askingTask=false;
   private index=0;
-  private draft?:Submission;
-  private stash?:Submission;
+  private draft?:Draft;
+  private stash?:Draft;
   private literal=false;
   private paste?:string;
   private pasteTarget?:string;
@@ -87,12 +91,28 @@ export class Composer {
     try{return await read();}
     finally{this.phase='busy';}
   }
+  async readAgentTask(provider:string,signal:AbortSignal):Promise<string>{
+    if(signal.aborted||this.closed)return '';
+    this.idle();
+    this.output.write(paint(this.color,'94',provider+' task (Enter submits, empty cancels)')+'\r\n');
+    this.askingTask=true;
+    const reply=this.read(()=>undefined);
+    const abort=()=>this.complete({text:'',literal:true},false);
+    signal.addEventListener('abort',abort,{once:true});
+    try{
+      const value=await reply;
+      return signal.aborted||this.closed?'':value.text;
+    }finally{signal.removeEventListener('abort',abort);}
+  }
   read(details:()=>string|undefined){
     if(this.closed)return Promise.resolve({text:'/exit',literal:false});
     this.phase='edit';this.overflow=false;this.lastCtrl=0;this.lastEsc=0;
     this.state=fresh();
-    this.state.stash=!!this.stash;
-    this.literal=false;
+    this.state.stash=!this.askingTask&&!!this.stash;
+    this.state.menu=!this.askingTask;
+    this.literal=this.askingTask;
+    this.prefix=0;
+    this.pasteTarget=undefined;
     this.draft=undefined;
     this.details=details;
     this.index=this.history.length;
@@ -108,7 +128,7 @@ export class Composer {
       up(screen.length-1-cursor)+'\x1b['+x+'C\x1b[?25h');
     this.y=cursor;
   }
-  private complete(value:Submission,show=true){
+  private complete(value:Draft,show=true){
     if(!this.resolve)return;
     clearImmediate(this.redraw);
     this.redraw=undefined;
@@ -122,15 +142,29 @@ export class Composer {
       const rows=sanitized.split('\n');
       this.output.write(paint(this.color,'1;36','❯ ')+rows[0].slice(0,240)+
         (rows[0].length>240?'…':'')+(rows.length>1?'  [+'+(rows.length-1)+' lines]':'')+'\r\n');
-      if (sanitized===value.text && (this.history.at(-1)?.text!==value.text || this.history.at(-1)?.literal!==value.literal)){
+      const last=this.history.at(-1);
+      if (!this.askingTask && sanitized===value.text && (last?.text!==value.text || last?.literal!==value.literal || last?.prefix!==value.prefix)){
         this.history.push(value);
         if(this.history.length>100)this.history.shift();
       }
     }
-    resolve(value);
+    this.askingTask=false;
+    resolve({text:value.text,literal:value.literal});
   }
-  private current(){return {text:this.state.text,literal:this.literal};}
-  private set(value:Submission){
+  private current():Draft{return {text:this.state.text,literal:this.literal,prefix:this.prefix};}
+  // Only a complete typed alias and its typed separator can route pasted data.
+  // Any later edit to that prefix permanently makes this draft literal.
+  private markArgument(){
+    const s=this.state;
+    if(!this.literal&&!this.prefix)this.prefix=/^ *\/(?:claude|codex|qcoder|muse)[ \n]/i.exec(s.text.slice(0,s.at))?.[0].length??0;
+    if(!this.prefix)this.literal=true;
+    s.menu=false;
+  }
+  private changingAt(at:number){
+    if(at<this.prefix){this.prefix=0;this.literal=true;this.state.menu=false;}
+  }
+  private set(value:Draft){
+    this.prefix=value.prefix??0;
     this.state.text=value.text;
     this.literal=value.literal;
     this.state.at=value.text.length;
@@ -140,6 +174,7 @@ export class Composer {
   private insert(part:string){
     const s=this.state;
     if(s.text.length+part.length>MAX_PROMPT_CHARS){s.hint='Input too long · limit '+MAX_PROMPT_CHARS;this.overflow=true;return;}
+    this.changingAt(s.at);
     s.text=s.text.slice(0,s.at)+part+s.text.slice(s.at);
     s.at+=part.length;s.selected=0;s.menu=!this.literal;s.help=false;
   }
@@ -154,7 +189,8 @@ export class Composer {
         }
         this.pasteCancelledAt=Date.now();
         this.paste='';this.pasteTarget=undefined;
-        if(this.phase==='edit'){this.state.hint='Paste cancelled · Ctrl+C again to exit';this.schedule();}
+        if(this.askingTask)this.complete({text:'',literal:true},false);
+        else if(this.phase==='edit'){this.state.hint='Paste cancelled · Ctrl+C again to exit';this.schedule();}
         else if(this.phase==='busy')this.cancel();
         else if(this.phase==='tasks'||!this.approvalDone){
           this.approvalDone=true;this.secondary.write('\x03');
@@ -174,7 +210,7 @@ export class Composer {
       this.paste=undefined;
       if(this.pasteTarget!==this.phase)return;
       if(this.phase==='edit'){
-        this.literal=true;this.state.details=undefined;
+        this.markArgument();this.state.details=undefined;
         if(oversize){this.overflow=true;this.state.hint='Paste too long · Ctrl+U to discard';}else this.insert(pasted);this.schedule();
       }else if(this.phase==='tasks'){
         if(!oversize&&!/(^|\n)\s*\/(?:end|exit|cancel)\s*($|\n)/.test(pasted)&&pasted.length<=MAX_PROMPT_CHARS)
@@ -205,9 +241,14 @@ export class Composer {
     const s=this.state;
     if(!ctrl('c'))this.lastCtrl=0;
     s.hint='';
+    if(this.askingTask){
+      if(ctrl('c')||name==='escape'||(ctrl('d')&&!s.text))return this.complete({text:'',literal:true},false);
+      if(ctrl('u')){this.set({text:'',literal:true});this.overflow=false;return;}
+      if(ctrl('s')||ctrl('o')||name==='up'||name==='down'||name==='tab')return;
+    }
     if(ctrl('c')){
       if(!s.text && Date.now()-this.lastCtrl<1600)return this.complete({text:'/exit',literal:false},false);
-      this.lastCtrl=Date.now();this.state=fresh();this.literal=false;this.overflow=false;
+      this.lastCtrl=Date.now();this.state=fresh();this.literal=false;this.prefix=0;this.overflow=false;
       this.state.hint='Ctrl+C again to exit';return;
     }
     if(ctrl('d')&&!s.text)return this.complete({text:'/exit',literal:false},false);
@@ -233,7 +274,7 @@ export class Composer {
       try{this.mode.cycle();}catch{s.hint='Disarm unconfirmed';}
       return;
     }
-    if(ch==='?'&&!s.text){s.help=!s.help;return;}
+    if(!this.askingTask&&ch==='?'&&!s.text){s.help=!s.help;return;}
     if(ctrl('s')){
       const old=this.stash;
       this.stash=s.text?this.current():undefined;
@@ -254,7 +295,7 @@ export class Composer {
     if(name==='return'||name==='enter'){
       if(k.meta||s.text.endsWith('\\')){
         if(!k.meta){s.text=s.text.slice(0,-1);s.at=s.text.length;}
-        this.literal=true;this.insert('\n');return;
+        this.insert('\n');this.markArgument();return;
       }
       if(this.overflow){s.hint='Input exceeded limit · Ctrl+U to discard';return;}
       if(menu.length && s.selected>0){this.set({text:'/'+menu[s.selected][0]+' ',literal:false});return;}
@@ -262,14 +303,14 @@ export class Composer {
     }
     if(ctrl('a')||name==='home')s.at=0;
     else if(ctrl('e')||name==='end')s.at=s.text.length;
-    else if(ctrl('k'))s.text=s.text.slice(0,s.at);
+    else if(ctrl('k')){this.changingAt(s.at);s.text=s.text.slice(0,s.at);}
     else if(name==='backspace'||name==='left'){
       const prev=segments.segment(s.text).containing(s.at-1)?.index??0;
-      if(name==='backspace')s.text=s.text.slice(0,prev)+s.text.slice(s.at);
+      if(name==='backspace'){this.changingAt(prev);s.text=s.text.slice(0,prev)+s.text.slice(s.at);}
       s.at=prev;s.selected=0;
     }else if(name==='delete'||name==='right'||ctrl('d')){
       const next=s.at+(segments.segment(s.text).containing(s.at)?.segment.length??0);
-      if(name==='right')s.at=next;else s.text=s.text.slice(0,s.at)+s.text.slice(next);
+      if(name==='right')s.at=next;else {this.changingAt(s.at);s.text=s.text.slice(0,s.at)+s.text.slice(next);}
       s.selected=0;
     }else if(ch&&!k.ctrl&&!k.meta&&!/[\p{Cc}\p{Cf}]/u.test(ch))this.insert(ch);
   };

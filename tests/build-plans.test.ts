@@ -116,3 +116,31 @@ it('refuses partial assignments and questions that arrive while confirming the t
   expect(config.allow).toHaveBeenCalledOnce();
   expect(team.start).not.toHaveBeenCalled();
 });
+
+it('retries only failed roles with fresh approval and does not resubmit a successful assessment',async()=>{
+  const {team,svc,queue,config}=fixture();
+  const planner=vi.fn(async()=>({id:'echo-code-'+'d'.repeat(32),base:'c'.repeat(40),verdict:'done',summary:'Verified'}));
+  const app=new PlanDirector(team,svc,queue,1,3,planner);
+  const base=team.status.getMockImplementation()!;
+  team.status.mockImplementation(key=>{const task=base(key);if(key==='0')task.state='gated';return task;});
+  queue.mockResolvedValueOnce({ok:true,agents:4,busy:0,available:4,asks:0,active:[],total:0});
+  let turn=0;
+  config.log.mockImplementation(msg=>{if(String(msg).startsWith('Watching')&&++turn<=2)config.ready.mockReturnValue(false);});
+  await app.run(id,config);
+  config.ready.mockReturnValue(true);
+  await app.run(id,config);
+  expect(team.start.mock.calls.map(call=>call[0])).toEqual(['claude','codex','qcoder','muse','claude']);
+  expect(config.allow).toHaveBeenCalledTimes(2);
+  expect(planner).toHaveBeenCalledOnce();
+});
+it('no longer reports failed or interrupted work as completed',async()=>{
+  const {team,signal,director,config}=fixture();
+  team.status.mockImplementation(key=>{const task=team.list()[Number(key)];task.state='failed';return task;});
+  expect((await director.run(id,config)).ok).toBe(false);
+  team.status.mockImplementation(key=>{signal.abort();return team.list()[Number(key)];});
+  expect((await director.run(id,config)).ok).toBe(false);
+  const retry={...config,signal:new AbortController().signal,allow:vi.fn(async()=>false)};
+  expect((await director.run(id,retry)).ok).toBe(false);
+  expect(retry.allow).toHaveBeenCalledWith(expect.stringMatching(/unconfirmed/));
+  expect(team.start).toHaveBeenCalledTimes(8);
+});

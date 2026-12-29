@@ -7,8 +7,8 @@ import { record } from './tools/util.js';
 
 // Fixed FORGE planner. Input is a bounded JSON record on stdin, never shell text.
 // Use a separate snapshot for this proposal. No queue/merge/answer API is used.
-const objectiveProgram = String.raw`
-import json, os, sys, tempfile, subprocess, pathlib, uuid
+export const objectiveProgram = String.raw`
+import json, os, sys, tempfile, subprocess, pathlib, signal, uuid
 base=pathlib.Path("/mnt/forge_nvme2t/finisher-code")
 sys.path.insert(0,str(base/"intake"))
 import planner
@@ -17,18 +17,32 @@ if p["github"]!="echoomegaprime/build-tracker": raise SystemExit(2)
 request=json.loads(sys.stdin.buffer.read(8192))
 if request["id"]!="build-tracker-canonical-master": raise SystemExit(2)
 os.umask(0o077)
-with tempfile.TemporaryDirectory(prefix="echo-review-",dir=base/"tmp") as work:
-    planner.READ=pathlib.Path(work)
-    try:
-        result=planner.objective(p,"Read-only assessment of the named Build Tracker objective. No execution or permission implied. "+json.dumps(request))
-    finally:
-        place=planner.READ/p["id"]
-        if (place/".git").exists():
-            subprocess.run(["git","-C",p["repository"],"worktree","remove",str(place)],stdout=subprocess.DEVNULL,timeout=20)
-    artifact=planner.OUT/("echo-code-"+uuid.uuid4().hex+".json")
-    with artifact.open("x") as out: json.dump(result,out)
-    d=result["decision"]
-    print(json.dumps({"id":artifact.stem,"base":result["base"],"verdict":d["verdict"],"summary":(d.get("owner_question") or d.get("title") or d.get("reason") or "")[:500]}))
+# The POSIX process group and the remote timeout both stop us with SIGTERM.
+# Defer signals over allocation so every created directory has a cleanup path.
+stops={signal.SIGTERM,signal.SIGHUP}
+def cancel(signum, frame):
+    raise SystemExit(128+signum)
+for sig in stops: signal.signal(sig,cancel)
+previous=signal.pthread_sigmask(signal.SIG_BLOCK,stops)
+planner.READ=pathlib.Path(tempfile.mkdtemp(prefix="echo-review-",dir=base/"tmp"))
+place=planner.READ/p["id"]
+try:
+    signal.pthread_sigmask(signal.SIG_SETMASK,previous)
+    result=planner.objective(p,"Read-only assessment of the named Build Tracker objective. No execution or permission implied. "+json.dumps(request))
+finally:
+    # A repeated stop must not interrupt cleanup. Never recursively discard a
+    # dirty snapshot, even if only ignored files were added. Preserve it for review.
+    signal.pthread_sigmask(signal.SIG_BLOCK,stops)
+    if (place/".git").is_file():
+        dirty=subprocess.check_output(["git","-C",str(place),"status","--porcelain","--ignored","--untracked-files=all"],timeout=3)
+        if dirty: raise RuntimeError("Snapshot changed, retained for review")
+        subprocess.run(["git","-C",p["repository"],"worktree","remove",str(place)],check=True,stdout=subprocess.DEVNULL,timeout=4)
+    planner.READ.rmdir()
+    signal.pthread_sigmask(signal.SIG_SETMASK,previous)
+artifact=planner.OUT/("echo-code-"+uuid.uuid4().hex+".json")
+with artifact.open("x") as out: json.dump(result,out)
+d=result["decision"]
+print(json.dumps({"id":artifact.stem,"base":result["base"],"verdict":d["verdict"],"summary":(d.get("owner_question") or d.get("title") or d.get("reason") or "")[:500]}))
 `;
 export function proposalSummary(output:string){
   const value=record(JSON.parse(output));
@@ -50,7 +64,7 @@ export async function planObjective(id:string,gate:string,objective:string,signa
   const args=win?['-T','-a','-x','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',
     '-o','ClearAllForwardings=yes','-o','ConnectTimeout=6','forge',
     "/usr/bin/timeout --kill-after=8s 340s /usr/bin/python3 -I -B -c '"+objectiveProgram.replaceAll("'","'\\''")+"'"]:['-I','-B','-c',objectiveProgram];
-  const env:NodeJS.ProcessEnv=win?{SystemRoot:system,PATH:join(system,'System32'),USERPROFILE:home}:
+  const env:NodeJS.ProcessEnv=win?{SystemRoot:system,ProgramData:process.env.ProgramData,PATH:join(system,'System32'),USERPROFILE:home}:
     {HOME:home,PATH:join(home,'.local','bin')+':/usr/local/bin:/usr/bin:/bin',LANG:'C.UTF-8'};
   return new Promise(resolve=>{
     const child=spawn(file,args,{cwd:home,env,shell:false,detached:!win,windowsHide:true,stdio:['pipe','pipe','ignore']});

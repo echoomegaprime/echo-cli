@@ -50,6 +50,69 @@ describe('Echo Code terminal, with actual key decoding and approval readline',()
     expect(t.governor.leave).toHaveBeenCalledOnce();
   });
 
+  it.each(['claude','codex','qcoder','muse'])('pastes only the argument of a typed /%s',async provider=>{
+    const t=terminal(), reply=t.read();
+    const text='/'+provider+' ';
+    t.send(text+paste('review\r\n/work')+enter);
+    const submission=await reply;
+    expect(submission).toEqual({text:text+'review\n/work',literal:false});
+    expect(agentIntent(submission.text)).toEqual({provider,task:'review\n/work'});
+    const whole=t.read();
+    t.send(paste(text+'review')+enter);
+    expect(await whole).toEqual({text:text+'review',literal:true});
+  });
+
+  it.each(['claude','codex','qcoder','muse'])('takes a multiline paste at the bare /%s task prompt only after Enter',async provider=>{
+    const t=terminal(), ctrl=new AbortController();
+    let done=false;
+    const task=t.editor.readAgentTask(provider,ctrl.signal).then(text=>{done=true;return text;});
+    t.send(paste('first\r\n/auto\r\nyes\r'));
+    await repaint();
+    expect(done).toBe(false);
+    expect(t.mode.current).toBe('plan');
+    t.send(enter+'yes\r');
+    expect(await task).toBe('first\n/auto\nyes\n');
+    const approval=t.editor.secondaryInput('approve',()=>t.prompt.question('Approve? '));
+    t.send(paste('yes\r')+'n\r');
+    expect(await approval).toBe('n');
+    const empty=t.read();
+    t.send('\x1b[A\r');
+    expect(await empty).toEqual({text:'',literal:false});
+  });
+
+  it('keeps continued agent requests together but disarms an edited prefix, even from history',async()=>{
+    const t=terminal(), first=t.read();
+    t.send('/claude first\\\rsecond\r');
+    expect(await first).toEqual({text:'/claude first\nsecond',literal:false});
+    const continued=t.read();
+    t.send('/codex\\\r'+paste('inspect')+enter);
+    expect(await continued).toEqual({text:'/codex\ninspect',literal:false});
+    const second=t.read();
+    t.send('/muse '+paste('/work')+enter);
+    expect(await second).toEqual({text:'/muse /work',literal:false});
+    const third=t.read();
+    t.send('\x1b[A\x01'+'\x1b[3~'.repeat(6)+enter);
+    expect(await third).toEqual({text:'/work',literal:true});
+    for(const value of ['/cla'+paste('ude do this'),'/work '+paste('status'),'/claude \x01'+paste('/auto ')]){
+      const next=t.read();t.send(value+enter);
+      expect(await next).toMatchObject({literal:true});
+    }
+  });
+
+  it('discards cancelled agent drafts and quarantines trailing input through the next prompt',async()=>{
+    const t=terminal(), controller=new AbortController();
+    const task=t.editor.readAgentTask('codex',controller.signal);
+    t.send(start+'discard');
+    controller.abort();
+    expect(await task).toBe('');
+    const next=t.read();
+    t.send('/work\r'+end+'fresh\r');
+    expect(await next).toEqual({text:'fresh',literal:false});
+    const cancel=t.editor.readAgentTask('claude',new AbortController().signal);
+    t.send('stop\x03');
+    expect(await cancel).toBe('');
+  });
+
   it('keeps pasted agents, Finisher commands and mode changes literal through history recall',async()=>{
     const t=terminal(), pending=t.read();
     t.send(start.slice(0,3));t.send(start.slice(3));

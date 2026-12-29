@@ -58,11 +58,17 @@ describe('Finisher build-plan snapshot',()=>{
       active:[{id,state,project:'build-tracker'}]});
   });
 
+  it('accepts a new Finisher project without admitting paths or unbounded labels',async()=>{
+    replies.orders=[{...active,project:'echo-new-product'},{...active,id:second,state:'done',project:'other-repo'}];
+    expect(await planFinisher()).toMatchObject({ok:true,active:[{id,project:'echo-new-product'}]});
+    if(process.platform==='win32') expect(spawn.mock.calls[0][2].env.ProgramData).toBe(process.env.ProgramData);
+  });
+
   it('rejects stale, duplicate, malformed or unrecognized order summaries',async()=>{
     for (const bad of [
       [],[active,active],[{...active,id:id.slice(0,-1)}],[{...active,id:id+'-more'}],
       [{...active,state:'open pending'}],[{...active,state:'done'}],[{...active,state:'asks'}],
-      [{...active,project:'private'}],[{...active,project:'echo-cli/../../other'}],
+      [{...active,project:'private\nname'}],[{...active,project:'echo-cli/../../other'}],
       [{...active,kind:'unknown'}],[{...active,id:second}],
     ]) {
       replies.orders=bad;

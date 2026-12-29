@@ -62,7 +62,7 @@ Lowercase works too. Only the typed question goes to the adviser. Advice does no
 
 The signed-in owner's local Qwen session in Prime uses the same reader in process when the server already has its SDK broker and the MCP tool family is enabled. A model can request e.g. `{"action":"tool","tool":"echo_cli","args":{"operation":"plan","query":"build-tracker-canonical-master"}}`. This uses one of the turn's tool calls. Returned data is untrusted and bounded. The reader exposes plan lookup, queue status, certification evidence, fleet health and SDK metadata. It accepts no shell command or provider prompt. Member, vendor and automatically routed turns do not receive this tool. No new HTTP route is needed.
 
-For the local operator on FORGE with the pinned 27B gateway already running, start the same model directly.
+Interactive chat defaults to FORGE Qwen 3.8 27B on loopback port 11501. On QUENCH use the verified launcher below. A different explicit model or ECHO_CODE_MODEL retains the local Ollama port unless an endpoint is provided. To select the installed gateway explicitly on FORGE, use the following command.
 
 ```sh
 node dist/code-main.js chat --endpoint http://127.0.0.1:11501 --model huihui_ai/Qwen3.8-abliterated:27b --echo-tools
@@ -102,4 +102,4 @@ Echo shows the gate, next objective, blockers and Finisher activity. One confirm
 
 The watch checks for changes every 45 seconds, with up to eight distinct objectives per confirmation. It stops for a hold, missing evidence, a decision, completion or an interrupt. Esc and Ctrl+C stop this group. A remote assessment may finish after disconnection. Check FORGE before retrying. Use /claude, /codex, /qcoder or /muse to give a single agent a task.
 
-Shift+Tab cycles modes while preserving the draft. Use /auto, /plan, /bypass, /manual or /autopilot to select a mode. Type ? for shortcuts. Tab completes slash commands. Pasted commands and multiline input are treated as text.
+Shift+Tab cycles modes while preserving the draft. Use /auto, /plan, /bypass, /manual or /autopilot to select a mode. Type ? for shortcuts. Tab completes slash commands. A pasted command is text. Type an agent alias followed by a space to paste task text, or paste into its task prompt. If a run is interrupted or gated, check existing work before using /work again. A fresh confirmation covers the missing roles only.

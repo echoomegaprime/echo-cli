@@ -100,3 +100,17 @@ it('keeps the session open when a turn rejects and preserves code tabs',async()=
   expect(log).toContain('Prompt or step budget invalid');
   expect(log).toContain('\tmake test\tend');
 });
+
+it('selects the pinned FORGE 27B for plain interactive chat and respects an explicit override',async()=>{
+  const original=process.env.ECHO_CODE_MODEL;
+  try{
+    delete process.env.ECHO_CODE_MODEL;
+    vi.mocked(runTurn).mockClear();
+    await invoke(['inspect'],[]);
+    expect(vi.mocked(runTurn).mock.calls[0][0].model).toMatchObject({model:'huihui_ai/Qwen3.8-abliterated:27b',endpoint:{port:'11501'}});
+    await invoke(['inspect'],['--model','fixture']);
+    expect(vi.mocked(runTurn).mock.calls[1][0].model).toMatchObject({model:'fixture',endpoint:{port:'11434'}});
+  }finally{
+    if(original!==undefined)process.env.ECHO_CODE_MODEL=original;
+  }
+});

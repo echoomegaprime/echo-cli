@@ -15,7 +15,7 @@ export type FinisherView =
 const program = '/home/forge/.local/bin/finisher';
 const byteLimit = 512 * 1024;
 const orderId = /^(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-(?:[01]\d|2[0-3])[0-5]\d[0-5]\d-[a-f0-9]{4}$/;
-const projects = new Set(['echo-cli','build-tracker','echo-landman']);
+const projectName=/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 const unavailable = 'Finisher activity could not be verified. Existing work may still be active.';
 
 /** Only the three machine-readable queries. No paths from the workspace, no
@@ -30,7 +30,7 @@ function read(verb:'status'|'orders'|'asks', signal:AbortSignal):Promise<unknown
     const args=windows ? ['-T','-a','-x','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',
       '-o','ClearAllForwardings=yes','-o','ConnectTimeout=6','forge',program,verb,'--json'] : [verb,'--json'];
     const env:NodeJS.ProcessEnv=windows
-      ? {SystemRoot:system,PATH:join(system,'System32'),USERPROFILE:home}
+      ? {SystemRoot:system,ProgramData:process.env.ProgramData,PATH:join(system,'System32'),USERPROFILE:home}
       : {PATH:'/usr/bin:/bin',HOME:home,LANG:'C.UTF-8'};
     const child=spawn(command,args,{cwd:home,env,windowsHide:true,shell:false,detached:!windows,stdio:['ignore','pipe','ignore']});
     let finished=false,size=0;
@@ -55,7 +55,7 @@ function read(verb:'status'|'orders'|'asks', signal:AbortSignal):Promise<unknown
     child.stdout.on('data',(chunk:Buffer)=>{
       if (finished) return;
       size+=chunk.length;
-      if (size>byteLimit) return stop();
+      if (size>(verb==='orders'?8*byteLimit:byteLimit)) return stop();
       chunks.push(chunk);
     });
     child.once('close',code=>{
@@ -83,7 +83,7 @@ function snapshot(rawStatus:unknown, orders:unknown, asks:unknown):FinisherView 
   check(finisher===null || typeof finisher==='string');
   check(Array.isArray(builders) && builders.length<=64);
   check(Array.isArray(status.orders) && status.orders.length<=64);
-  check(Array.isArray(orders) && orders.length<=1024 && Array.isArray(asks) && asks.length<=256);
+  check(Array.isArray(orders) && orders.length<=8192 && Array.isArray(asks) && asks.length<=256);
   const lanes=new Set<number>();
   for (const raw of builders) {
     const {lane,state}=record(raw);
@@ -110,7 +110,7 @@ function snapshot(rawStatus:unknown, orders:unknown, asks:unknown):FinisherView 
   for (const raw of orders) {
     const {id,kind,project,state}=record(raw);
     check(kind==='order' && typeof id==='string' && orderId.test(id) && !seen.has(id));
-    check(typeof project==='string' && projects.has(project));
+    check(typeof project==='string' && projectName.test(project));
     seen.add(id);
     if (state==='open' || state==='asks' || state==='needs a look') {
       check(live.get(id)===state);

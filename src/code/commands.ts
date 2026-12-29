@@ -140,12 +140,14 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
     .option('--forge-sdk', 'Use the installed SDK bridge on the trusted FORGE SSH host')
     .option('--work-plans', 'Open the canonical Build Tracker plan. Ask before dispatching agents.')
     .option('--echo-tools', 'Allow the local Qwen model to request bounded ECHO reads on demand')
-    .option('--model <name>', 'Installed local Ollama model', process.env.ECHO_CODE_MODEL || 'qwen2.5-coder:7b')
-    .option('--endpoint <origin>', 'Loopback Ollama origin', 'http://127.0.0.1:11434')
+    .option('--model <name>', 'Interactive model', process.env.ECHO_CODE_MODEL || 'huihui_ai/Qwen3.8-abliterated:27b')
+    .option('--endpoint <origin>', 'Loopback model origin. Other models default to local Ollama.', 'http://127.0.0.1:11501')
     .addOption(new Option('--mode <mode>', 'Initial mode. Shift+Tab cycles at the prompt.').choices(['read-only', 'propose', ...MODES]).default('read-only'))
     .option('--session <id>', 'Resume a session')
     .addOption(providerOption())
     .action(async (opts: Options, command: Command) => {
+      if(command.getOptionValueSource('endpoint')==='default'&&opts.model!=='huihui_ai/Qwen3.8-abliterated:27b')
+        opts.endpoint='http://127.0.0.1:11434';
       if (opts.echoTools && opts.provider && opts.provider !== 'qwen') throw new Error('--echo-tools requires the local qwen provider');
       if (!process.stdin.isTTY) throw new Error('Interactive chat needs a terminal; use run for scripts');
       const { workspace, store } = context(opts), { model, name } = await selectModel(opts, command);
@@ -221,7 +223,8 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
               const active=modes.current==='echo-autopilot';
               if(!await confirm((active?'':'Enable Echo Autopilot for this session? ')+message))return false;
               if(!active)modes.select('echo-autopilot');
-              return modes.ready();
+              if(!modes.ready())throw new Error('Echo Autopilot is held or stopped. No agents started.');
+              return true;
             };
             last=await director.run(work,{signal,allow,ready:()=>modes.ready(),log:message=>{
               const text=String(safeResult(message));
@@ -233,7 +236,7 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
           let commandLine=line;
           if(agent){
             const askTask=()=>prompt.question(paint(colors,'94',agent.provider+' task (empty cancels) ❯ '),{signal});
-            const task=agent.task??(await (composer?composer.secondaryInput('approve',askTask):askTask())).trim();
+            const task=agent.task??(await (composer?composer.readAgentTask(agent.provider,signal):askTask())).trim();
             if(!task)continue;
             commandLine='/crew start '+agent.provider+' -- '+task;
           }
