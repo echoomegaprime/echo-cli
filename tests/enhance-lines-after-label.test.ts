@@ -67,6 +67,42 @@ const texts = [
   ['a quoted label between other quoted words',
     'Put "Password:" above "Email:".\nUse a "blue" theme.',
     'Put "Password:" above "Email:".\nUse a "blue" theme.'],
+  ['a list of quoted labels',
+    'Use labels ["Email:", "Password:"] in order.\nUse a "blue" theme.',
+    'Use labels ["Email:", "Password:"] in order.\nUse a "blue" theme.'],
+  ['a quoted label before a full stop',
+    'Label it "Password:".\nUse a blue theme.',
+    'Label it "Password:".\nUse a blue theme.'],
+  ['a quoted label before a full stop and a later quoted word',
+    'Label it "Password:".\nUse a "blue" theme.',
+    'Label it "Password:".\nUse a "blue" theme.'],
+  ['a quoted label in round brackets',
+    'Add a label ("Password:")\nUse a blue theme.',
+    'Add a label ("Password:")\nUse a blue theme.'],
+  ['a label in single quotes and a later apostrophe',
+    "Label it 'Password:'.\nDon't use 'blue'.",
+    "Label it 'Password:'.\nDon't use 'blue'."],
+  ['a label in Markdown code marks',
+    'Add a label (`Password:`).\nUse a blue theme.',
+    'Add a label (`Password:`).\nUse a blue theme.'],
+  ['a single-quoted value that starts with a space',
+    "Set password: ' hunter2' now.\nThen stop.",
+    "Set password: '[REDACTED]' now.\nThen stop."],
+  ['a single-quoted value that starts with a comma',
+    "Don't set password: ',hunter2' now.\nThen stop.",
+    "Don't set password: '[REDACTED]' now.\nThen stop."],
+  ['a value in triple quotes',
+    'Set password: """hunter2""" now.\nThen stop.',
+    'Set password: """[REDACTED]""" now.\nThen stop.'],
+  ['a label without a value before a sentence',
+    'Create a login form.\nPassword:\nUse a blue theme.',
+    'Create a login form.\nPassword:\nUse a blue theme.'],
+  ['labels without values in a list of fields',
+    'Password:\nEmail:\nConfirm password:\n- Use a blue theme.',
+    'Password:\nEmail:\nConfirm password:\n- Use a blue theme.'],
+  ['a value on the line after its label',
+    'Password:\nhunter2\nThen stop.',
+    'Password:\n[REDACTED]\nThen stop.'],
   ['no credential label',
     'Create a form.\n\n- Use "blue".\n\t- Save to C:\\new\\temp.',
     'Create a form.\n\n- Use "blue".\n\t- Save to C:\\new\\temp.'],
@@ -83,12 +119,15 @@ describe('enhance keeps the lines after a credential label', () => {
     expect(JSON.stringify(result)).not.toMatch(/hunter2|new-login/);
   });
 
-  it.each(providers)('%s: a list of quoted labels does not join the next line', async provider => {
-    const text = 'Use labels ["Email:", "Password:"] in order.\nUse a "blue" theme.';
-    const result = await enhance(provider, JSON.stringify({ text, added }));
-    expect(result.text).toMatch(/^Use labels \["Email:", "Password:"/);
-    expect(result.text).toMatch(/ in order\.\nUse a "blue" theme\.$/);
-    expect(result.added).toEqual(added);
+  it.each(providers)('%s: keeps quoted labels and hides values in the additions', async provider => {
+    const labels = ['a label ("Password:")', 'the labels ["Email:", "Password:"]'];
+    const content = JSON.stringify({
+      text: 'Create a login form.', added: [...labels, 'the example password: "hunter2"'],
+    });
+    const result = await enhance(provider, content);
+    expect(result.text).toBe('Create a login form.');
+    expect(result.added).toEqual([...labels, 'the example password: "[REDACTED]"']);
+    expect(result.addedSource).toBe('model');
   });
 
   it.each(providers)('%s: hides a private key that runs into the additions', async provider => {

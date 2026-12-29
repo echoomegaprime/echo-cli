@@ -213,7 +213,8 @@ export class PromptEnhancer {
   let parsed:ReturnType<typeof parseEnhancement>,added:string[],warnings:string[]=[];
   if(!forBuild){
    parsed=parseEnhancement(redactFinalContent(action.content),text);
-   added=parsed.added.map(a=>redact(a));
+   // Already redacted with the envelope; a second plain pass would damage a quoted label such as ("Password:").
+   added=parsed.added;
   }
   else{
    // Parse first: the build redactor's header rule runs to the end of a line and would swallow the JSON envelope.

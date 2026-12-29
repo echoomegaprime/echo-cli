@@ -48,37 +48,50 @@ const redactModelValue = (text: string): string => redact(redactModelText(text))
 const KEY_BLOCK = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
 const SECRET_LABEL =
   String.raw`(?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*`;
-/**
- * A quoted value goes up to its closing quote, also when that quote is on a later line.
- * After a single quote, which may be an apostrophe, a space or a closing mark starts no value.
- */
+const LABEL = new RegExp(SECRET_LABEL, 'gi');
+/** A quoted value goes up to its closing quote, also when that quote is on a later line. */
 const QUOTED_VALUE = new RegExp(
-  `(${SECRET_LABEL})` + String.raw`(["'])(?!(?<=')[\s.,;:)}"'])`
+  `(${SECRET_LABEL})` + String.raw`("""|'''|["'])`
   + String.raw`(?:(?:\\[^\r\n]|(?!\2)[^\\\r\n])+|(?:(?!\2)[\s\S])+)\2`, 'gi');
+/** Set after a label without a value. No plain value starts with a comma, so redact stops there. */
+const NO_VALUE = ',￿';
+/** The line after a label is not its value: a list item, a heading, another label or a sentence. */
+const OWN_LINE =
+  /^(?:(?:[-*•]|#+|\d+[.)])[ \t]|\p{Lu}[\p{L}'’-]*(?::(?=\s|$)|,?[ \t]+\S))/u;
+/** Marks that close a label in brackets or Markdown, as in (Password:). */
+const CLOSING_MARKS = /^[)\]>*_`”’»]+[.,:;!?]*(?=\s|$)/;
+/** A single quote inside a word is an apostrophe. */
+const QUOTE_MARK: Partial<Record<string, RegExp>> = { '"': /"/, "'": /(?<!\p{L})'|'(?!\p{L})/u };
+const VALUE_START = /^[\p{L}\p{N}_#$%&@^~]/u;
 /** Text between two quoted parts: no word touches the quote before it or the quote after it. */
 const BETWEEN_QUOTES = /^[^\p{L}\p{N}_#$%&@^~][\s\S]*(?<![\p{L}\p{N}_!?.)#$%&@^~])$/u;
 /** The quote after a label may also close a quoted label, as in "Password:". In doubt it is a value. */
-function hideQuotedValues(text: string): string {
-  let safe = '', at = 0, match: RegExpExecArray | null;
-  QUOTED_VALUE.lastIndex = 0;
-  while ((match = QUOTED_VALUE.exec(text)) !== null) {
-    const [whole, label, quote] = match, start = match.index + label.length;
-    const quotes = (part: string): number => part.split(quote).length - 1;
-    if (BETWEEN_QUOTES.test(whole.slice(label.length + 1, -1))
-      && quotes(text.slice(0, start)) % 2 === 1 && quotes(text.slice(start + 1)) % 2 === 0) {
-      QUOTED_VALUE.lastIndex = start + 1;
-      continue;
-    }
-    safe += `${text.slice(at, start)}${quote}[REDACTED]${quote}`;
-    at = QUOTED_VALUE.lastIndex;
-  }
-  return safe + text.slice(at);
+function closesQuotedLabel(before: string, rest: string): boolean {
+  const quote = QUOTE_MARK[rest.charAt(0)];
+  if (!quote) return false;
+  const label = before.split(quote).at(-1) ?? '', open = before.length - label.length - 1;
+  if (open < 0 || /^[\s,;:.!?)\]}+]/.test(label)
+    || /[\p{L}\p{N}]/u.test(before.charAt(open - 1))) return false;
+  const [next, ...more] = rest.slice(1).split(quote);
+  if (!more.length) return !VALUE_START.test(next);
+  // A later single quote may be a plural possessive, so it says nothing about this one.
+  if (rest.startsWith("'")) return next !== '' && !VALUE_START.test(next);
+  return more.length % 2 === 0 && BETWEEN_QUOTES.test(next);
+}
+function markEmptyLabels(text: string): string {
+  return text.replace(LABEL, (label: string, at: number) => {
+    const before = text.slice(0, at + label.length), rest = text.slice(before.length);
+    const empty = /[\r\n]\s*$/.test(label) && OWN_LINE.test(rest)
+      || /[=:]$/.test(label) && CLOSING_MARKS.test(rest) || closesQuotedLabel(before, rest);
+    return empty ? label + NO_VALUE : label;
+  });
 }
 /** The last backslash of a value without quotes, which redact leaves when a quote follows it. */
 const STRAY_BACKSLASH = new RegExp(
   `(${SECRET_LABEL}` + String.raw`\[REDACTED\])\\(?=["'])`, 'gi');
 const redactEnvelopeText = (text: string): string =>
-  redact(hideQuotedValues(text)).replace(STRAY_BACKSLASH, '$1');
+  redact(markEmptyLabels(text).replace(QUOTED_VALUE, '$1$2[REDACTED]$2'))
+    .replace(STRAY_BACKSLASH, '$1').replaceAll(NO_VALUE, '');
 /** A string in JSON text, together with its field name when it has one. */
 const JSON_STRING = /("[^"\\]*(?:\\.[^"\\]*)*"\s*:\s*)?"[^"\\]*(?:\\.[^"\\]*)*"/g;
 function redactJsonString(token: string, name = ''): string {
