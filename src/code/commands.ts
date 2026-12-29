@@ -15,7 +15,7 @@ import { Workspace } from './workspace.js';
 import { LocalModel } from './model.js';
 import { DEFAULT_MODELS, MODEL_IDS, ModelRouter, buildModel, localModelMatches, sessionModelName } from './model-factory.js';
 import type { ModelId } from './model-factory.js';
-import { runTurn } from './agent.js';
+import { MAX_PROMPT_CHARS, runTurn } from './agent.js';
 import type { TaskMode } from './agent.js';
 import { listCheckpoints, prepareCheckpoint, syncCheckpoint } from './continuity.js';
 import type { ContinuityInvoker } from './continuity.js';
@@ -122,7 +122,7 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
     .description('Read ECHO services without model inference. Try desk crew probe or desk tracker plans.'))
     .option('--forge-sdk', 'Use the installed SDK bridge on the trusted FORGE SSH host')
     .action(async (request: string[], opts: Options) => {
-      const desk = new TerminalDesk(new Crew(opts.workspace),new EchoServices(undefined,opts.forgeSdk),new GitHubAutonomy());
+      const desk = new TerminalDesk(new Crew(opts.workspace),new EchoServices(undefined,opts.forgeSdk),new GitHubAutonomy(undefined,opts.workspace));
       const abort = new AbortController(), cancel = () => abort.abort();
       process.once('SIGINT',cancel);
       try {
@@ -147,7 +147,7 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
       const { workspace, store } = context(opts), { model, name } = await selectModel(opts, command);
       const s = opts.session ? store.get(opts.session) : store.create(workspace.root, name);
       if (s.workspace !== workspace.root || s.model !== name) throw new Error('Resume workspace/model mismatch');
-      const services = new EchoServices(undefined,opts.forgeSdk), desk = new TerminalDesk(new Crew(workspace.root),services,new GitHubAutonomy());
+      const services = new EchoServices(undefined,opts.forgeSdk), desk = new TerminalDesk(new Crew(workspace.root),services,new GitHubAutonomy(undefined,workspace.root));
       const modes = new Modes(opts.mode,new Autopilot(workspace.root,s.id,store.directory),!opts.provider || opts.provider==='qwen');
       const prompt = createPrompt({ input: process.stdin, output: process.stdout });
       const colors = Boolean(process.stdout.isTTY && !process.env.NO_COLOR);
@@ -162,10 +162,10 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
       console.log('Edits stay staged until separate approval. '+modes.description());
       try { while (!lifetime.signal.aborted) {
         const typed = await nextPrompt(modes,prompt,process.stdin,lifetime.signal);
-        const block=typed.trim()==='/tasks';
+        const block=typed.trim().toLowerCase()==='/tasks';
         if(block) console.log('Enter or paste one task per line. Type /end to submit or /cancel to discard.');
         const text=block ? await taskBlock(prompt,lifetime.signal) : typed;
-        const line = text.trim();
+        const line = block?text.trim():text.trim().replace(/^\/[a-zA-Z-]+(?=\s|$)/,v=>v.toLowerCase());
         if (!block && line === '/exit') break;
         if (!line) continue;
         try {
@@ -174,7 +174,7 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
           console.log(displayResult({ok:false,reason:error instanceof Error?error.message:'Mode unavailable.'},colors));
           continue;
         }
-        if (!block && await finisherLine(prompt, builderCommand(line) ?? text)) continue;
+        if (!block && await finisherLine(prompt, builderCommand(line) ?? line)) continue;
         if (!block && line === '/details') {
           console.log(last ? displayResult(last,colors,true) : 'No previous desk result.');
           continue;
@@ -187,6 +187,10 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
           if (reply) {
             last = reply;
             console.log(displayResult(reply,colors));
+            continue;
+          }
+          if(text.length>MAX_PROMPT_CHARS) {
+            console.log(displayResult({ok:false,reason:'Prompt exceeds '+MAX_PROMPT_CHARS+' characters. No request sent.'},colors));
             continue;
           }
           const turns: Array<{prompt:string;answer:string}>=[];
@@ -222,6 +226,8 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
             request=modes.next(turns,result.status);
             if(request) console.log('Echo Autopilot  ·  continuation '+turns.length+'/8  ·  Ctrl+C to stop');
           }
+        } catch(error) {
+          if(!signal.aborted) console.log(displayResult({ok:false,reason:error instanceof Error?error.message:'Turn failed.'},colors));
         } finally { prompt.off('SIGINT',cancel); process.off('SIGINT',cancel); }
       } } catch (error) {
         if (!lifetime.signal.aborted) throw error;

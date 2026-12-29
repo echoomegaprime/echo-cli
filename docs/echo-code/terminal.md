@@ -84,7 +84,11 @@ Press **Shift+Tab** while typing in the main prompt or enter `/mode NAME`. The p
 
 The existing `read-only` and `propose` flags remain available as Plan and Auto. `/mode bypass`, `/mode echo autopilot`, `/autopilot on` and `/autopilot off` are accepted. An unavailable or paused governor is shown as held. Changing modes never overrides ESH, tool scopes, secret exclusions or signed approvals.
 
-For multiple tasks, enter `/tasks` and wait for the `task >` prompt. Type or paste one task per line. Enter `/end` on its own line to submit the block, or `/cancel` to discard it. The entire block goes to the model as one request. Lines inside it cannot trigger terminal commands. The terminal passes only the current exchanges to the installed governor. A continuation is generated for a matching unfinished item, never an answer to an operator question. A question, blocker, staged edit, interrupted turn, STOP control or duplicate delivery ends continuation. Leaving the mode disarms that session. The current adapter expects Echo Autopilot 2.1.0 under the installed Qwen extension on Windows or the Echo Universal checkout on FORGE.
+For multiple tasks, enter `/tasks` and wait for the `task >` prompt. Type or paste one task per line. Enter `/end` on its own line to submit the block, or `/cancel` to discard it. The entire block goes to the model as one request. Each prompt accepts up to 12,000 characters. A block also has a 1,000-line limit and is discarded in full if too long. Unknown slash commands stay local. Lines inside it cannot trigger terminal commands. The terminal passes only the current exchanges to the installed governor. A continuation is generated for a matching unfinished item, never an answer to an operator question. A question, blocker, staged edit, interrupted turn, STOP control or duplicate delivery ends continuation. Leaving the mode disarms that session. The current adapter expects Echo Autopilot 2.1.0 under the installed Qwen extension on Windows or the Echo Universal checkout on FORGE.
+
+### Verify the governor
+
+Run `npm run test:autopilot-live` on an installed seat. This integration check exercises the actual engine and its STOP controls with a separate temporary state store. A missing engine fails the check. The portable Vitest suite tests only the host protocol and cannot establish engine readiness. Report both results separately.
 
 ### Windows on QUENCH
 

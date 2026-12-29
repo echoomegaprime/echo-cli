@@ -137,10 +137,33 @@ export function responseFor(id: string, raw: unknown, params:Fields): unknown {
       'ready_capability_count','degraded_capability_ids','run_id','phase','done','status','result']);
   } else if (id === 'echo.buildtracker.history') {
     result=rows(raw,['actor','msg','ts'],limit);
-  } else {
-    if (id === 'echo.buildtracker.panel' && (!Array.isArray(body.plans) ||
-        (params.plan_id && record(body.selected).id !== params.plan_id)))
+  } else if (id === 'echo.buildtracker.panel') {
+    const selected=record(body.selected);
+    if (!Array.isArray(body.plans) || (params.plan_id && (selected.id !== params.plan_id || redact(String(selected.id)) !== selected.id)))
       throw new ServiceError('Build Tracker did not return the requested plan.');
+    // Keep only searchable headers until the local filter has seen every SDK row.
+    // Generic projection and compaction would silently discard late matches.
+    const plans:Fields[]=[];
+    for (const rawPlan of body.plans) {
+      const row=record(rawPlan);
+      if (typeof row.id !== 'string' || !textId.test(row.id) || redact(row.id)!==row.id) continue;
+      const header:Fields={id:row.id};
+      for (const key of ['name','builder','current_gate']) {
+        const value=row[key];
+        if (typeof value==='string' || typeof value==='number')
+          header[key]=clean(value,typeof value==='string' ? value.length : 1200);
+      }
+      plans.push(header);
+    }
+    const partial=plans.length!==body.plans.length || body.truncated===true || body.partial===true ||
+      body.has_more===true || [body.total,body.total_plans,body.count].some(n=>typeof n==='number' && n>plans.length);
+    const panel:Fields={plans,partial};
+    if (params.plan_id) {
+      const fields=pick(selected,['name','status','builder','current_gate','focus','blockers','progress','deps']);
+      panel.selected={id:selected.id,...record(fitted(project(fields),64000))};
+    }
+    return panel;
+  } else {
     if (params.run_id && body.run_id !== params.run_id) throw new ServiceError('Certification run identity mismatch.');
     result=body;
   }

@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from 'node:util';
 import type { EventEmitter } from 'node:events';
+import { MAX_PROMPT_CHARS } from './agent.js';
 import type { Action } from './model.js';
 import { redact } from './workspace.js';
 import { clip } from './tools/util.js';
@@ -67,7 +68,9 @@ export class Modes {
     if(match[1].toLowerCase()==='mode'){
       if(input)this.select(input==='bypass'?'bypass-permissions':input);
     } else if(input==='on') this.select('echo-autopilot');
-    else if(input==='off'||input==='stop')this.select('manual');
+    else if(input==='off'||input==='stop'){
+      if(this.current==='echo-autopilot') this.select('manual');
+    }
     else if(input && input!=='status') throw new Error('Use /autopilot on, off or status.');
     return true;
   }
@@ -77,7 +80,7 @@ export class Modes {
     if(!last.answer.trim()||/[?？]/.test(last.answer))return;
     try {
       const {message,reason}=this.plugin.next(turns);
-      if(message?.trim()&&message.length<=12000&&!turns.some(turn=>turn.prompt===message))return message;
+      if(message?.trim()&&message.length<=MAX_PROMPT_CHARS&&!turns.some(turn=>turn.prompt===message))return message;
       if(reason) this.notice=clean(reason);
     } catch {this.armed=false;this.notice='held · governor unavailable';}
   }
@@ -93,7 +96,10 @@ export async function allowedAction(mode:ChatMode,action:Action,ask:(summary:str
       action.action==='tool' ? action.tool+' '+JSON.stringify(action.args) :
       action.action==='tools' ? 'run '+JSON.stringify(action.calls) :
       action.action==='search' ? 'search for '+action.query : action.action+' '+action.path;
-    return ask(clean(summary));
+    // Never ask for consent to an abbreviated or redacted batch.
+    const visible=redact(stripVTControlCharacters(summary).replace(/[\p{Cc}\p{Cf}]/gu,' '));
+    if(visible!==summary) throw new Error('Action withheld because its approval text contains hidden or sensitive content.');
+    return ask(visible);
   }
   return true;
 }
@@ -122,7 +128,7 @@ export function taskBlock(prompt: EventEmitter & Pick<Prompt,'setPrompt'|'prompt
   if(signal.aborted) return Promise.resolve('');
   return new Promise(resolve=>{
     const lines:string[]=[];
-    let size=0;
+    let size=0,overflow=false;
     const finish=(text:string)=>{
       prompt.off('line',onLine);
       prompt.off('SIGINT',cancel);
@@ -134,13 +140,16 @@ export function taskBlock(prompt: EventEmitter & Pick<Prompt,'setPrompt'|'prompt
     const onLine=(line:string)=>{
       const text=line.trim();
       if(text==='/cancel'||text==='/exit') return cancel();
-      if(text==='/end') return finish(lines.join('\n'));
-      size+=line.length+1;
-      if(size>100000||lines.length>=1000) {
-        console.log('Task block too large. No tasks sent.');
-        return cancel();
+      if(text==='/end') return finish(overflow?'':lines.join('\n'));
+      if(text&&!overflow){
+        size+=text.length+(lines.length?1:0);
+        if(size>MAX_PROMPT_CHARS||lines.length>=1000) {
+          // Drain the rest of the paste so it cannot become a new command.
+          overflow=true;
+          lines.length=0;
+          console.log('Task block too large. Limit '+MAX_PROMPT_CHARS+' characters or 1000 lines. Discarding through /end.');
+        } else lines.push(text);
       }
-      if(text) lines.push(text);
       prompt.prompt(false);
     };
     prompt.on('line',onLine);

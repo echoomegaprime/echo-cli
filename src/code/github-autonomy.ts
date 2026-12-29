@@ -1,6 +1,6 @@
 import { deadlineSignal } from '../deadline.js';
 import { realpathSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, relative } from 'node:path';
+import { dirname, isAbsolute, relative, sep } from 'node:path';
 import { abortable, throwIfAborted } from './cancellation.js';
 import { redact } from './workspace.js';
 import { StdioMcp } from '../prime/stdio.js';
@@ -22,13 +22,17 @@ const fail = (action: string, reason: string): Json => ({ok:false, action, reaso
 const mismatch = new Error('GitHub evidence did not match the request');
 
 /** Only an operator-selected, installed OAuth proxy. No shell, token files, PATs, arbitrary URL or command text. */
-async function connectProxy(): Promise<Owner> {
+async function connectProxy(workspace: string): Promise<Owner> {
   const configured = process.env.ECHO_GITHUB_AUTONOMY_MCP_PROXY;
   if (!configured || !isAbsolute(configured)) throw new Error();
   const proxy = realpathSync(configured);
-  const rel = relative(realpathSync(process.cwd()), proxy);
-  if (!/(?:^|[/\\])mcp-remote[/\\]dist[/\\]proxy\.js$/.test(proxy) ||
-      !(isAbsolute(rel) || /^\.\.[/\\]/.test(rel)) || !statSync(proxy).isFile()) throw new Error();
+  if (!/(?:^|[/\\])mcp-remote[/\\]dist[/\\]proxy\.js$/.test(proxy) || !statSync(proxy).isFile()) throw new Error();
+  // --workspace may select a different tree from the process launch directory.
+  for (const root of [process.cwd(), workspace]) {
+    const directory = realpathSync(root);
+    const rel = relative(directory, proxy);
+    if (!statSync(directory).isDirectory() || !(isAbsolute(rel) || rel.startsWith('..' + sep))) throw new Error();
+  }
   return StdioMcp.connect({command:process.execPath, cwd:dirname(proxy),
     args:[proxy, endpoint, '--transport', 'http-only', '--silent']}, 30000);
 }
@@ -121,7 +125,7 @@ export class GitHubAutonomy {
   private readonly closed = new AbortController();
   private readonly identities = new Map<string, {id:number; node:unknown}>();
 
-  constructor(private readonly connect: () => Promise<Owner> = connectProxy) {}
+  constructor(private readonly connect?: () => Promise<Owner>, private readonly workspace = process.cwd()) {}
 
   close(): void {
     if (this.closed.signal.aborted) return;
@@ -150,7 +154,7 @@ export class GitHubAutonomy {
 
     const cancel = deadlineSignal(45000, signal ? AbortSignal.any([this.closed.signal, signal]) : this.closed.signal);
     if (cancel.aborted) return fail(action,'GitHub read cancelled');
-    if (this.connect === connectProxy && !process.env.ECHO_GITHUB_AUTONOMY_MCP_PROXY)
+    if (!this.connect && !process.env.ECHO_GITHUB_AUTONOMY_MCP_PROXY)
       return fail(action,'Configure ECHO_GITHUB_AUTONOMY_MCP_PROXY with the installed mcp-remote/dist/proxy.js path');
     try {
       const owner = await abortable(() => {
@@ -159,7 +163,7 @@ export class GitHubAutonomy {
           this.current = undefined;
           this.session = undefined;
         }
-        this.session ??= this.connect().then(connection => {
+        this.session ??= (this.connect ? this.connect() : connectProxy(this.workspace)).then(connection => {
           if (this.closed.signal.aborted) { connection.close(); throw mismatch; }
           this.current = connection;
           return connection;

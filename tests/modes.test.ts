@@ -156,3 +156,44 @@ it('accepts a paste burst as one operator request through readline, and stops on
     expect(prompt.listenerCount('line')).toBe(0);
   }finally{prompt.close();input.destroy();output.destroy();}
 });
+
+it('Shift+Tab retains text and cursor position on a real terminal readline',async()=>{
+  const {createInterface}=await import('node:readline/promises');
+  const {PassThrough}=await import('node:stream');
+  const input=new PassThrough(),output=new PassThrough();
+  const prompt=createInterface({input,output,terminal:true});
+  const {mode}=fixture();
+  const stop=new AbortController();
+  try {
+    const answer=nextPrompt(mode,prompt,input,stop.signal);
+    input.write('draft lead');
+    input.write('\x1b[D');
+    const position=prompt.cursor;
+    expect(position).toBe(9);
+    for(let i=0;i<5;i++){
+      input.write('\x1b[Z');
+      expect(prompt.line).toBe('draft lead');
+      expect(prompt.cursor).toBe(position);
+    }
+    expect(mode.current).toBe('plan');
+    input.write('X\r');
+    expect(await answer).toBe('draft leaXd');
+  }finally{stop.abort();prompt.close();input.destroy();output.destroy();}
+});
+it('shows the last argument of a long Manual batch, and refuses hidden text',async()=>{
+  const calls=[{tool:'echo_services',args:{operation:'ecf',query:'x'.repeat(495)}},
+    {tool:'echo_cli',args:{operation:'plan',query:'Exact-End-ID'}}];
+  const ask=vi.fn(async(_summary:string)=>true);
+  expect(await allowedAction('manual',{action:'tools',calls},ask)).toBe(true);
+  expect(ask.mock.calls[0][0]).toContain(JSON.stringify(calls));
+  await expect(allowedAction('manual',{action:'read',path:'a\u202eb'},ask)).rejects.toThrow('withheld');
+  expect(ask).toHaveBeenCalledOnce();
+});
+it('keeps Plan read-only when stopping an already inactive governor',()=>{
+  const {mode}=fixture();
+  for(const command of ['/autopilot off','/autopilot stop']){
+    expect(mode.command(command)).toBe(true);
+    expect(mode.current).toBe('plan');
+    expect(mode.task).toBe('read-only');
+  }
+});

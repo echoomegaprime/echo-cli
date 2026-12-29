@@ -12,6 +12,7 @@
     "build:hud": "npm --prefix hud ci --no-audit --no-fund && npm --prefix hud run build",
     "dev": "tsx src/index.ts",
     "lint": "eslint src/",
+    "test:autopilot-live": "node --import tsx --test scripts/check-autopilot-live.mjs",
     "test": "vitest run"
   },
   "keywords": [

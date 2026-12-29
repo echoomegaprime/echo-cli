@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GitHubAutonomy } from '../src/code/github-autonomy.js';
 import { StdioMcp } from '../src/prime/stdio.js';
@@ -58,6 +61,39 @@ describe('Echo GitHub Autonomy read-only terminal', () => {
       expect(JSON.stringify(result)).not.toContain('DO-NOT-DISPLAY');
     }
     expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('keeps the resolved proxy outside both the selected workspace and the launch directory', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'github-proxy-'));
+    const proxy = (root: string) => join(root, 'mcp-remote', 'dist', 'proxy.js');
+    const workspace = join(dir, 'project'), cwd = join(dir, 'launch'), installed = join(dir, 'project-tools');
+    const alias = join(dir, 'workspace-link');
+    const connect = vi.spyOn(StdioMcp, 'connect').mockRejectedValue(new Error('offline'));
+    const launch = vi.spyOn(process, 'cwd').mockReturnValue(cwd);
+    try {
+      for (const root of [workspace, cwd, installed]) {
+        mkdirSync(dirname(proxy(root)), { recursive:true });
+        writeFileSync(proxy(root), '');
+      }
+      symlinkSync(workspace, alias, 'junction');
+      const attempt = async (root: string, configured: string) => {
+        vi.stubEnv('ECHO_GITHUB_AUTONOMY_MCP_PROXY', configured);
+        const owner = new GitHubAutonomy(undefined, root);
+        try { await owner.command('/github status'); } finally { owner.close(); }
+      };
+      await attempt(workspace, proxy(workspace));
+      await attempt(workspace, proxy(cwd));
+      await attempt(alias, proxy(workspace));
+      await attempt(workspace, proxy(alias));
+      await attempt(join(dir, 'missing'), proxy(installed));
+      expect(connect).not.toHaveBeenCalled();
+      await attempt(workspace, proxy(installed));
+      expect(connect).toHaveBeenCalledOnce();
+      expect(connect.mock.calls[0][0].args[0]).toBe(realpathSync(proxy(installed)));
+    } finally {
+      launch.mockRestore();
+      rmSync(dir, {recursive:true, force:true});
+    }
   });
 
   it('uses one on-demand session, verifies every routed account and closes once', async () => {

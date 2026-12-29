@@ -31,7 +31,7 @@ export function builderCommand(line: string) {
 
 // No remote text may set terminal control sequences, including when expanded.
 function clean(value: string) {
-  return stripVTControlCharacters(value).replace(/\p{Cc}|\p{Cf}/gu, c => c === '\n' ? c : '');
+  return stripVTControlCharacters(value).replace(/\p{Cc}|\p{Cf}/gu, c => c === '\n' || c === '\t' ? c : '');
 }
 export function safeResult(value: unknown): unknown {
   if (typeof value === 'string') return redact(clean(value));
@@ -53,7 +53,7 @@ export function displayResult(reply: Reply, colors = false, expanded = false) {
   if (Array.isArray(value.plans)) return value.plans.map(row=> {
     const plan=record(row);
     return [plan.id,plan.name,plan.current_gate].filter(Boolean).join('  ');
-  }).join('\n') + '\n'+String(value.count)+' matching plans'+(value.truncated ? '  · showing first 20, narrow the filter' : '');
+  }).join('\n') + '\n'+String(value.count)+(value.partial?' matches in partial list':' matching plans')+(value.truncated && value.plans.length===20 ? '  · showing first 20, narrow the filter' : '');
   const rest = {...value};
   delete rest.ok;
   delete rest.untrusted;
@@ -70,9 +70,9 @@ export class TerminalDesk {
     await Promise.allSettled([this.crew,this.services,this.github].map(async client => client.close()));
   }
 
-  /** Only operator input enters this router. Unknown conversational shortcuts stay with chat. */
+  /** Operator commands stay local, including typos. */
   async route(input: string, signal?: AbortSignal, scripted = false): Promise<Reply|undefined> {
-    const line = input.trim();
+    const line = input.trim().replace(/^\/[a-zA-Z-]+(?=\s|$)/,v=>v.toLowerCase());
     if (!line.startsWith('/')) return;
     const [verb, sub, ...args] = line.split(/\s+/);
     try {
@@ -86,7 +86,7 @@ export class TerminalDesk {
       if (verb === '/github') return await this.github.command(line, signal) ?? denied('Use /github help.');
       const build=await new BuildReader(this.services).command(verb,sub,args,signal);
       if (build) return build;
-      return await this.services.command(line,signal);
+      return await this.services.command(line,signal) ?? denied('Unknown terminal command. Use /desk for help.');
     } catch(error) {
       return denied(error instanceof Error ? clip(redact(clean(error.message)),500) : 'Terminal command failed.');
     }

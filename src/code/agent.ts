@@ -6,6 +6,7 @@ import type { ToolEvent, TurnExecutor } from './tools/index.js';
 import { checkClaims, type ClaimReport } from './claims.js';
 import { abortable } from './cancellation.js';
 
+export const MAX_PROMPT_CHARS = 12000;
 export type TaskMode = 'read-only' | 'propose';
 
 const INSTRUCTIONS = `You are ECHO Code, a local coding assistant. Reply with exactly one JSON action per response.
@@ -77,7 +78,7 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   const instructions = buildInstructions(mode, { persona: options.persona }) + (tools ? '\n' + tools.instructions() : '');
   const given: string[] = [options.prompt, ...(options.context ?? []).filter(c => typeof c === 'string')];
   const maxSteps = options.maxSteps ?? 10;
-  if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 30 || typeof options.prompt !== 'string' || !options.prompt.trim() || options.prompt.length > 12000) throw new Error('Prompt or step budget invalid');
+  if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 30 || typeof options.prompt !== 'string' || !options.prompt.trim() || options.prompt.length > MAX_PROMPT_CHARS) throw new Error('Prompt or step budget invalid');
   if (options.stepBudget && (!Number.isInteger(options.stepBudget.remaining) || options.stepBudget.remaining < 0 || options.stepBudget.remaining > 30)) throw new Error('Shared step budget invalid');
   const storeErrors: unknown[] = [];
   const watched = <A, R>(work: (arg: A) => R) => (arg: A): R => {

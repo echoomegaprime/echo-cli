@@ -34,9 +34,16 @@ export class BuildReader {
       const filter = args.join(' ').toLowerCase();
       const panel = record(await this.services.read('echo.buildtracker.panel',{},signal));
       if (!Array.isArray(panel.plans)) return denied('No plan list returned.');
-      const rows = panel.plans.map(record).filter(p=>[p.id,p.name,p.builder].some(s=>str(s).toLowerCase().includes(filter)));
-      return {ok:true,untrusted:true,count:rows.length,plans:rows.slice(0,20).map(({id,name,current_gate,builder})=>({id,name,current_gate,builder})),
-        truncated:rows.length>20};
+      const plans:Reply[]=[];
+      let count=0, partial=panel.partial===true || panel.truncated===true;
+      for (const entry of panel.plans) {
+        const row=record(entry);
+        if (typeof row.id!=='string' || !id.test(row.id)) { partial=true; continue; }
+        if (filter && ![row.id,row.name,row.builder].some(s=>typeof s==='string' && s.toLowerCase().includes(filter))) continue;
+        count++;
+        if (plans.length<20) plans.push({id:row.id,name:str(row.name,900),current_gate:str(row.current_gate,160),builder:str(row.builder,180)});
+      }
+      return {ok:true,untrusted:true,count,plans,truncated:partial || count>plans.length,...(partial?{partial:true}:{})};
     }
     if (sub!=='plan' || args.length!==1 || !id.test(args[0])) return denied('Use /tracker plans [filter], plan ID, court or health.');
     const panel = record(await this.services.read('echo.buildtracker.panel',{plan_id:args[0]},signal));
@@ -75,6 +82,18 @@ export function cliReadTool(services: Reader):ToolModule {
         ? await reader.command('/'+builds[op][0],builds[op][1],q?[q]:[],signal)
         : await services.command('/'+(statuses[op] || queries[op]+' '+q),signal);
       if (!reply || reply.ok!==true) return denied(str(reply?.reason || reply?.error) || 'Read unavailable.');
+      if (op==='plans' && Array.isArray(reply.plans)) {
+        // Fit whole rows, retaining the match count and exact IDs. Generic
+        // array compaction would place an omission string among plan objects.
+        const plans=reply.plans.slice();
+        const evidence:Reply={...reply,plans};
+        const result={ok:true,untrusted:true,operation:op,evidence};
+        while (plans.length && JSON.stringify(result).length>4000) {
+          plans.pop();
+          evidence.truncated=true;
+        }
+        return result;
+      }
       return {ok:true,untrusted:true,operation:op,evidence:fitted(reply,4000)};
     },
   };

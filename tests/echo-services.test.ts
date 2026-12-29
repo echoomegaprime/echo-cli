@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BuildReader } from '../src/code/cli-reader.js';
 import { EchoServices } from '../src/code/echo-services.js';
 import { StdioMcp } from '../src/prime/stdio.js';
 import type { SdkBroker } from '../src/prime/hub.js';
@@ -180,6 +181,47 @@ describe('Echo Code live services', () => {
     expect(broker.invoke).not.toHaveBeenCalled();
     request.mockResolvedValue(Response.json({service:'other',ok:true}));
     expect(await services.command('/swarm brain')).toMatchObject({ok:false});
+  });
+
+  it('filters the complete tracker index before bounding either owner or model results', async () => {
+    const plans=Array.from({length:251},(_,i)=>({id:'plan-'+i,name:'a'.repeat(360),builder:'alpha',private_note:'omit'}));
+    plans[240].builder='FOREMAN';
+    plans[250].name='b'.repeat(2500)+' Foreman';
+    const {services,broker}=fake({plans,selected:{id:'plan-240',current_gate:'P13',secret:'omit'}});
+    const reader=new BuildReader(services);
+    const filtered=await reader.command('/tracker','plans',['foreman']);
+    expect(filtered).toMatchObject({count:2,truncated:false,plans:[{id:'plan-240'},{id:'plan-250'}]});
+    expect(JSON.stringify(filtered)).not.toContain('omit');
+    expect(broker.invoke.mock.calls[0][0].params).toEqual({command:'panel'});
+    const all=await reader.command('/tracker','plans',[]);
+    expect(all).toMatchObject({count:251,truncated:true});
+    expect(all?.plans).toHaveLength(20);
+    const model=services.forTurn();
+    const answer=await model.execute({action:'tool',tool:'echo_cli',args:{operation:'plans',query:'Foreman'}});
+    expect(answer.result).toMatchObject({ok:true,evidence:{count:2,truncated:false,plans:[{id:'plan-240'},{id:'plan-250'}]}});
+    const selected=await model.execute({action:'tool',tool:'echo_cli',args:{operation:'plan',query:'plan-240'}});
+    expect(selected.result).toMatchObject({ok:true,evidence:{plan:{id:'plan-240',current_gate:'P13'}}});
+    expect(JSON.stringify(selected.result)).not.toContain('omit');
+  });
+
+  it('retains the true count when the local model needs fewer than 20 complete plan headers',async()=>{
+    const plans=Array.from({length:15},(_,i)=>({id:'exact-'+i,name:'z'.repeat(700)}));
+    const {services}=fake({plans});
+    const result=await services.forTurn().execute({action:'tool',tool:'echo_cli',args:{operation:'plans'}});
+    const {evidence}=result.result as {evidence:{plans:{id:string}[]}};
+    expect(evidence).toMatchObject({count:15,truncated:true});
+    expect(evidence.plans.length).toBeGreaterThan(0);
+    expect(evidence.plans.length).toBeLessThan(15);
+    expect(evidence.plans.map(p=>p.id)).toEqual(plans.slice(0,evidence.plans.length).map(p=>p.id));
+    expect(JSON.stringify(result.result).length).toBeLessThanOrEqual(4000);
+  });
+
+  it('labels an incomplete source instead of claiming a definitive match count',async()=>{
+    for(const body of [{truncated:true},{total_plans:700},{has_more:true},{plans:[{id:'test'},'…[42 more items omitted]']}]) {
+      const {services}=fake({plans:[{id:'test'}],...body});
+      const result=await services.forTurn().execute({action:'tool',tool:'echo_cli',args:{operation:'plans',query:'absent'}});
+      expect(result.result).toMatchObject({ok:true,evidence:{plans:[],count:0,truncated:true,partial:true}});
+    }
   });
 
   it('accepts only pinned host operations and checked parameters', async () => {

@@ -66,6 +66,14 @@ it('routes only named reads with exact ids and refuses a default plan substitute
   }
   expect(services.read).not.toHaveBeenCalled();
 });
+it('never counts omitted or malformed rows as tracker plans',async()=>{
+  const {desk,services}=fixture();
+  services.read.mockResolvedValue({plans:[{id:'p1',name:'real'},null,{},'…[54 more items omitted]']});
+  const reply=await desk.route('/tracker plans');
+  expect(reply).toMatchObject({ok:true,partial:true,truncated:true,count:1,plans:[{id:'p1'}]});
+  expect(JSON.stringify(reply)).not.toContain('omitted');
+  expect(await desk.route('/tracker plans missing')).toMatchObject({partial:true,truncated:true,count:0,plans:[]});
+});
 it('separates GitHub Autonomy and SDK command channels and never replays failures',async()=>{
   const {desk,services,github} = fixture();
   github.command.mockResolvedValue({ok:false,reason:'unavailable'});

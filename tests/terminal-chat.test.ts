@@ -77,3 +77,26 @@ it('does not dispatch a task block as a slash command and surfaces unsupported c
   expect(log).toContain('1 unverified identifier');
   expect(log).not.toContain('example.org');
 });
+
+it('drains oversized task blocks, refuses long lines, and keeps the chat and commands alive',async()=>{
+  vi.mocked(runFinisher).mockClear();
+  vi.mocked(runTurn).mockClear();
+  const large='x'.repeat(12000);
+  const log=await invoke(['/TASKS',large,'overflow','/builders 3','/end',large+'!','/Unknown data','/Crew list','ok'],[]);
+  expect(log).toContain('Task block too large');
+  expect(log).toContain('Prompt exceeds');
+  expect(log).toContain('Unknown terminal command');
+  expect(runFinisher).not.toHaveBeenCalled();
+  expect(runTurn).toHaveBeenCalledOnce();
+  expect(vi.mocked(runTurn).mock.calls[0][0].prompt).toBe('ok');
+});
+it('keeps the session open when a turn rejects and preserves code tabs',async()=>{
+  vi.mocked(runTurn).mockClear();
+  vi.mocked(runTurn).mockRejectedValueOnce(new Error('Prompt or step budget invalid'))
+    .mockResolvedValueOnce({status:'completed',pending:0,answer:'\tmake test\tend',sessionId:'test',mode:'read-only',
+      answerVerification:'unverified_model_text',evidence:[]});
+  const log=await invoke(['first','second'],[]);
+  expect(runTurn).toHaveBeenCalledTimes(2);
+  expect(log).toContain('Prompt or step budget invalid');
+  expect(log).toContain('\tmake test\tend');
+});
