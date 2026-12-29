@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'This launcher requires Windows PowerShell 7 and Windows OpenSSH.' }
 $ssh = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh.exe'
-$node = (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source
+$node = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $entry = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\dist\code-main.js')).Path
 $root = (Resolve-Path -LiteralPath $Workspace).Path
 if (-not (Test-Path -LiteralPath $root -PathType Container)) { throw 'Choose a workspace directory.' }
