@@ -47,3 +47,25 @@ The GitHub Autonomy reader requires the absolute path to a reviewed `mcp-remote/
 Use `/sdk search TEXT` and `/sdk show echo.capability.id` to inspect the live catalog. A listing alone gives no permission to invoke a capability. Use `/nexus`, `/ecf TEXT`, `/memory TEXT`, `/crystal TEXT`, `/knowledge TEXT`, `/brain TEXT`, `/swarm status` or `/maximalist capabilities` for named reads. `/maximalist result RUN_ID` checks the requested identifier. The Maximalist adapter recognizes the reconstructed profile. `/swarm brain` checks the local worker identity and dependencies on loopback only.
 
 The local Qwen model can request the on-demand discovery and memory tools when the operator explicitly starts `echo-code chat --echo-tools`. This permits sending model-generated queries to the selected broker and returning short excerpts to local inference. The tool budget is six calls per turn. External models cannot enable this option. No model tool starts agents, changes builder counts, answers Finisher questions, writes memory or publishes work. Treat memory as historical evidence, check timestamps and confirm runtime state before acting.
+
+## Ask an adviser
+
+| Operator command | Requested adviser |
+| --- | --- |
+| `/ADVISERSWARM QUESTION` | Local Swarm Brain, after a service identity and dependency check |
+| `/ADVISEASTRA QUESTION` | Codex with `gpt-6.3-astra` |
+| `/ADVISEFABLE QUESTION` | Claude Code with `claude-fable-5-2` |
+
+Lowercase works too. Only the typed question goes to the adviser. Advice does not authorize an action. The named provider may consume subscription usage. The command checks the installed model catalog, respects the ESH decision and never switches to another provider. The local Swarm Brain endpoint currently implements a specialized synthesis. An answer from that service alone does not establish consensus among multiple agents.
+
+## Local model in Prime
+
+The signed-in owner's local Qwen session in Prime uses the same reader in process when the server already has its SDK broker and the MCP tool family is enabled. A model can request e.g. `{"action":"tool","tool":"echo_cli","args":{"operation":"plan","query":"build-tracker-canonical-master"}}`. This uses one of the turn's tool calls. Returned data is untrusted and bounded. The reader exposes plan lookup, queue status, certification evidence, fleet health and SDK metadata. It accepts no shell command or provider prompt. Member, vendor and automatically routed turns do not receive this tool. No new HTTP route is needed.
+
+For the local operator on FORGE with the pinned 27B gateway already running, start the same model directly.
+
+```sh
+node dist/code-main.js chat --endpoint http://127.0.0.1:11501 --model huihui_ai/Qwen3.8-abliterated:27b --echo-tools
+```
+
+This specific loopback profile uses the gateway's JSON chat-completions endpoint. A different model ID, incomplete generation or invalid action fails closed without a second submission.

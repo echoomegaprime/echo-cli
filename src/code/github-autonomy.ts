@@ -1,3 +1,4 @@
+import { deadlineSignal } from '../deadline.js';
 import { realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative } from 'node:path';
 import { abortable, throwIfAborted } from './cancellation.js';
@@ -147,7 +148,7 @@ export class GitHubAutonomy {
         (action === 'cert' && (words.length !== 3 || !shaPattern.test(sha) ||
           !/^[A-Za-z0-9_-]{1,160}$/.test(verificationId) || redact(verificationId) !== verificationId))) return invalid();
 
-    const cancel = AbortSignal.any([this.closed.signal, AbortSignal.timeout(45000), ...(signal ? [signal] : [])]);
+    const cancel = deadlineSignal(45000, signal ? AbortSignal.any([this.closed.signal, signal]) : this.closed.signal);
     if (cancel.aborted) return fail(action,'GitHub read cancelled');
     if (this.connect === connectProxy && !process.env.ECHO_GITHUB_AUTONOMY_MCP_PROXY)
       return fail(action,'Configure ECHO_GITHUB_AUTONOMY_MCP_PROXY with the installed mcp-remote/dist/proxy.js path');

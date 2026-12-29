@@ -56,10 +56,11 @@ export class ToolKit {
     };
   }
   /** The tools one turn may use, or undefined when tools are off or nothing is available for this audience. */
-  forTurn(options: { audience: Audience }): TurnTools | undefined {
+  forTurn(options: { audience: Audience; localCli?: ToolModule }): TurnTools | undefined {
     if (!this.state.enabled) return undefined;
     const allowedFamilies = options.audience === 'owner' ? TOOL_FAMILIES : MEMBER_FAMILIES;
-    const modules = this.modules.filter(m => allowedFamilies.includes(m.spec.family) && this.state.families[m.spec.family] && m.available(this.env).available);
+    const candidates = options.audience === 'owner' && options.localCli ? [...this.modules, options.localCli] : this.modules;
+    const modules = candidates.filter(m => allowedFamilies.includes(m.spec.family) && this.state.families[m.spec.family] && m.available(this.env).available);
     return modules.length ? new TurnTools(modules, this.env, this.cache, { ...this.state.budget }) : undefined;
   }
 }

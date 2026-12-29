@@ -1,3 +1,5 @@
+import {cliReadTool} from '../code/cli-reader.js';
+import {EchoServices} from '../code/echo-services.js';
 import {Command} from 'commander';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -79,7 +81,7 @@ export function registerPrimeCommands(code:Command){
    const autoagents=adk&&bots&&broker?new AutoAgents({adk,bots,caps:brokerCapabilityLookup(broker)}):undefined;
    let chat:SharedChat|undefined;
    // Personality Forge settings (off switch, pinned profile) are an owner setting kept beside the code sessions.
-   if(router){const store=new SessionStore(opts.codeStateDir);chat=new SharedChat({workspace:new Workspace(opts.codeWorkspace,[store.directory]),store,models:router,tools,personality:new PersonalityForge({file:join(store.directory,'personality-settings.json')}),autonomyHooks,autoagents:toolsConfig.enabled?autoagents:undefined,turnTimeoutMs:chatConfig.turnTimeoutMs});}
+   if(router){const store=new SessionStore(opts.codeStateDir);chat=new SharedChat({workspace:new Workspace(opts.codeWorkspace,[store.directory]),store,models:router,tools,localCli:tools&&broker?cliReadTool(new EchoServices(broker)):undefined,personality:new PersonalityForge({file:join(store.directory,'personality-settings.json')}),autonomyHooks,autoagents:toolsConfig.enabled?autoagents:undefined,turnTimeoutMs:chatConfig.turnTimeoutMs});}
    builds=config.build!==undefined?new BuildRunner(parseBuildConfig(config.build)):undefined;
    const uploads=config.uploads!==undefined?new UploadStore(parseUploadsConfig(config.uploads)):undefined;
    // The reviewed `adk` section (loopback echo-adk-api, default 127.0.0.1:8378) is opt-in like `swarm`: absent = Agents view says it is off.

@@ -1,3 +1,4 @@
+import { cliReadTool } from './cli-reader.js';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { type SdkBroker, unwrap } from '../prime/hub.js';
@@ -66,7 +67,7 @@ export class EchoServices {
     this.kit=new ToolKit({...DEFAULT_TOOLS,budget:{calls:6,wallMs:30000,resultChars:4000}}, {}, [module]);
   }
 
-  forTurn(): TurnExecutor { return this.kit.forTurn({audience:'owner'})!; }
+  forTurn(): TurnExecutor { return this.kit.forTurn({audience:'owner',localCli:cliReadTool(this)})!; }
 
   close() {
     this.lifetime.abort();

@@ -1,3 +1,5 @@
+import { advise } from './advisers.js';
+import { BuildReader } from './cli-reader.js';
 import { stripVTControlCharacters } from 'node:util';
 import type { Crew, CrewProvider, CrewTask } from './crew.js';
 import type { EchoServices } from './echo-services.js';
@@ -7,7 +9,6 @@ import { redact } from './workspace.js';
 
 type Reply = Record<string, unknown>;
 const denied = (reason: string) => ({ok:false, reason});
-const read = (data: unknown) => ({ok:true, untrusted:true, data});
 const id = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const commands = [
   '/crew probe | list | status ID | output ID | stop ID',
@@ -18,6 +19,7 @@ const commands = [
   '/nexus   /sdk search TEXT   /sdk show ID   /github help',
   '/ecf TEXT   /memory TEXT   /crystal TEXT   /brain TEXT   /knowledge TEXT',
   '/swarm status | brain   /maximalist status | capabilities | result ID',
+  '/adviserswarm QUESTION   /adviseastra QUESTION   /advisefable QUESTION',
   '/details   /exit',
 ];
 
@@ -46,7 +48,7 @@ export function displayResult(reply: Reply, colors = false, expanded = false) {
     const task = record(row), state = str(task.state) || (task.available ? 'installed' : 'missing');
     return str(task.id || task.provider).padEnd(22)+tint(['failed','gated','missing','unknown'].includes(state)?31:36,state.padEnd(12))+' '+clip(str(task.detail),180);
   }).join('\n') || 'No agents. Use /crew probe.';
-  if (typeof value.output === 'string') return clip(value.output,16000);
+  if (typeof value.output === 'string') return (value.source ? tint(36,str(value.source))+'\n' : '')+clip(value.output,16000);
   if (Array.isArray(value.plans)) return value.plans.map(row=> {
     const plan=record(row);
     return [plan.id,plan.name,plan.current_gate].filter(Boolean).join('  ');
@@ -57,7 +59,7 @@ export function displayResult(reply: Reply, colors = false, expanded = false) {
 }
 
 export class TerminalDesk {
-  constructor(private readonly crew: Pick<Crew,'start'|'list'|'probe'|'output'|'status'|'stop'|'close'>,
+  constructor(private readonly crew: Pick<Crew,'start'|'list'|'probe'|'output'|'status'|'stop'|'close'> & Partial<Pick<Crew,'advice'>>,
     private readonly services: Pick<EchoServices,'command'|'read'|'close'>,
     private readonly github: Pick<GitHubAutonomy,'command'|'close'>) {}
 
@@ -71,43 +73,20 @@ export class TerminalDesk {
     if (!line.startsWith('/')) return;
     const [verb, sub, ...args] = line.split(/\s+/);
     try {
+      if (/^\/advise/i.test(verb)) {
+        if (scripted) return denied('Use echo-code chat to ask an adviser.');
+        return await advise(line,signal,this.crew) ?? denied('Use /adviserswarm, /adviseastra or /advisefable followed by your question.');
+      }
       if (verb === '/desk') return {ok:true,commands};
       if (verb === '/builders') return denied('Use /builders [1-4] interactively.');
       if (verb === '/crew') return await this.manage(line,scripted);
       if (verb === '/github') return await this.github.command(line, signal) ?? denied('Use /github help.');
-      if (verb === '/tracker') return await this.tracker(sub || 'plans',args,signal);
-      if (verb === '/hephaestion') {
-        if (args.length || !['health','queue','describe'].includes(sub || 'health')) return denied('Use /hephaestion health, describe or queue.');
-        const queue = sub === 'queue';
-        return read(await this.services.read('echo.forgeplugin.hephaestion.'+(queue?'list_queue':sub || 'health'),
-          queue?{limit:10,offset:0}:{},signal));
-      }
-      if (verb === '/certforge') {
-        if ((!sub || sub==='health') && !args.length) return read(await this.services.read('echo.certforge.health',{},signal));
-        if (!['status','verify'].includes(sub) || args.length!==1 || !id.test(args[0])) return denied('Use /certforge health, status ID or verify ID.');
-        return read(await this.services.read('echo.certforge.'+sub,{run_id:args[0]},signal));
-      }
+      const build=await new BuildReader(this.services).command(verb,sub,args,signal);
+      if (build) return build;
       return await this.services.command(line,signal);
     } catch(error) {
       return denied(error instanceof Error ? clip(redact(clean(error.message)),500) : 'Terminal command failed.');
     }
-  }
-
-  private async tracker(sub: string, args: string[], signal?: AbortSignal) {
-    if ((sub==='health' || sub==='court') && !args.length) return read(await this.services.read('echo.buildtracker.'+sub,{},signal));
-    if (sub==='plans') {
-      const filter = args.join(' ').toLowerCase();
-      const panel = record(await this.services.read('echo.buildtracker.panel',{},signal));
-      if (!Array.isArray(panel.plans)) return denied('No plan list returned.');
-      const rows = panel.plans.map(record).filter(p=>[p.id,p.name,p.builder].some(s=>str(s).toLowerCase().includes(filter)));
-      return {ok:true,untrusted:true,count:rows.length,plans:rows.slice(0,20).map(({id,name,current_gate,builder})=>({id,name,current_gate,builder})),
-        truncated:rows.length>20};
-    }
-    if (sub!=='plan' || args.length!==1 || !id.test(args[0])) return denied('Use /tracker plans [filter], plan ID, court or health.');
-    const panel = record(await this.services.read('echo.buildtracker.panel',{plan_id:args[0]},signal));
-    const {id:planId,name,status,builder,current_gate,focus,blockers,progress,deps} = record(panel.selected);
-    if (planId!==args[0]) return denied('Tracker did not return the exact plan requested.');
-    return {ok:true,untrusted:true,plan:{id:planId,name,status,builder,current_gate,focus,blockers,progress,deps}};
   }
 
   private async manage(line: string, scripted: boolean) {
