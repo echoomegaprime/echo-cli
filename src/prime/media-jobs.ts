@@ -144,14 +144,15 @@ export class MediaJobs {
    // The file (if any) is stored by now: keep only the compact answer, so 200 remembered jobs never hold base64 bodies.
    const marks={changed:false};job.result=compact(job.result,0,marks) as Json;if(marks.changed)job.trimmed=true;
   }else if(job.result)this.boundFullResults(job);
-  const failedBody=state==='returned'&&typeof job.result?.error==='string'&&!job.media;
+  const errorText=typeof job.result?.error==='string'?job.result.error:'';
+  const failedBody=state==='returned'&&errorText.length>0&&!job.media&&job.mediaErrorKind!=='unreadable';
   // A media tool that answered with no file, inline data or link did not deliver; a file Prime itself could not read
   // (allowlist, uploads off) is Prime's configuration, not the tool's failure.
   const noFile=state==='returned'&&job.mediaErrorKind==='no_media';
   // The router's policy and busy answers (a 400/404/409, "busy, try again") say nothing about whether the tool works; a real
   // failure of an adult job (out of memory, execution error) is recorded like any other.
   const policyRefusal=job.adult&&state==='blocked'&&isRouterPolicyRefusal(job.detail??'');
-  if(options.record!==false&&!policyRefusal)this.deps.outcomes?.record({cap:job.capability,provider:job.describe.provider,state:failedBody||noFile?'blocked':state,detail:failedBody?String(job.result!.error):noFile?job.mediaError??'answered without a media file':job.detail??'',callKind:job.describe.callKind});
+  if(options.record!==false&&!policyRefusal)this.deps.outcomes?.record({cap:job.capability,provider:job.describe.provider,state:failedBody||noFile?'blocked':state,detail:failedBody?errorText:noFile?(errorText||job.mediaError||'answered without a media file'):job.detail??'',callKind:job.describe.callKind});
   debug('%j',{event:'prime_media_job_finished',requestId:job.requestId,capability:job.capability,state,polls:job.polls,media:!!job.media,mediaError:job.mediaErrorKind??null,recorded:options.record!==false,durationMs:this.now()-job.startedAt});
  }
  /** A non-media answer is the tool's real output (the Studio saves it to Library), so it is kept whole; only the most
