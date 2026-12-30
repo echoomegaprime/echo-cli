@@ -23,6 +23,9 @@ describe('shorts as clothing',()=>{
   'Embroidered Logo on Shorts',
   'a man shopping for Shorts',
   'a picture of a shorts pattern',
+  'a boy with shorts about two sizes too big',
+  'a man folding Shorts',
+  'a picture of Shorts on a washing line',
  ])('names no shape and sends no size for %s',brief=>{
   const classification=classifyPrompt(brief);
   expect(classification).not.toHaveProperty('aspect');
@@ -48,6 +51,11 @@ describe('shorts as clothing',()=>{
   'a football shorts clip',
   "a men's shorts video",
   'a runner in very short shorts video',
+  'a promo video for our shorts collection',
+  'a video ad for our shorts sale',
+  'a promo video for our shorts',
+  'a hiking shorts video for our store',
+  'a jean shorts video',
  ])('names no shape for the video brief %s',brief=>{
   expect(classifyPrompt(brief)).not.toHaveProperty('aspect');
  });
@@ -97,6 +105,18 @@ describe('Shorts as the video format',()=>{
   'a video for shorts in black and white',
   'a video about changing tyres for shorts',
   'a video about baking bread on Shorts',
+  'a gym Shorts video about squats',
+  'a football shorts video about dribbling',
+  'a black and white Shorts video about baking bread',
+  'a black and white shorts video about baking bread',
+  'a Shorts-style video about baking bread',
+  'a shorts-style video about baking bread',
+  'a Shorts ad for my bakery',
+  'A Shorts ad for my bakery',
+  'Make Shorts for my bakery channel',
+  'make three Shorts for my bakery',
+  'make three shorts for my bakery',
+  'a man in Paris filming Shorts',
  ])('stays tall for %s',brief=>{
   expect(classifyPrompt(brief).aspect).toBe('9:16');
  });
@@ -106,6 +126,8 @@ describe('Shorts as the video format',()=>{
   'a cover image of Paris for Shorts',
   'Thumbnail for Shorts',
   'an image to post on shorts',
+  'a thumbnail for my football Shorts channel',
+  'a thumbnail for my football shorts channel',
  ])('sends the tall size for the image brief %s',brief=>{
   expect(request(brief)).toEqual({
    aspect:'9:16',arguments:{prompt:brief,wait:false,width:576,height:1024},
