@@ -70,24 +70,63 @@ const STYLE_RULES:[StyleCue,RegExp][]=[
  ['watercolor',/\bwater ?colou?r\b/i],
  ['sketch',/\b(?:pencil sketch|line art|charcoal|ink drawing|sketch)\b/i],
 ];
-/** What makes "for shorts" the garment and not the video format: "shopping for shorts" before it,
- * "made of linen" or "with deep pockets" after it. */
-const GARMENT_LEAD='(?<!\\b(?:shopping|looking|searching|asking|fabric|cloth|patterns?)\\s)';
+/** Shorts is a video format and also clothing ("a runner in red shorts"). The constants down to
+ * ASPECT_RULES tell which one a brief means. */
+const COLOUR='red|orange|yellow|green|blue|navy|teal|purple|pink|brown|beige|khaki|gr[ae]y'
+ +'|black|white';
+const FABRIC='linen|cotton|denim|wool|silk|leather|nylon|fleece|corduroy';
+const CLOTHES='jeans|trousers|pants|leggings|skirts?|dress(?:es)?|(?:t-?)?shirts?|sandals';
+/** A word directly before shorts that describes the garment ("a denim shorts video"). */
+const SHORTS_KIND=COLOUR+'|'+FABRIC+'|striped|plaid|floral|camo|cargo|swim(?:ming)?|board'
+ +'|bermuda|cycling|running|gym|sports?|football|soccer|basketball|tennis|rugby|boxing|boxer'
+ +'|baggy|tight|loose|ripped|torn|(?:men|women|kid|boy|girl)[\'’]?s[\'’]?';
+const PLAIN_SHORTS='\\bshorts(?<!\\b(?:'+SHORTS_KIND+')[-\\s]+shorts)';
+const NOT_WORN='(?<!\\b(?:in|wearing|wears)\\s(?:[\\w-]+\\s){0,2}shorts)';
+/** What follows shorts when it is the format: "shorts video", "shorts channel", "shorts about". */
+const FORMAT_USE='\\s+(?:(?:(?:video|clip|channel|playlist|episode|creator|intro|outro|teaser'
+ +'|trailer|animation|thumbnail)s?|feed|series|content|footage'
+ +'|cover\\s+(?:image|picture|photo|art))\\b(?![-\\s]?art\\b)|about\\b(?!\\s+to\\b))';
+/** Clip art is a picture. The capitals serve the rules that must see a capital in Shorts. */
+const VIDEO_NOUN='(?:[Vv]ideo|[Cc]lip(?![-\\s]?[Aa]rt\\b)|[Ff]ootage|[Aa]nimation|[Tt]railer)s?';
+/** What makes "for shorts" the garment: "shopping" or "swapping his jeans" before it, "made of
+ * linen", "in red" or "and sandals" after it. GARMENT_LEAD stands directly after "for". */
+const GARMENT_LEAD='(?<!\\b(?:(?:shopp|look|search|ask|hunt|reach|rummag|brows|digg)(?:ing|ed)'
+ +'(?:\\s+(?:in|into|through|around|inside)(?:\\s+[\\w-]+){0,3})?|looks|searches|reaches'
+ +'|(?:swap|trad|exchang|chang)\\w*\\s+(?:[\\w-]+\\s+){0,3}(?:them|it|'+CLOTHES+')'
+ +'|fabric|cloth|patterns?)\\s+for\\s+)';
 const GARMENT_TAIL='(?!,?\\s+(?:(?:made\\s+(?:of|from)|sewn|worn)\\b'
- +'|(?:made\\s+)?(?:in|with|from)\\s+(?:(?!an?\\s)[\\w-]+\\s+){0,2}'
- +'(?:linen|cotton|denim|wool|silk|leather|pockets?|sizes)\\b))';
+ +'|(?:made\\s+)?(?:in|with|from|of)\\s+(?:(?!an?\\s)[\\w-]+\\s+){0,2}'
+ +'(?:'+FABRIC+'|pockets?|sizes)\\b'
+ +'|in\\s+(?!black[-\\s]and[-\\s]white\\b)(?:(?:bright|dark|light|pale)\\s+)?'
+ +'(?:'+COLOUR+')\\b(?!\\s+(?:tones?|light)\\b)'
+ +'|(?:and|or)\\s+(?:'+CLOTHES+')\\b))';
+const FOR='\\bfor\\s+'+GARMENT_LEAD+'(?:(?:my|our|your|the)\\s+)?';
 const ASPECT_RULES:[Aspect,RegExp][]=[
  ['21:9',/\b(?:21:9|ultra-?wide|cinemascope|banner)\b/i],['16:9',/\b(?:16:9|landscape orientation|widescreen|youtube thumbnail|desktop wallpaper|horizontal)\b/i],
  ['9:16',/\b(?:9:16|vertical|portrait orientation|phone wallpaper|story format|reels?|tiktok)\b/i],
  // Shorts is also clothing ("a runner in red shorts"): it counts only as the video format.
  ['9:16',/(?:\b(?:youtube|yt)[-\s]+shorts|\bshorts[-\s]+format|#shorts)\b/i],
+ ['9:16',/\b(?:youtube|instagram|facebook|snapchat|linkedin|twitter)\s+(?:and|or|&)\s+shorts\b/i],
  // An article that belongs to "shorts video" names the format, also after in or with.
- ['9:16',/\b(?:the|my|our|your|this)\sshorts\s(?:video|clip)s?\b/i],
- ['9:16',/\ban?\s(?:(?!(?:in|wearing|with|and|of)\s)[\w-]+\s){0,2}shorts\s(?:video|clip)s?\b/i],
- ['9:16',/(?<!\b(?:in|wearing|with\s[\w-]+)\s(?:[\w-]+\s){0,4})\bshorts\s(?:video|clip)s?\b/i],
- ['9:16',new RegExp('\\b(?:video|clip|footage|animation|trailer)s?\\b[\\s\\S]*'
-  +GARMENT_LEAD+'\\bfor shorts\\b'+GARMENT_TAIL,'i')],
- ['9:16',new RegExp('\\b(?:for|on|to) Shorts\\b'+GARMENT_TAIL)],
+ ['9:16',new RegExp('\\b(?:an?|the|my|our|your|this)\\s+'
+  +'(?:(?!(?:in|wearing|wears|with|and|of)\\s)[\\w-]+\\s+){0,2}'+PLAIN_SHORTS+FORMAT_USE,'i')],
+ ['9:16',new RegExp(PLAIN_SHORTS+NOT_WORN+FORMAT_USE,'i')],
+ // One garment is "a pair of shorts", so "a Shorts" or "a 30 second Shorts" is one video.
+ ['9:16',new RegExp('(?:\\b(?<!\\b(?:of|in|wearing)\\s)an?\\s+(?:(?:new|quick|short|funny)\\s+)?'
+  +'|\\b(?:\\d+|one|thirty|sixty)[-\\s]?(?:second|sec|minute|min)\\s+)shorts\\b'
+  +'(?=\\s*(?:[,.;:!?]|$)|\\s+(?:for|showing|explaining|where|that|with|cover|post|script)\\b'
+  +'|\\s+on\\s+(?!(?:an?|the)\\s))'+GARMENT_TAIL,'i')],
+ ['9:16',new RegExp(FOR+'shorts\\b'+GARMENT_TAIL+'(?<=\\b'+VIDEO_NOUN+'\\b[\\s\\S]*)','i')],
+ ['9:16',new RegExp('\\b(?:post(?:ed|ing)?|upload(?:ed|ing)?|publish(?:ed|ing)?|shar(?:e|ed|ing))'
+  +'\\s+(?:[\\w-]+\\s+){0,4}(?:on|to)\\s+(?:(?:my|our)\\s+)?shorts\\b','i')],
+ // A capital marks the format only outside a title: "Sewing Pattern for Shorts" has no other
+ // lowercase word than for, so its capital says nothing.
+ ['9:16',new RegExp(FOR+'Shorts\\b'+GARMENT_TAIL
+  +'(?<=\\b(?:(?:Image|Picture|Thumbnail|Cover|Post)s?\\s+for'
+  +'|(?!(?:for|the|and|with|from|your|our)\\b)[a-z]{3,})\\b[\\s\\S]*)')],
+ ['9:16',new RegExp('\\b(?:on|to)\\s+Shorts\\b'+GARMENT_TAIL
+  +'(?<!\\b(?:[Ll]ogos?|[Pp]rint(?:s|ed)?|sewn|stitched|embroidered|'+CLOTHES+')'
+  +'\\s+(?:on|to)\\s+Shorts)(?<=\\b(?:'+VIDEO_NOUN+'|used?)\\b[\\s\\S]*)')],
  ['4:3',/\b4:3\b/],['3:4',/\b3:4\b/],['1:1',/\b(?:1:1|square)\b/i],
 ];
 /** A shape word directly before banner describes the banner ("a vertical banner") and beats every

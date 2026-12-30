@@ -17,6 +17,12 @@ describe('shorts as clothing',()=>{
   'a boy wearing denim shorts',
   'a man in swim shorts and a straw hat',
   'football shorts on a washing line',
+  'denim shorts clip art illustration',
+  'clip art of a runner for shorts',
+  'Sewing Pattern for Shorts',
+  'Embroidered Logo on Shorts',
+  'a man shopping for Shorts',
+  'a picture of a shorts pattern',
  ])('names no shape and sends no size for %s',brief=>{
   const classification=classifyPrompt(brief);
   expect(classification).not.toHaveProperty('aspect');
@@ -31,6 +37,17 @@ describe('shorts as clothing',()=>{
   'a product video for Shorts made of linen',
   'a product video for shorts with deep pockets',
   'a video of a man shopping for shorts',
+  'a video of a man swapping his jeans for shorts',
+  'a video of a boy reaching for shorts in a drawer',
+  'a video of a boy looking in a drawer for shorts',
+  'a product video for shorts in red',
+  'a product video for shorts and sandals',
+  'a video of a logo on Shorts',
+  'a denim shorts video',
+  'a swim shorts video for our store',
+  'a football shorts clip',
+  "a men's shorts video",
+  'a runner in very short shorts video',
  ])('names no shape for the video brief %s',brief=>{
   expect(classifyPrompt(brief)).not.toHaveProperty('aspect');
  });
@@ -68,8 +85,31 @@ describe('Shorts as the video format',()=>{
   'a video about baking bread for shorts',
   'a clip for shorts made with old photos',
   'a video about baking bread #shorts',
+  'a 30 second Shorts about baking bread',
+  'a 30-second shorts on baking bread',
+  'make me a Shorts about baking bread',
+  'make me a Shorts',
+  'a baker in a Shorts about bread',
+  'a video for my Shorts channel',
+  'a video for my shorts channel',
+  'a clip for Instagram and Shorts',
+  'in the style of shorts videos',
+  'a video for shorts in black and white',
+  'a video about changing tyres for shorts',
+  'a video about baking bread on Shorts',
  ])('stays tall for %s',brief=>{
   expect(classifyPrompt(brief).aspect).toBe('9:16');
+ });
+
+ it.each([
+  'a cover image for my Shorts channel',
+  'a cover image of Paris for Shorts',
+  'Thumbnail for Shorts',
+  'an image to post on shorts',
+ ])('sends the tall size for the image brief %s',brief=>{
+  expect(request(brief)).toEqual({
+   aspect:'9:16',arguments:{prompt:brief,wait:false,width:576,height:1024},
+  });
  });
 });
 
