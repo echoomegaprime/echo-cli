@@ -12,6 +12,7 @@
     "build:hud": "npm --prefix hud ci --no-audit --no-fund && npm --prefix hud run build",
     "dev": "tsx src/index.ts",
     "lint": "eslint src/",
+    "test:autopilot-live": "node --import tsx --test scripts/check-autopilot-live.mjs",
     "test": "vitest run"
   },
   "keywords": [
@@ -28,6 +29,7 @@
     "commander": "^12.1.0",
     "conf": "^13.0.0",
     "ora": "^8.1.0",
+    "string-width": "^7.2.0",
     "table": "^6.8.2"
   },
   "devDependencies": {

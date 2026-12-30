@@ -1153,6 +1153,24 @@ program
     }, opts);
   });
 
+// Defer the coding client and its optional brokers until the operator asks for it.
+// Keep the SDK client and the gateway's API key outside coding sessions.
+program.command('code [args...]')
+  .description('ECHO Code terminal. Try code desk or code chat')
+  .allowUnknownOption()
+  .helpOption(false)
+  .action(async (args: string[]) => {
+    const { registerCodeCommands } = await import('./code/commands.js');
+    const { redact } = await import('./code/workspace.js');
+    const code = new Command().name('echo code');
+    registerCodeCommands(code);
+    try { await code.parseAsync(args,{from:'user'}); }
+    catch (error) {
+      printError(redact(error instanceof Error ? error.message : 'ECHO Code failed'));
+      process.exitCode = 1;
+    }
+  });
+
 // ─── PARSE & EXECUTE ───────────────────────────────────────────────────
 program.parse();
 

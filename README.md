@@ -1,5 +1,7 @@
 # Echo CLI
 
+Open the [agent terminal](docs/echo-code/terminal.md) with `echo-code chat` or `echo code chat`. Type `/desk` for provider sessions, Finisher, build evidence, fleet and on-demand SDK reads.
+
 ECHO Code: the separate `echo-code` entry point for local model inference, bounded repository inspection, explicitly approved edits, resumable sessions and read-only MCP tools. See [the ECHO Code guide](docs/echo-code/README.md) and its acceptance report for the tested scope and model-quality limits.
 
 Official command-line client for Echo Prime Technologies — 45+ commands across engines,

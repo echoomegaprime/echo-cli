@@ -37,7 +37,12 @@ beforeEach(()=>{
  vi.spyOn(globalThis,'fetch').mockImplementation((input,init)=>{
   const url=new URL(input instanceof Request?input.url:String(input));
   if(!allowedOrigins.has(url.origin))throw new Error('Acceptance fixture refused an unowned network origin');
-  return realFetch(input,init);
+  // Node's fetch validates reused idle sockets with a zero-delay timer.
+  // That timer stalls under the virtual application clock used below.
+  // Give each loopback request a fresh connection while keeping real HTTP.
+  const headers=new Headers(init?.headers??(input instanceof Request?input.headers:undefined));
+  headers.set('connection','close');
+  return realFetch(input,{...init,headers});
  });
  vi.spyOn(process.stdout,'write').mockImplementation(()=>true);
  vi.spyOn(process.stderr,'write').mockImplementation(()=>true);

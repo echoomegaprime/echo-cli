@@ -65,7 +65,7 @@ function sorted(value: unknown, preserveStrings = false): unknown {
  * (URLs, plugin input, units: MW / mW, exact document ids, skill reference file names).
  */
 const EXACT_ARGS: ReadonlySet<string> = new Set([
-  'web_fetch', 'mcp_plugins', 'wolfram', 'echo_knowledge.doc_id', 'skills.file',
+  'web_fetch', 'mcp_plugins', 'wolfram', 'echo_knowledge.doc_id', 'skills.file', 'echo_cli.query', 'echo_services.query',
 ]);
 /** Cache / dedupe key: EXACT_ARGS strings are kept verbatim; all other strings are folded. */
 export const argsKey = (tool: string, args: ToolArgs): string => {

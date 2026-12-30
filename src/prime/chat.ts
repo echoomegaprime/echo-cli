@@ -11,7 +11,7 @@ import {checkClaims,extractClaims,supportsClaim,type Claim} from '../code/claims
 import type {Model} from '../code/model.js';
 import {abortable,throwIfAborted} from '../code/cancellation.js';
 import type {PersonalityForge,CatalogLoader,Selection} from './personality.js';
-import {DEFAULT_TOOLS,type ToolKit,type TurnExecutor} from '../code/tools/index.js';
+import {DEFAULT_TOOLS,type ToolKit,type ToolModule,type TurnExecutor} from '../code/tools/index.js';
 import type {AutoAgents} from '../code/tools/autoagents.js';
 import {OwnerBotTools} from './bot-tools.js';
 import {PrimeAutonomyHooks,type BeforeTurn,type AutonomyActivity} from './autonomy-hooks.js';
@@ -28,7 +28,7 @@ export function parseChatConfig(value:unknown):ChatConfig{
 }
 /** Either the authenticated host path (invoke + admission) or a reviewed model router (Qwen on loopback, or a vendor CLI). `tools` = the always-on live tools (web, Wolfram, knowledge, skills, MCP) for router turns. */
 export interface SharedChatOptions {
- workspace:Workspace;store:SessionStore;invoke?:CodingInvoker;admission?:CodingAdmission;models?:ModelRouter;personality?:PersonalityForge;tools?:ToolKit;autonomyHooks?:PrimeAutonomyHooks;autoagents?:AutoAgents;
+ workspace:Workspace;store:SessionStore;invoke?:CodingInvoker;admission?:CodingAdmission;models?:ModelRouter;personality?:PersonalityForge;tools?:ToolKit;localCli?:ToolModule;autonomyHooks?:PrimeAutonomyHooks;autoagents?:AutoAgents;
  /** Host-only turn deadline. Defaults to 120000 ms; browser/model requests cannot override it. */
  turnTimeoutMs?:number;
 }
@@ -148,7 +148,9 @@ export class SharedChat {
    if(session.model!==sessionModel)throw new Error(router?'This conversation was started with a different model; start a new conversation to switch models':'Chat session workspace/model mismatch');
    if(session.proposals.some(p=>p.status==='pending'||p.status==='applying'||p.status==='reverting'))throw new Error('Review existing session proposals before browser chat');
    const hooks=this.options.autonomyHooks,ctx={owner:true,prompt,sessionId:session.id,requestId,signal:controller.signal};
-   const baseTools=this.options.tools?.forTurn({audience:'owner'});
+   // Auto may re-route the whole conversation to a vendor. Only a pinned local session gets the CLI reader.
+   const localCli=provider==='qwen'?this.options.localCli:undefined;
+   const baseTools=this.options.tools?.forTurn({audience:'owner',localCli});
    const botTools=router&&this.options.autoagents?new OwnerBotTools(this.options.autoagents,ctx,baseTools,this.options.tools?.config.budget??DEFAULT_TOOLS.budget):undefined;
    const turnTools=botTools??baseTools;
    const stepBudget={remaining:botTools?30:10};
