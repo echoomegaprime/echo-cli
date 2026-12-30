@@ -25,6 +25,8 @@ describe('shorts as clothing',()=>{
   'a picture of a shorts pattern',
   'a boy with shorts about two sizes too big',
   'a man folding Shorts',
+  'a woman searching her wardrobe for Shorts',
+  'a man changing into Shorts',
   'a picture of Shorts on a washing line',
  ])('names no shape and sends no size for %s',brief=>{
   const classification=classifyPrompt(brief);
@@ -56,6 +58,17 @@ describe('shorts as clothing',()=>{
   'a promo video for our shorts',
   'a hiking shorts video for our store',
   'a jean shorts video',
+  'a video of a woman searching her wardrobe for shorts',
+  'a video of a boy asking his mum for shorts',
+  'a video of a tailor measuring a man for shorts',
+  'a video of a woman cutting old jeans into shorts',
+  'edit a video of a man changing into shorts',
+  'change the jeans in this video into shorts',
+  'a maroon shorts video',
+  'a gold shorts video for our store',
+  'a product video for shorts in maroon',
+  'make shorts out of old jeans',
+  'make shorts for women',
  ])('names no shape for the video brief %s',brief=>{
   expect(classifyPrompt(brief)).not.toHaveProperty('aspect');
  });
@@ -117,6 +130,23 @@ describe('Shorts as the video format',()=>{
   'make three Shorts for my bakery',
   'make three shorts for my bakery',
   'a man in Paris filming Shorts',
+  'create shorts for youtube about baking bread',
+  'make three shorts for youtube',
+  'Create Shorts for YouTube',
+  'create shorts for a bakery',
+  'I want to create shorts for my bakery',
+  'Make a Shorts of a cat playing piano',
+  'make a shorts of my dog surfing',
+  'a video of a cat in shorts aspect ratio',
+  'a video of a cat in Shorts aspect ratio',
+  'a video of a cat in Shorts size',
+  'cut this video into shorts',
+  'convert this video to shorts',
+  'turn my podcast into three shorts',
+  'make shorts from this video',
+  'a video about looking after a dog for shorts',
+  'a video of a chef measuring flour for shorts',
+  'a gold shorts video about mining',
  ])('stays tall for %s',brief=>{
   expect(classifyPrompt(brief).aspect).toBe('9:16');
  });
