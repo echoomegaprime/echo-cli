@@ -27,6 +27,10 @@ describe('shorts as clothing',()=>{
  it.each([
   'a video of a runner in red shorts',
   'a runner in red shorts video',
+  'a product video for shorts made of linen',
+  'a product video for Shorts made of linen',
+  'a product video for shorts with deep pockets',
+  'a video of a man shopping for shorts',
  ])('names no shape for the video brief %s',brief=>{
   expect(classifyPrompt(brief)).not.toHaveProperty('aspect');
  });
@@ -55,6 +59,15 @@ describe('Shorts as the video format',()=>{
   'a video for shorts about baking bread',
   'a video about baking bread for Shorts',
   'a video about baking bread in shorts format',
+  'help me with a shorts video about baking bread',
+  'help me with shorts videos about baking bread',
+  'a baker in a shorts video',
+  'a baker in a funny shorts video',
+  'a baker in the shorts video',
+  'in the style of a shorts video',
+  'a video about baking bread for shorts',
+  'a clip for shorts made with old photos',
+  'a video about baking bread #shorts',
  ])('stays tall for %s',brief=>{
   expect(classifyPrompt(brief).aspect).toBe('9:16');
  });
