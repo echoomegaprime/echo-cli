@@ -87,7 +87,14 @@ export const skills: ToolModule = {
     const skill = all.find(s => s.name.toLowerCase() === (args.name as string).toLowerCase());
     if (!skill) throw new ToolRefused(`No installed skill is named "${args.name}"`);
     const referencesDir = join(skill.dir, 'references');
-    const references = ordinary(referencesDir) ? readdirSync(referencesDir).filter(n => REFERENCE.test(n) && ordinary(join(referencesDir, n)) && lstatSync(join(referencesDir, n)).isFile()).sort().slice(0, 50) : [];
+    // Reference files are optional: a plain file named `references` lists nothing.
+    const isFolder = ordinary(referencesDir) && lstatSync(referencesDir).isDirectory();
+    const references = isFolder
+      ? readdirSync(referencesDir)
+        .filter(n => REFERENCE.test(n) && ordinary(join(referencesDir, n))
+          && lstatSync(join(referencesDir, n)).isFile())
+        .sort().slice(0, 50)
+      : [];
     if (args.action === 'load') return { ok: true, level: 2, notice: SKILL_NOTICE, retrieved_at: at, name: skill.name, description: skill.description, path: skill.path, instructions: clip(skill.body.trim(), MAX_BODY), references };
     if (typeof args.file !== 'string' || !REFERENCE.test(args.file) || !references.includes(args.file)) throw new ToolRefused('Give one of the reference file names listed by action=load');
     const file = join(referencesDir, args.file), stat = lstatSync(file);
