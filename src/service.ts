@@ -28,24 +28,40 @@ export interface ServiceOptions {
   readonly gateway?: string;
 }
 
+/** Every error code of the service with its HTTP status. */
+export const SERVICE_ERRORS = {
+  invalid_input: 400,
+  missing_input: 400,
+  unauthorized: 401,
+  not_found: 404,
+  unknown_action: 404,
+  method_not_allowed: 405,
+  body_too_large: 413,
+  upstream_error: 502,
+  not_configured: 503,
+  time_limit: 504,
+} as const;
+
 /** An error answer. Its message is always a text of this file, never one of the gateway. */
 class Refusal extends Error {
+  readonly status: number;
+
   constructor(
-    readonly status: number,
-    readonly code: string,
+    readonly code: keyof typeof SERVICE_ERRORS,
     message: string,
     readonly detail: { field?: string; upstreamStatus?: number } = {},
   ) {
     super(message);
+    this.status = SERVICE_ERRORS[code];
   }
 }
 
 const unauthorized = () =>
-  new Refusal(401, 'unauthorized', 'A valid service token is required');
+  new Refusal('unauthorized', 'A valid service token is required');
 const methodNotAllowed = () =>
-  new Refusal(405, 'method_not_allowed', 'This method is not allowed here');
+  new Refusal('method_not_allowed', 'This method is not allowed here');
 const timeLimitPassed = () =>
-  new Refusal(504, 'time_limit', 'The call did not finish within the time limit');
+  new Refusal('time_limit', 'The call did not finish within the time limit');
 
 // ─── Input fields ──────────────────────────────────────────────────────
 /** A JSON Schema of draft 2020-12. */
@@ -263,7 +279,8 @@ export function servedActions() {
   });
 }
 
-function listActions() {
+/** The offered actions with their input fields, in the order of the manifest. */
+export function listActions() {
   return servedActions().map(({ id, command, description, input }) => ({
     id,
     command,
@@ -299,7 +316,7 @@ function readBody(req: IncomingMessage): Promise<Buffer> {
       if (size > MAX_BODY_BYTES) {
         // The rest is still read and dropped, so the caller can finish sending and see the answer.
         chunks.length = 0;
-        reject(new Refusal(413, 'body_too_large', `The body is over ${MAX_BODY_BYTES} bytes`));
+        reject(new Refusal('body_too_large', `The body is over ${MAX_BODY_BYTES} bytes`));
       } else {
         chunks.push(chunk);
       }
@@ -314,24 +331,24 @@ function parseInput(fields: readonly Field[], body: Buffer): Input {
     try {
       parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
     } catch {
-      throw new Refusal(400, 'invalid_input', 'The body is not valid JSON');
+      throw new Refusal('invalid_input', 'The body is not valid JSON');
     }
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Refusal(400, 'invalid_input', 'The body must be a JSON object');
+    throw new Refusal('invalid_input', 'The body must be a JSON object');
   }
   for (const { name, required: isRequired } of fields) {
     if (isRequired && !Object.hasOwn(parsed, name)) {
-      throw new Refusal(400, 'missing_input', 'A required field is absent', { field: name });
+      throw new Refusal('missing_input', 'A required field is absent', { field: name });
     }
   }
   for (const [name, value] of Object.entries(parsed)) {
     const field = fields.find(candidate => candidate.name === name);
     if (!field) {
-      throw new Refusal(400, 'invalid_input', 'This field is not known', { field: name });
+      throw new Refusal('invalid_input', 'This field is not known', { field: name });
     }
     if (!field.accepts(value)) {
-      throw new Refusal(400, 'invalid_input', 'This field has a wrong value', { field: name });
+      throw new Refusal('invalid_input', 'This field has a wrong value', { field: name });
     }
   }
   return parsed as Input;
@@ -346,15 +363,15 @@ async function answer(req: IncomingMessage, options: ServiceOptions): Promise<ob
     return { ok: true, data: { actions: listActions() } };
   }
   const name = /^\/v1\/actions\/([^/]+)$/.exec(path)?.[1];
-  if (name === undefined) throw new Refusal(404, 'not_found', 'There is nothing at this path');
+  if (name === undefined) throw new Refusal('not_found', 'There is nothing at this path');
   const id = decodeName(name);
   const action = ACTIONS.get(id);
-  if (!action) throw new Refusal(404, 'unknown_action', 'This action is not offered');
+  if (!action) throw new Refusal('unknown_action', 'This action is not offered');
   if (req.method !== 'POST') throw methodNotAllowed();
 
   // EchoClient ends the process when it is made without a key, so it always gets one here.
   const apiKey = action.needsKey ? getApiKey(options.apiKey) : 'unused';
-  if (!apiKey) throw new Refusal(503, 'not_configured', 'No API key is configured');
+  if (!apiKey) throw new Refusal('not_configured', 'No API key is configured');
 
   const input = parseInput(action.input, await readBody(req));
   const data = await action.run(
@@ -371,7 +388,7 @@ function toRefusal(err: unknown): Refusal {
   if (err instanceof EchoApiError && err.code === 'TIMEOUT' && upstreamStatus === 408) {
     return timeLimitPassed();
   }
-  return new Refusal(502, 'upstream_error', 'The action failed', { upstreamStatus });
+  return new Refusal('upstream_error', 'The action failed', { upstreamStatus });
 }
 
 function errorBody({ code, message, detail }: Refusal): object {
