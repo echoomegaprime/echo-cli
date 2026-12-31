@@ -70,6 +70,12 @@ const STYLE_RULES:[StyleCue,RegExp][]=[
  ['watercolor',/\bwater ?colou?r\b/i],
  ['sketch',/\b(?:pencil sketch|line art|charcoal|ink drawing|sketch)\b/i],
 ];
+/** Drops the words of one style where the brief excludes them ("not anime", "not a realistic photo"). */
+function withoutExcluded(text:string,style:RegExp):string{
+ const words=style.source;
+ return text.replace(new RegExp('\\b(?:no|without|not|never)\\s+(?:any\\s+)?(?:an?\\s+)?'
+  +words+'(?:(?:\\s+|-)'+words+')*','gi'),' ');
+}
 /** "ultra-wide angle" and "ultra-wide lens" describe the camera, not the shape of the picture. */
 const ASPECT_RULES:[Aspect,RegExp][]=[
  ['21:9',/\b(?:21:9|ultra-?wide(?![- ](?:angle|lens)\b)|cinemascope|banner)\b/i],
@@ -149,7 +155,9 @@ function duration(text:string):number|undefined{
 /** Rules-only classification. Deterministic, no network. `hint` (a mode tab the user chose) wins outright. */
 export function classifyPrompt(text:string,options:ClassifyOptions={}):Classification{
  if(typeof text!=='string')throw new MediaError(400,'Invalid media request');
- const raw=text.slice(0,MEDIA_MAX_TEXT),body=raw.replace(NEGATED,' '),styles=STYLE_RULES.filter(([,rx])=>rx.test(body)).map(([cue])=>cue);
+ const raw=text.slice(0,MEDIA_MAX_TEXT),body=raw.replace(NEGATED,' ');
+ const named_styles=STYLE_RULES.filter(([,rx])=>rx.test(body));
+ const styles=named_styles.filter(([,rx])=>rx.test(withoutExcluded(body,rx))).map(([cue])=>cue);
  // A ratio the user wrote beats a descriptive word that belongs to another ratio ("a shop banner, 1:1").
  const written=ASPECT_RULES.find(([ratio])=>new RegExp('\\b'+ratio+'\\b').test(body));
  const described=[...BANNER_SHAPE_RULES,...ASPECT_RULES].find(([,rx])=>rx.test(body));
@@ -169,7 +177,8 @@ export function classifyPrompt(text:string,options:ClassifyOptions={}):Classific
  for(const [rx,weight,signal] of KIND_RULES.video)if(rx.test(videoBody))add('video',weight,signal);
  for(const [rx,weight,signal] of CHAT_RULES)if(rx.test(body))add('chat',weight,signal);
  // Style cues count for image when no medium noun was named ("a photoreal fox at golden hour").
- if(styles.length&&!scores.has('image'))add('image',0.5,'style-cue');
+ // An excluded style counts too: "foxes in snow, not anime" still asks for a picture.
+ if(named_styles.length&&!scores.has('image'))add('image',0.5,'style-cue');
  const ranked=[...scores.entries()].sort((a,b)=>b[1].score-a[1].score||MEDIA_KINDS.indexOf(a[0])-MEDIA_KINDS.indexOf(b[0]));
  const fallback:MediaKind=options.fallback==='chat'?'chat':'image';
  if(!ranked.length)return {kind:fallback,confidence:0.3,signals:['fallback:'+fallback],source:'rules',...base};
