@@ -61,6 +61,11 @@ const REQUEST_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 /** Finished non-media jobs whose full answer is kept (each is at most 1 MiB); older ones are compacted, marked as such. */
 const FULL_RESULTS=20;
 const obj=(v:unknown):Json=>v&&typeof v==='object'&&!Array.isArray(v)?v as Json:{};
+/** The reason in an answer's `error`: plain text, or the text `message` of an error object; empty when it gives none. */
+const reasonOf=(error:unknown):string=>{
+ const text=typeof error==='string'?error:obj(error).message;
+ return typeof text==='string'?text:'';
+};
 const promptOf=promptOfArguments;
 /** Where a router job really ran and with what: the router answers `model`, `node` and `backend` on the job, and Prime reports
  * them as given (short plain strings only) so the page never claims a model or place the router did not name. */
@@ -144,7 +149,7 @@ export class MediaJobs {
    // The file (if any) is stored by now: keep only the compact answer, so 200 remembered jobs never hold base64 bodies.
    const marks={changed:false};job.result=compact(job.result,0,marks) as Json;if(marks.changed)job.trimmed=true;
   }else if(job.result)this.boundFullResults(job);
-  const errorText=typeof job.result?.error==='string'?job.result.error:'';
+  const errorText=reasonOf(job.result?.error);
   const failedBody=state==='returned'&&errorText.length>0&&!job.media&&job.mediaErrorKind!=='unreadable';
   // A media tool that answered with no file, inline data or link did not deliver; a file Prime itself could not read
   // (allowlist, uploads off) is Prime's configuration, not the tool's failure.
@@ -195,7 +200,7 @@ export class MediaJobs {
  }
  /** The provider ended the job without a result, in its first answer or in a later status read. */
  private failed(job:Job,status:string,error:unknown){
-  const reason=typeof error==='string'&&error?': '+redact(error).slice(0,300):'';
+  const text=reasonOf(error),reason=text?': '+redact(text).slice(0,300):'';
   const said=job.describe.label+' reported the job '+status+reason;
   this.finish(job,'blocked',said+'. Nothing was retried.');
  }
