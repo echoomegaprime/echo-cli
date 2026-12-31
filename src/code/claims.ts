@@ -80,11 +80,20 @@ export function extractClaims(text: string): Claim[] {
 const norm = (s: string) => s.toLowerCase().replace(/\\/g, '/').replace(/[.,;:!?)]+$/, '');
 const digits = (s: string) => s.replace(/[^\d.]/g, '').replace(/\.$/, '');
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** True when `name` is in the corpus and not only as part of a longer name; `joins` extends it to the left. */
-const hasWhole = (corpus: string, name: string, joins: string) => {
+/**
+ * True when `name` is in the corpus and not only as part of a longer name; `joins` extends it to the
+ * left and `tail` to the right.
+ */
+const hasWhole = (corpus: string, name: string, joins: string, tail = '\\w') => {
   const before = name.startsWith('/') ? '' : `(?<!${joins})`; // a rooted path may follow a host name
-  return new RegExp(`${before}${escapeRegExp(name)}(?!\\w)`).test(corpus);
+  return new RegExp(`${before}${escapeRegExp(name)}(?!${tail})`).test(corpus);
 };
+/** Reads JSON text: a doubled backslash is one path separator, and `\n`, `\t` and `\r` are spaces. */
+const readJsonEscapes = (s: string) =>
+  s.replace(/\\[\\ntr]/g, escape => escape === '\\\\' ? '/' : ' ');
+/** True when JSON text holds the Windows path itself or a longer path that continues below it. */
+const hasWindowsPath = (json: string, path: string) =>
+  hasWhole(readJsonEscapes(json), norm(path), '[\\w.-]', '[.-]*\\w');
 /** Spaces out the leading numbers of a compact JSON list, whose commas separate values and never group digits. */
 const separateListValues = (s: string) =>
   s.replace(/\[[-+.\de,]+(?:\]|,(?=[^\s\d]))/g, list => list.replace(/,/g, ', '));
@@ -123,7 +132,8 @@ export function supportsClaim(claim: Claim, evidence: string): boolean {
   const corpus = plain(given);
   const unescaped = plain(given.replace(/\\[ntr]/g, ' '));
   return supported(claim, corpus)
-    || (!claim.value.startsWith('#') && supported(claim, unescaped));
+    || (!claim.value.startsWith('#') && supported(claim, unescaped))
+    || (claim.kind === 'path' && claim.value.includes('\\') && hasWindowsPath(given, claim.value));
 }
 
 /** Checks every claim in `answer` against the texts the model was given this turn. Counts are safe to log; `unverified` carries the values for the UI only. */
