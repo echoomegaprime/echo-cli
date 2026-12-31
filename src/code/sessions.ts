@@ -146,7 +146,6 @@ export class SessionStore {
     });
   }
   append(id: string, message: Message) {
-    const s = this.get(id);
     let content = message.content;
     try {
       const parsed: unknown = JSON.parse(content);
@@ -160,7 +159,12 @@ export class SessionStore {
     } catch {
       content = redact(content);
     }
-    s.messages.push({ role: message.role, content }); this.save(s);
+    this.appendMasked(id, { role: message.role, content });
+  }
+  /** Saves the message as it is; only for text in which the credentials are masked already. */
+  appendMasked(id: string, message: Message) {
+    const s = this.get(id);
+    s.messages.push(message); this.save(s);
   }
   addProposal(id: string, proposal: Proposal) {
     const s = this.get(id); if (s.proposals.length >= 100) throw new Error('Proposal limit reached');
