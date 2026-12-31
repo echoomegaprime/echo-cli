@@ -250,7 +250,10 @@ export class MediaJobs {
    if(!got){job.mediaErrorKind='no_media';job.mediaError=job.describe.label+' answered without a media file, inline data or link Prime recognises; its answer is shown below.';return;}
    const meta=got.value;
    job.media={uploadId:meta.id,url:'/api/prime/uploads/'+meta.id+'/file',type:meta.type,kind:meta.kind,bytes:meta.bytes,name:meta.name,...(meta.width?{width:meta.width}:{}),...(meta.height?{height:meta.height}:{}),...(meta.duration?{duration:meta.duration}:{})};
-   const title=(job.describe.label+': '+(job.prompt||'generation')).slice(0,200);
+   // Redaction needs the end of a key block or quoted value, so it comes before the cut.
+   let title=redact(job.describe.label+': '+(job.prompt||'generation')).slice(0,200);
+   // registerArtifact redacts again and completes a marker that was cut in two, so that must fit too.
+   while(redact(title).length>200)title=title.slice(0,-1);
    const model=typeof body.model==='string'?body.model:typeof obj(job.arguments).model==='string'?String(obj(job.arguments).model):undefined;
    const artifact=await uploads.registerArtifact(this.deps.owner,{title,kind:ARTIFACT_KIND[job.describe.kind],upload_id:meta.id,summary:'Made with '+job.describe.label+' ('+job.capability+') from the Creative Studio.',tags:['studio',job.describe.kind],
     provenance:{source:'studio',capability:job.capability,...(job.prompt?{prompt:job.prompt}:{}),...(model?{model}:{}),run_id:job.providerJobId??job.requestId}});
