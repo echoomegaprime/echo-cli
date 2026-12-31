@@ -107,9 +107,13 @@ function refuseSecrets(value:unknown,depth=0):void{
   refuseSecrets(item,depth+1);
  }
 }
+/** Latin letters and digits make the slug. Text in another script leaves nothing to keep, so it gets a
+ *  stable digest of the whole text instead; text without any letter or digit stays `untitled`. */
 export function videoSlug(value:string):string{
  const slug=value.normalize('NFKD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,VIDEO_LIMITS.name).replace(/-+$/g,'');
- return slug||'untitled';
+ if(slug)return slug;
+ if(!/[\p{L}\p{N}]/u.test(value))return 'untitled';
+ return 'title-'+createHash('sha256').update(value.normalize('NFC')).digest('hex').slice(0,16);
 }
 function parseText(value:unknown,what:string,max:number,required:boolean):string{
  if(value===undefined||value===null||value===''){if(required)fail(what+' is required');return '';}
