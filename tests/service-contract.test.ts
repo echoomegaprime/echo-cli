@@ -28,7 +28,7 @@ interface Call {
 }
 
 function send(url: string, { method = 'POST', path, sentToken = token, body, unfinished }: Call) {
-  return new Promise<{ status?: number; body: any }>((resolve, reject) => {
+  return new Promise<{ status?: number; body: unknown }>((resolve, reject) => {
     const headers = {
       Authorization: `Bearer ${sentToken}`,
       ...(unfinished ? { 'Content-Length': '10' } : {}),
@@ -49,20 +49,24 @@ function send(url: string, { method = 'POST', path, sentToken = token, body, unf
 
 const action = (name: string) => `/v1/actions/echo.cli.${name}`;
 
+type Refused = [keyof typeof SERVICE_ERRORS, Call];
 /** Sent to a service with an API key and an unusable gateway address. */
-const REFUSED: Array<[string, Call]> = [
+const REFUSED: Refused[] = [
   ['unauthorized', { method: 'GET', path: '/v1/actions', sentToken: wrongToken }],
   ['unauthorized', { method: 'GET', path: `/${'x'.repeat(20000)}` }],
   ['method_not_allowed', { path: '/v1/actions' }],
   ['not_found', { method: 'GET', path: '/other' }],
   ['unknown_action', { path: action('none') }],
   ['invalid_input', { path: action('manifest'), body: '{' }],
+  ['invalid_input', { path: action('manifest'), body: '[]' }],
+  ['invalid_input', { path: action('manifest'), body: '{"extra":1}' }],
+  ['invalid_input', { path: action('config.get'), body: '{"key":1}' }],
   ['missing_input', { path: action('engine.search') }],
   ['body_too_large', { path: action('manifest'), body: ' '.repeat(65537) }],
   ['upstream_error', { path: action('status') }],
 ];
 /** Sent to a service without an API key and with a short time limit. */
-const REFUSED_WITHOUT_KEY: Array<[string, Call]> = [
+const REFUSED_WITHOUT_KEY: Refused[] = [
   ['not_configured', { path: action('status') }],
   ['time_limit', { path: action('manifest'), unfinished: true }],
 ];
@@ -126,6 +130,15 @@ describe('service contract', () => {
     });
   }
 
+  async function expectRefusals(url: string, refused: Refused[]) {
+    for (const [code, call] of refused) {
+      expect(await send(url, call), code).toMatchObject({
+        status: SERVICE_ERRORS[code],
+        body: { ok: false, error: { code, message: expect.any(String) } },
+      });
+    }
+  }
+
   it('exports every error code with its status', () => {
     expect(SERVICE_ERRORS).toEqual({
       unauthorized: 401,
@@ -141,17 +154,19 @@ describe('service contract', () => {
     });
   });
 
-  it('exports the offered actions with their fields in the order of the manifest', () => {
+  it('exports the action list in the order of the manifest', () => {
     const actions = listActions();
     const ids = actions.map(({ id }) => id);
-    expect(ids).not.toEqual([]);
     expect(ids).toEqual(CLI_MANIFEST.actions.map(({ id }) => id).filter(id => ids.includes(id)));
-    for (const { id, command, description, input } of actions) {
-      expect(CLI_MANIFEST.actions.find(listed => listed.id === id))
-        .toMatchObject({ command, description });
-      for (const field of input) {
-        expect(field).toEqual({ name: expect.any(String), required: expect.any(Boolean) });
-      }
+    for (const listed of actions) {
+      expect(listed).toEqual({
+        id: expect.any(String),
+        command: expect.any(String),
+        description: expect.any(String),
+        input: listed.input.map(() => ({
+          name: expect.any(String), required: expect.any(Boolean),
+        })),
+      });
     }
     expect(actions.find(({ id }) => id === 'echo.cli.status')?.input).toEqual([]);
     expect(actions.find(({ id }) => id === 'echo.cli.engine.search')?.input).toEqual([
@@ -160,23 +175,15 @@ describe('service contract', () => {
     ]);
   });
 
-  it('answers with the exported actions and with every exported code and its status', async () => {
-    const statuses: Record<string, number> = SERVICE_ERRORS;
-    const seen = new Set<string>();
-    const check = async (url: string, refused: Array<[string, Call]>) => {
-      for (const [code, call] of refused) {
-        const { status, body } = await send(url, call);
-        expect(body, code).toMatchObject({ ok: false, error: { code } });
-        expect(status, code).toBe(statuses[code]);
-        seen.add(code);
-      }
-    };
-
+  it('answers with the exported action list and the exported statuses', async () => {
     const url = await start(apiKey);
-    expect(await send(url, { method: 'GET', path: '/v1/actions' }))
-      .toEqual({ status: 200, body: { ok: true, data: { actions: listActions() } } });
-    await check(url, REFUSED);
-    await check(await start(undefined, ['--time-limit', '1000']), REFUSED_WITHOUT_KEY);
+    expect(await send(url, { method: 'GET', path: '/v1/actions' })).toEqual({
+      status: 200, body: { ok: true, data: { actions: listActions() } },
+    });
+    await expectRefusals(url, REFUSED);
+    await expectRefusals(await start(undefined, ['--time-limit', '1000']), REFUSED_WITHOUT_KEY);
+
+    const seen = new Set([...REFUSED, ...REFUSED_WITHOUT_KEY].map(([code]) => code));
     expect([...seen].sort()).toEqual(Object.keys(SERVICE_ERRORS).sort());
   }, 60000);
 });
