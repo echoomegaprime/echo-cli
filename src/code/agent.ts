@@ -129,7 +129,10 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
             // The count goes last: redact takes a closing bracket after a name such as "password=".
             result = leftOut ? [...names, { visibleEntriesLeftOut: leftOut }] : names; break;
           }
-          case 'search': result = ws.search(action.query); break;
+          case 'search': {
+            const { hits, incomplete } = ws.searchResult(action.query);
+            result = incomplete ? [...hits, { searchIncomplete: true }] : hits; break;
+          }
           case 'propose': {
             if (mode !== 'propose') throw new Error('Read-only task mode refuses edit proposals. Continue inspection or answer with final; only the caller can enable --mode propose in a new invocation.');
             const proposal = ws.propose(action.path, action.content);
