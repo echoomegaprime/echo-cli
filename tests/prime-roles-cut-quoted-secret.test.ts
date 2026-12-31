@@ -63,13 +63,28 @@ describe.each(LIMITS)('quoted value in fleet role text %s with the limit %i',(fi
   }
  });
  it.each([
+  'cd "${ROOT}"/src',"cd '${ROOT}'/src",'**"Never guess."**',"**'Never guess.'**",
+  `Use '"' here.`,`Use "'" here.`,'Use the "-sign',"Use the '-sign",'Print "Password: " first.',
+ ])('hides a value with a mark first after other quotes: %s',async line=>{
+  for(const quote of ['"',"'"])for(const mark of ['!','*','$',' '])for(const gap of ['\n',' ']){
+   const before=lead(limit-70)+line+gap+'password: ';
+   const {context,shown}=await select({[field]:before+quote+mark+WORDS+quote});
+   expect(context).not.toMatch(/ALPHA|BRAVO/);
+   expect(shown).toEqual({...DEFAULTS,[field]:before+'[REDACTED]'});
+  }
+ });
+ it.each([
+  'Run echo "password="$PW first.','Use "user="+name+" password="+word first.',
+  'Call input(f"Password: ") first.',
   "Run grep 'password=' config.txt first.",'Print "Password: " first.',
   "Print 'Your passphrase: ' first.","Run grep 'password=\"' config.txt first.",
   'Find `password="` in the file first.',
  ])('keeps the text after a quoted label up to the limit: %s',async label=>{
-  const text=lead(100)+label+'\n'+PLAIN.slice(0,limit)+'Don\'t say "no" here.';
-  const {shown}=await select({[field]:text});
-  expect(shown).toEqual({...DEFAULTS,[field]:text.slice(0,limit)});
+  for(const tail of ['Don\'t say "no" here.',"Check the builders' work."]){
+   const text=lead(100)+label+'\n'+PLAIN.slice(0,limit)+tail;
+   const {shown}=await select({[field]:text});
+   expect(shown).toEqual({...DEFAULTS,[field]:text.slice(0,limit)});
+  }
  });
  it.each(['"',"'"])('hides a value when only its opening %s is within the limit',async quote=>{
   const before=lead(limit-11)+'password: ';
