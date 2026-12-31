@@ -15,6 +15,7 @@ import { EchoClient, EchoApiError, resolveUrl } from './client.js';
 import { formatOutput, printSuccess, printError, printHeader, printWarning } from './formatters.js';
 
 import { CLI_MANIFEST } from './manifest.js';
+import { startService } from './service.js';
 import { PACKAGE_VERSION as VERSION } from './version.js';
 
 const program = new Command();
@@ -40,6 +41,13 @@ function getClient(opts: { apiKey?: string; gateway?: string } = {}): EchoClient
 function parsePositiveInteger(value: string, optionName: string): number {
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
     throw new Error(`${optionName} must be a whole number of at least 1`);
+  }
+  return Number(value);
+}
+
+function parseWholeNumber(value: string, optionName: string, min: number, max: number): number {
+  if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max) {
+    throw new Error(`${optionName} must be a whole number from ${min} to ${max}`);
   }
   return Number(value);
 }
@@ -1160,6 +1168,36 @@ program
   .description('Print the manifest of every CLI action as JSON')
   .action(() => {
     console.log(JSON.stringify(CLI_MANIFEST, null, 2));
+  });
+
+// ─── SERVE — Read-only actions for other local programs ────────────────
+program
+  .command('serve')
+  .description('Serve the read-only CLI actions to local programs on 127.0.0.1')
+  .option('--port <n>', 'Port to listen on (0 means any free port)', '47320')
+  .option('--time-limit <ms>', 'Time limit for one request in milliseconds', '20000')
+  .action(async (cmdOpts: { port: string; timeLimit: string }) => {
+    const token = process.env.ECHO_SERVICE_TOKEN ?? '';
+    if (token.length < 16) {
+      printError('Set ECHO_SERVICE_TOKEN to a token of at least 16 characters');
+      process.exitCode = 1;
+      return;
+    }
+    const port = validateNumericOption(() => parseWholeNumber(cmdOpts.port, 'Port', 0, 65535));
+    if (port === undefined) return;
+    const timeLimit = validateNumericOption(
+      () => parseWholeNumber(cmdOpts.timeLimit, 'Time limit', 1, 30000),
+    );
+    if (timeLimit === undefined) return;
+    const { apiKey, gateway } = program.opts();
+    try {
+      const url = await startService({ port, timeLimit, token, apiKey, gateway });
+      // The only line on stdout: the program that started the service reads the address from it.
+      console.log(JSON.stringify({ event: 'listening', url }));
+    } catch (err) {
+      printError(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
   });
 
 // ─── PARSE & EXECUTE ───────────────────────────────────────────────────
