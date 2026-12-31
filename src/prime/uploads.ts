@@ -1090,10 +1090,14 @@ function readPdfObjectStream(body:string):Map<string,string>|null{
  return objects;
 }
 
+// Closes a key block of either kind whose own END line lies beyond the text that was read.
+const KEY_BLOCK_ENDS='\n-----END PRIVATE KEY-----\n-----END PRIVATE KEY BLOCK-----';
+
 /**
  * Dependency-free PDF text extractor using Node's built-in `zlib.inflateSync` for `/FlateDecode`
  * content streams and `BT...ET` text operator parsing. Reports honestly when a PDF is encrypted,
  * image-only/scanned, or uses unsupported stream filters/ToUnicode CMap encodings.
+ * The text is neither redacted nor cut at TEXT_EXTRACT_CHAR_CAP: a cut first could split a key block.
  */
 export function extractPdfText(
  pdf:Buffer,
@@ -1214,14 +1218,19 @@ export function extractPdfText(
     // Past the cap a blank line changes nothing; only visible text proves something was left out.
     if(text.length>TEXT_EXTRACT_CHAR_CAP&&!clean.trim())continue;
     text=text?`${text}\n${clean}`:clean.trimStart();
-    if(text.length>TEXT_EXTRACT_CHAR_CAP&&text.trimEnd().length>TEXT_EXTRACT_CHAR_CAP){
-     return {extracted:true,text:text.slice(0,TEXT_EXTRACT_CHAR_CAP),truncated:true};
+    // Compressed streams can expand far past the file cap, so reading stops at that many characters.
+    if(text.length>TEXT_EXTRACT_FILE_CAP){
+     return {extracted:true,text:text+KEY_BLOCK_ENDS,truncated:true};
     }
    }
   }
  }
- if(unsupportedFont)return {extracted:false,text:'',reason:'text not extracted: Type0 Identity-H font has no usable ToUnicode map'};
  const joined=text.trimEnd();
+ // Text that already passes the cap is still useful without the part in an unreadable font.
+ if(unsupportedFont&&joined.length>TEXT_EXTRACT_CHAR_CAP){
+  return {extracted:true,text:joined,truncated:true};
+ }
+ if(unsupportedFont)return {extracted:false,text:'',reason:'text not extracted: Type0 Identity-H font has no usable ToUnicode map'};
  if(!joined){
   return {extracted:false,text:'',reason:'text not extracted: PDF contains no extractable text streams (scanned or custom font map)'};
  }
@@ -1878,10 +1887,10 @@ export class UploadStore {
     debug('%j',{schemaVersion:1,event:'prime_upload_text_extracted',uploadId:id,extracted:false,reason:'pdf_unextractable'});
     return {meta,extracted:false,text:'',reason:pdfRes.reason??'text not extracted'};
    }
-   const truncated=pdfRes.truncated===true;
+   // Redaction needs both lines of a key block, so it comes before the cut.
    const redacted=redact(pdfRes.text);
-   // Redaction can lengthen the text, so a cut document is bounded again.
-   const text=truncated?redacted.slice(0,TEXT_EXTRACT_CHAR_CAP):redacted;
+   const truncated=pdfRes.truncated===true||redacted.length>TEXT_EXTRACT_CHAR_CAP;
+   const text=redacted.slice(0,TEXT_EXTRACT_CHAR_CAP);
    debug('%j',{
     schemaVersion:1,event:'prime_upload_text_extracted',uploadId:id,
     extracted:true,chars:text.length,truncated,
