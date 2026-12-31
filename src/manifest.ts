@@ -351,6 +351,11 @@ export const CLI_MANIFEST: CliManifest = {
       description: 'Print the manifest of every CLI action as JSON',
       access: 'read', runs: 'local', risk: 'low',
     },
+    {
+      id: 'echo.cli.serve', program: 'echo', command: 'serve',
+      description: 'Serve the read-only CLI actions to local programs on 127.0.0.1',
+      access: 'read', runs: 'service', risk: 'low',
+    },
 
     // ─── echo-code ─────────────────────────────────────────────────────
     {
