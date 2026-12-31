@@ -14,6 +14,7 @@ const DEFAULTS:Texts={
 };
 const [begin,end]=['BEGIN','END'].map(word=>`-----${word} PRIVATE KEY-----`);
 const KEY=begin+'\n'+(KEY_WORD+'\n').repeat(40)+end;
+const CERTIFICATE=[begin,'Plain words.',end].join('\n').replaceAll('PRIVATE KEY','CERTIFICATE');
 /** Ordinary text of exactly this length, which is also valid at the start of the frontmatter. */
 const lead=(length:number)=>(FIELDS+PLAIN).slice(0,length-1)+'\n';
 
@@ -55,6 +56,14 @@ describe.each(LIMITS)('fleet role text %s with the limit %i',(field,limit)=>{
   expect(context).not.toContain(KEY_WORD);
   expect(shown).toEqual({...DEFAULTS,[field]:before+MARKER+'\nBetween\n'+MARKER});
  });
+ it('still hides a named value between two keys',async()=>{
+  const before=lead(limit-KEY.length-200),value='FAKEVALUE';
+  const between='\nsecret:\n  password: '+value+' here\n';
+  const {context,shown}=await select({[field]:before+KEY+between+KEY});
+  expect(context).not.toContain(KEY_WORD);expect(context).not.toContain(value);
+  const hidden='\nsecret:[REDACTED]  password: [REDACTED] here\n';
+  expect(shown).toEqual({...DEFAULTS,[field]:before+MARKER+hidden+MARKER});
+ });
  it('still hides a private key within the limit',async()=>{
   const before=lead(100);
   const {context,shown}=await select({[field]:before+KEY+'\nAfter'});
@@ -62,7 +71,8 @@ describe.each(LIMITS)('fleet role text %s with the limit %i',(field,limit)=>{
   expect(shown).toEqual({...DEFAULTS,[field]:before+MARKER+'\nAfter'});
  });
  it('cuts text without credentials at the same place as before',async()=>{
-  const text=FIELDS+'Authorization:\n  Only the owner approves.\n'+PLAIN;
+  const rule='\nAuthorization:\n  Only the owner approves.\n';
+  const text=FIELDS+CERTIFICATE+rule+CERTIFICATE+'\n'+PLAIN;
   const {shown}=await select({[field]:text});
   // The redactor takes the escaped line break after this name as its value, and nothing more.
   const expected=text.slice(0,limit).replace('Authorization:\n','Authorization:[REDACTED]');

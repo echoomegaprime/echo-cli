@@ -40,11 +40,16 @@ export function parsePowerSkill(text:string,expected:string){
  if(name!==expected||!description||!match[2].trim())throw new Error('Role power skill identity missing or mismatched');
  return {name,description,frontmatter:match[1],body:match[2].trim()};
 }
-/** From the first BEGIN line to the last END line, so every complete key block lies inside. */
-const KEY_LINES=/-----BEGIN [\s\S]*-----END [^-]*-----/g;
-/** Keys are redacted BEFORE cutting, so a cut key cannot dodge the redactor. Other text stays. */
+/** The same key block that redact finds. */
+const KEY_BLOCK=
+ /-----BEGIN [^-]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [^-]*PRIVATE KEY\1-----/g;
+/**
+ * A key that ends beyond the limit is replaced BEFORE cutting, so it cannot dodge the redactor. All
+ * other text stays for the redaction of the finished context, which reads line breaks as escaped.
+ */
 const cutText=(text:string,limit:number)=>
- text.replace(KEY_LINES,block=>redact(block)).slice(0,limit);
+ text.replace(KEY_BLOCK,(block:string,_word:string|undefined,start:number)=>
+  start+block.length>limit?'[REDACTED PRIVATE KEY]':block).slice(0,limit);
 export class FleetRoles {
  private cache=new Map<PrimeRole,{until:number;value:FleetRole}>();
  private sessions=new Map<string,{active?:PrimeRole;pin?:PrimeRole}>();
