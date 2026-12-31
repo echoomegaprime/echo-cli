@@ -21,6 +21,13 @@ const CODE_EXT = 'ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|cs|cpp|cc|c|h|hpp
 const CODE_FILE = String.raw`[\w.-]+\.(?:${CODE_EXT})\b`;
 const OWN_OPERATION = 'deploy(?:ment)?|build|gate|tunnel|services?|nodes?|jobs?|runs?|backups?'
   + '|sync|migration|restart|cutover|release|rollout|canary';
+/** "How are our backups looking this morning": the time word is about our own systems, not the web. */
+const FLEET_TODAY = new RegExp(
+  /\bhow(?: (?:is|are)|['’]s) (?:the |our |my )?/.source
+    + /(?:fleet|cluster|nodes?|gate|tunnel|services?|backups?)\b/.source
+    // "The services sector" is a market question.
+    + /(?! (?:sector|industry|markets?|stocks?)\b)/.source
+    + /(?:[^.?!\n]|\.(?=\w)){0,200}\b(?:today|right now|tonight|this morning)\b/.source, 'i');
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -208,6 +215,10 @@ export function classifyTask(prompt: unknown): TaskClassification {
   if (fenced) scores.coding += 1;
   // Very long input is long-context on its own, unless it is code (a pasted file belongs to coding).
   if (text.length > 6000) { scores.long_context += fenced || scores.coding >= 3 ? 0.5 : 3; reasons.push(`long_context: ${text.length} characters`); }
+  // Raised only to the level that wins over web cues below, and never against a clear coding request.
+  if (scores.general < 3 && scores.coding < 3 && FLEET_TODAY.test(scan)) {
+    scores.general = 3; reasons.push('general: fleet today');
+  }
   // Echo-internal and personal cues win over web cues: "latest FORGE gate status" is a fleet question, not news.
   if (scores.general >= 3 && scores.research > 0 && !/\b(?:news|headlines?|stock|price|weather|election|release notes?)\b/i.test(scan)) { scores.research = Math.min(scores.research, scores.general - 1); }
   const order: TaskClass[] = ['general', 'coding', 'long_context', 'research']; // tie-break: the private local model wins ties
