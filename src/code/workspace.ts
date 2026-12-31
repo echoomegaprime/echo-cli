@@ -246,14 +246,22 @@ export class Workspace {
     return { names, leftOut: visible.length - names.length };
   }
   search(query: string): { path: string; line: number; text: string }[] {
+    return this.searchResult(query).hits;
+  }
+  /** The matches that search returns, and whether a limit left matches or entries out. */
+  searchResult(query: string): {
+    hits: { path: string; line: number; text: string }[]; incomplete: boolean;
+  } {
     if (typeof query !== 'string' || !query || query.length > 200) {
       throw new Error('Search query must contain 1-200 literal characters');
     }
-    const hits: { path: string; line: number; text: string }[] = []; let visited = 0;
+    // One match beyond the limit of 40 is collected, which shows that there are more.
+    const hits: { path: string; line: number; text: string }[] = [];
+    let visited = 0, tooDeep = false;
     const walk = (dir: string, depth: number) => {
-      if (depth > 6 || visited >= 500 || hits.length >= 40) return;
+      if (depth > 6) { tooDeep = true; return; }
       for (const name of this.names(dir)) {
-        if (++visited > 500 || hits.length >= 40) break;
+        if (++visited > 500 || hits.length > 40) break;
         const path = dir === '.' ? name : `${dir}/${name}`;
         try {
           if (lstatSync(this.target(path)).isDirectory()) walk(path, depth + 1);
@@ -262,7 +270,7 @@ export class Workspace {
             const redacted = redact(raw);
             const spans = redactionSpans(raw);
             redacted.split('\n').forEach((line, i) => {
-              if (hits.length >= 40 || !line.includes(query)) return;
+              if (hits.length > 40 || !line.includes(query)) return;
               const text = excerpt(line, query);
               hits.push({ path, line: originalLineNumber(i + 1, spans), text });
             });
@@ -270,7 +278,9 @@ export class Workspace {
         } catch { /* Protected, binary and oversized entries are omitted. */ }
       }
     };
-    walk('.', 0); return hits;
+    walk('.', 0);
+    const incomplete = tooDeep || visited > 500 || hits.length > 40;
+    return { hits: hits.slice(0, 40), incomplete };
   }
   propose(path: string, content: string): Proposal {
     const target = this.target(path);
