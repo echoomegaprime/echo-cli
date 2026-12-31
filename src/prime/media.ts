@@ -54,8 +54,18 @@ const CHAT_RULES:Rule[]=[[/\b(?:explain|what is|what are|what's|who is|where is|
 const PICTURE_NOUN='(?:video(?:\\s+game)?|trailer|clip|footage|reels?|animation|film|movie)s?';
 const FOR_PICTURE=new RegExp('\\b(?:for|to|over|behind|under)\\s+(?:(?:a|an|the|my|our|this|your|some)\\s+)?(?:[\\w-]+\\s+){0,2}?'+PICTURE_NOUN+'\\b'
  +'|\\b'+PICTURE_NOUN+'\\s+(?=(?:music|score|soundtrack|theme|song|jingle|sound effects?|sfx|sounds?|foley|voice-?over|narration)\\b)','gi');
+/** Words that say which music is excluded ("no background music"). A closed list, so that
+ * "no lyrics background music" still asks for music. */
+const MUSIC_TYPE='(?:background|theme|orchestral|symphonic|instrumental|soundtrack|jazz|synthwave|'
+ +'lo-?fi|hip[- ]?hop|techno|house|classical|electronic|ambient|cinematic|rock|pop|rap|folk|'
+ +'country|metal|funk|disco|blues|dance)';
+/** These count only after no or without: "not loud background music" still asks for music. */
+const MUSIC_MOOD='(?:loud|soft|quiet|calm|slow|fast|sad|happy|upbeat|epic|dramatic|distracting)';
 /** Negated media words ("no music", "without vocals", "no titles") must not vote for the thing they exclude. */
-const NEGATED=/\b(?:no|without|not|never)\s+(?:any\s+)?(?:a\s+)?(?:music|vocals?|titles?|text|people|sound|video|voice|narration|watermarks?|captions?|logos?)\b/gi;
+const NEGATED=new RegExp('\\b(?:(?:no|without)\\s+(?:any\\s+)?(?:a\\s+)?'
+ +'(?:'+MUSIC_MOOD+'\\s+)+(?:'+MUSIC_TYPE+'\\s+)*music'
+ +'|(?:no|without|not|never)\\s+(?:any\\s+)?(?:a\\s+)?(?:(?:'+MUSIC_TYPE+'\\s+)*music'
+ +'|vocals?|titles?|text|people|sound|video|voice|narration|watermarks?|captions?|logos?))\\b','gi');
 const STYLE_RULES:[StyleCue,RegExp][]=[
  ['photoreal',/\b(?:photo(?:graph|realistic|real)?|realistic|hyper-?realistic|dslr|35mm|50mm|85mm|raw photo|shot on|bokeh|f\/\d|lifelike)\b/i],
  ['illustration',/\b(?:illustration|illustrated|drawing|cartoon|vector|flat (?:design|style)|storybook|clip ?art)\b/i],
