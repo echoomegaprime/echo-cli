@@ -16,6 +16,11 @@ interface Rule { name: string; weight: number; re: RegExp | RegExp[] }
 const CODE_FENCE = /```[\s\S]*?```/g;
 /** "Who's" and "Where's" are read as "Who is" and "Where is", so every rule scores them alike. */
 const WHO_WHERE_IS = /\b(who|where)['’]s\b/gi;
+/**
+ * "Figure out" and "figure it out" are the verb, not a figure in a document. It is read as a word
+ * of the same length, so distances in the rules stay. "The figure out of date here" is the noun.
+ */
+const FIGURE_OUT = /\bfigure(?=\s+(?:(?:it|this|that)\s+)?out\b(?!\s+of\b))/gi;
 const CODE_EXT = 'ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|cs|cpp|cc|c|h|hpp|rb|php|sh|ps1'
   + '|sql|css|scss|html|vue|svelte|toml|yaml|yml';
 const CODE_FILE = String.raw`[\w.-]+\.(?:${CODE_EXT})\b`;
@@ -202,7 +207,8 @@ const RULES: Record<TaskClass, Rule[]> = {
 export function classifyTask(prompt: unknown): TaskClassification {
   const text = typeof prompt === 'string' ? prompt : '';
   const fenced = CODE_FENCE.test(text); CODE_FENCE.lastIndex = 0;
-  const scan = text.replace(CODE_FENCE, ' ```code``` ').replace(WHO_WHERE_IS, '$1 is');
+  const scan = text.replace(CODE_FENCE, ' ```code``` ').replace(WHO_WHERE_IS, '$1 is')
+    .replace(FIGURE_OUT, 'fathom');
   const scores: Record<TaskClass, number> = { coding: 0, long_context: 0, research: 0, general: 0 };
   const reasons: string[] = [];
   for (const task of TASK_CLASSES) {
