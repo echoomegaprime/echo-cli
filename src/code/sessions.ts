@@ -32,7 +32,8 @@ const WORD_START = /^[\w#$%&@^~]/;
 const WORD_END = /[\p{L}\p{N}_!?.)#$%&@^~]$/u;
 /** What may follow a label without looking like a value: closing marks only. */
 const AFTER_LABEL = /^[)\]>/.:?!*]*(?=[\s"'`,;}]|$)(?!\s*(?:basic|bearer)\b)/i;
-const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
+const PRIVATE_KEY =
+  /-----BEGIN [^-]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [^-]*PRIVATE KEY\1-----/g;
 interface Quote { at: number; escapes: number; mark: string; opens: boolean; closes: boolean }
 function quotesIn(text: string): Quote[] {
   return [...text.matchAll(QUOTE)].map(match => {
