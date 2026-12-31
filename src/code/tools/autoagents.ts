@@ -353,14 +353,41 @@ export class AutoAgents {
    this.emit('bot_created',{botId:bot.bot_id,agent:agentName,scheduled:!!when,dailyCapUsd:body.daily_cost_cap_usd,status:bot.status});
    if(!approval.required){
     try{bot=await bots.resume(String(bot.bot_id),ctx.signal);autoResumed=true;this.emit('bot_resumed',{botId:bot.bot_id,status:bot.status});}
-    catch(error){approval.required=true;approval.reasons.push('resume was refused: '+(error instanceof BotsError?redact(error.message).slice(0,200):'request failed')+' (the bot stays paused)');this.emit('bot_paused_for_approval',{botId:bot.bot_id,reasons:approval.reasons});}
-   }else this.emit('bot_paused_for_approval',{botId:bot.bot_id,reasons:approval.reasons});
+    catch(error){
+     if(error instanceof BotsError&&error.answered&&!error.outcomeUnknown){
+      const cause=redact(error.message).slice(0,200);
+      approval.required=true;
+      approval.reasons.push('resume was refused: '+cause+' (the bot stays paused)');
+     }else{
+      // Without a readable answer the bot may already run, so only a fresh, short read tells its status.
+      const botId=String(bot.bot_id),limit=deadlineSignal(5000,ctx.signal);
+      const status=await bots.get(botId,limit)
+       .then(fresh=>str(fresh.status,20)||'unknown',()=>'unknown');
+      bot={...bot,status};autoResumed=status==='idle'||status==='running';
+      if(status==='paused'){
+       approval.required=true;
+       approval.reasons.push('the resume request got no readable answer '
+        +'and a fresh read shows the bot is still paused');
+      }else this.emit(autoResumed?'bot_resumed':'bot_resume_unknown',{botId,status});
+     }
+    }
+   }
+   if(approval.required){
+    this.emit('bot_paused_for_approval',{botId:bot.bot_id,reasons:approval.reasons});
+   }
   }else this.emit('bot_existing',{botId:bot.bot_id,agent:agentName});
   this.remember(hash,{agent:agentName,botId:String(bot.bot_id)},ctx);
   const built:BuiltBot={botId:String(bot.bot_id),name:str(bot.name,BOTS_LIMITS.name)||name,agent:agentName,mode:str(bot.mode,20)||mode,status:str(bot.status,20)||'unknown',schedule:schedule(bot.schedule,'service schedule'),dailyCostCapUsd:num(bot.daily_cost_cap_usd)??Math.round(cap*100)/100,existing,autoResumed,approval:existing?{required:false,reasons:[]}:approval};
   const cadence=!built.schedule?'on message only':'every_s' in built.schedule?'every '+(built.schedule.every_s%60===0?built.schedule.every_s/60+' min':built.schedule.every_s+' s'):'once_at' in built.schedule?'once '+built.schedule.once_at+' '+built.schedule.tz:'cron' in built.schedule?built.schedule.cron+' '+built.schedule.tz:'weekdays' in built.schedule?built.schedule.at+' weekdays '+built.schedule.weekdays.join(',')+' '+built.schedule.tz:built.schedule.at+' monthdays '+built.schedule.monthdays.join(',')+(built.schedule.months===undefined?'':' months '+built.schedule.months.join(','))+' '+built.schedule.tz;
-  const summary=existing?'Bot '+built.name+' already exists for agent '+agentName+' (status '+built.status+'); nothing new was created.'
-   :'Created bot '+built.name+' for agent '+agentName+' ('+built.mode+', '+cadence+', daily cap $'+built.dailyCostCapUsd.toFixed(2)+'). '+(autoResumed?'Every capability is tier 0 or 1 and the cap is within the default, so Echo resumed it: status '+built.status+'.':'It stays paused until the owner approves: '+approval.reasons.join('; ')+'.');
+  const outcome=autoResumed?'Every capability is tier 0 or 1 and the cap is within the default, '
+    +'so Echo resumed it: status '+built.status+'.'
+   :approval.required?'It stays paused until the owner approves: '+approval.reasons.join('; ')+'.'
+   :'The resume request got no readable answer, so the bot may already be running: status '
+    +built.status+'. Read it with get_bot before resuming or pausing it.';
+  const summary=existing?'Bot '+built.name+' already exists for agent '+agentName
+    +' (status '+built.status+'); nothing new was created.'
+   :'Created bot '+built.name+' for agent '+agentName+' ('+built.mode+', '+cadence
+    +', daily cap $'+built.dailyCostCapUsd.toFixed(2)+'). '+outcome;
   return {kind:'autoagent',tool:'make_bot',promptSha256:hash,agent,bot:built,summary};
  }
  private agentCaps(record:Record<string,unknown>):string[]{
