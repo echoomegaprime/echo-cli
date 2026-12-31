@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {FleetRoles} from '../src/prime/roles.js';
 
-const BOM='﻿',NAME='echo-builder-power';
+const BOM=String.fromCharCode(0xFEFF),NAME='echo-builder-power';
 const REGISTRY=JSON.stringify({roles:{builder:{
  primary_skill:NAME,boot_prompt:'FLEET_ROLES/boot_prompts/builder_boot.md',
 }}});

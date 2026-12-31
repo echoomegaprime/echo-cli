@@ -49,7 +49,8 @@ export class FleetRoles {
   const actual=await realpath(join(root,path)),rel=relative(root,actual);
   if(rel.startsWith('..')||isAbsolute(rel))throw new Error('Role source escapes the reviewed runtime');
   const info=await stat(actual);if(!info.isFile()||info.size>262144)throw new Error('Role source exceeds bounded file limit');
-  return (await readFile(actual,'utf8')).replace(/^﻿/,''); // byte-order mark
+  const text=await readFile(actual,'utf8');
+  return text.charCodeAt(0)===0xFEFF?text.slice(1):text; // byte-order mark
  }
  async load(role:PrimeRole):Promise<FleetRole>{
   if(!isPrimeRole(role))throw new Error('Unknown fleet role');
