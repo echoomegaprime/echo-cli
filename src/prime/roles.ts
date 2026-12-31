@@ -44,12 +44,28 @@ export function parsePowerSkill(text:string,expected:string){
 const KEY_BLOCK=
  /-----BEGIN [^-]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [^-]*PRIVATE KEY\1-----/g;
 /**
- * A key that ends beyond the limit is replaced BEFORE cutting, so it cannot dodge the redactor. All
+ * A credential name that redact knows, with the quoted value after it in group 1. The value is only
+ * looked at, so that a name inside it is found too. Single quotes in it may be escaped or doubled.
+ */
+const QUOTED_VALUE=new RegExp(
+ String.raw`(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passphrase|authorization`
+ +String.raw`|secret(?:[_-]?(?:access[_-]?)?key)?)["']?\s*[=:]\s*`
+ +String.raw`(?=("(?:\\[\s\S]|[^"\\])*"|'(?:[^']|''|(?<=\\)'(?=\w))*'))`,'gi');
+/**
+ * A key or quoted value that ends beyond the limit is replaced BEFORE cutting, so it cannot dodge the
+ * redactor. The marker of a value has no quotes, because a cut one would leave its quote open. All
  * other text stays for the redaction of the finished context, which reads line breaks as escaped.
  */
-const cutText=(text:string,limit:number)=>
- text.replace(KEY_BLOCK,(block:string,_word:string|undefined,start:number)=>
-  start+block.length>limit?'[REDACTED PRIVATE KEY]':block).slice(0,limit);
+function cutText(text:string,limit:number){
+ const safe=text.replace(KEY_BLOCK,(block:string,_word:string|undefined,start:number)=>
+  start+block.length>limit?'[REDACTED PRIVATE KEY]':block);
+ for(const match of safe.matchAll(QUOTED_VALUE)){
+  const start=(match.index??0)+match[0].length;
+  if(start>=limit)break;
+  if(start+match[1].length>limit)return (safe.slice(0,start)+'[REDACTED]').slice(0,limit);
+ }
+ return safe.slice(0,limit);
+}
 export class FleetRoles {
  private cache=new Map<PrimeRole,{until:number;value:FleetRole}>();
  private sessions=new Map<string,{active?:PrimeRole;pin?:PrimeRole}>();
