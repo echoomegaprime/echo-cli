@@ -564,7 +564,10 @@ export class PrimeHub {
    return;
   }
   if(!/music_generation\./.test(name))return;
-  const ms=Number(args.music_length_ms);
+  // Number() turns null and blank text into 0, but there no length was chosen: the model picks it, as with a missing field.
+  const raw=args.music_length_ms;
+  const chosen=typeof raw==='number'||(typeof raw==='string'&&raw.trim()!=='');
+  const ms=chosen?Number(raw):NaN;
   if(!Number.isFinite(ms)||ms>INLINE_MUSIC_MAX_MS)throw new Refused('This Prime has no media.localRoots directory for ElevenLabs to save the track into, so the audio would come back inline, and a track '+(Number.isFinite(ms)?'of '+Math.round(ms/1000)+' s':'whose length the model picks')+' can exceed the 1 MiB SDK bridge bound (only '+INLINE_MUSIC_MAX_MS/1000+' s fit). Set a length of '+INLINE_MUSIC_MAX_MS/1000+' s or less, or add media.localRoots to the Prime config.');
  }
  /** The server-side gate for adult briefs, whichever way the request was made (Auto pick, a manual pick, edited JSON): an adult
