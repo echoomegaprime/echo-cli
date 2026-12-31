@@ -244,6 +244,9 @@ function resolveMime(declared:string|undefined,fileName:string,allowed:readonly 
  let candidate:AllowedUploadMime|undefined;
  if(!raw||raw==='application/octet-stream'){
   candidate=EXT_TO_MIME[ext];
+ }else if(raw==='application/vnd.ms-excel'&&ext==='.csv'){
+  // Browsers on Windows computers with Excel installed label .csv files with the Excel type.
+  candidate='text/csv';
  }else{
   candidate=TYPE_ALIASES[raw]??((ALLOWED_UPLOAD_TYPES as readonly string[]).includes(raw)?(raw as AllowedUploadMime):undefined);
  }
