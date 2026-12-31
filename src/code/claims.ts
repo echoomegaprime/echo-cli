@@ -26,6 +26,9 @@ const RATE_AMOUNT = [
 ].join('|');
 /** What may not follow a rate: the rest of a longer word, or of a path that ends in a file name. */
 const RATE_TAIL = String.raw`[.-]?\w|[\\/][\w.\\/-]*\.\w`;
+const ORDINARY_SLASH_EXPRESSIONS = new Set([
+  'and/or', 'either/or', 'he/she', 'she/he', 'him/her', 'his/her', 'yes/no', 'n/a', '24/7',
+]);
 
 const PATTERNS: { kind: ClaimKind; re: RegExp }[] = [
   { kind: 'url', re: /\bhttps?:\/\/[^\s<>()"'`\]]+/g },
@@ -55,6 +58,8 @@ export function extractClaims(text: string): Claim[] {
       if (kind === 'quantity' && /^\d{4}$/.test(value.trim())) continue; // bare years are not quantities
       if (kind === 'path' && !/[\\/]|\.\w{1,8}$/.test(value)) continue;
       if (kind === 'path' && /^(?:e\.g|i\.e|etc|vs|v\d|\d+(?:\.\d+)+)$/i.test(value)) continue;
+      if (kind === 'path' && ORDINARY_SLASH_EXPRESSIONS.has(value.toLowerCase())
+        && !/[\\/]/.test(text[start - 1] ?? '') && !/[\\/]/.test(text[end] ?? '')) continue;
       let overlap = false;
       for (let i = start; i < end; i++) if (taken[i]) { overlap = true; break; }
       if (overlap) continue;
