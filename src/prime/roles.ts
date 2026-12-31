@@ -50,7 +50,19 @@ const KEY_BLOCK=
 const QUOTED_VALUE=new RegExp(
  String.raw`(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passphrase|authorization`
  +String.raw`|secret(?:[_-]?(?:access[_-]?)?key)?)["']?\s*[=:]\s*`
- +String.raw`(?=("(?:\\[\s\S]|[^"\\])*"|'(?:[^']|''|(?<=\\)'(?=\w))*'))`,'gi');
+ +String.raw`(?=(("""|''')[\s\S]*?\2|"(?:\\[\s\S]|[^"\\])*"|'(?:[^']|''|(?<=\\)'(?=\w))*'))`,'gi');
+const VALUE_START=/^(?:"""|'''|["'])[\p{L}\p{N}_#$%&@^~]/u;
+/** Text that ends with a quoted part. A quote between two letters neither opens nor closes one. */
+const QUOTED_END=
+ /(?<![\p{L}\p{N}])(["'`])(?![\s,;:.!?)\]}+])(?:(?!\1)[\s\S]|(?<=\p{L})\1(?=\p{L}))*\1$/u;
+/**
+ * The quote after a name may also end a quoted label, as in 'password=' or, with the quote as a part
+ * of the label, 'password="'. In doubt it opens a value.
+ */
+function endsLabel(before:string,rest:string){
+ if(VALUE_START.test(rest))return false;
+ return QUOTED_END.test(before+rest[0])||QUOTED_END.test(before+rest[1]);
+}
 /**
  * A key or quoted value that ends beyond the limit is replaced BEFORE cutting, so it cannot dodge the
  * redactor. The marker of a value has no quotes, because a cut one would leave its quote open. All
@@ -62,7 +74,9 @@ function cutText(text:string,limit:number){
  for(const match of safe.matchAll(QUOTED_VALUE)){
   const start=(match.index??0)+match[0].length;
   if(start>=limit)break;
-  if(start+match[1].length>limit)return (safe.slice(0,start)+'[REDACTED]').slice(0,limit);
+  if(start+match[1].length<=limit)continue;
+  const before=safe.slice(0,start);
+  if(!endsLabel(before,match[1]))return (before+'[REDACTED]').slice(0,limit);
  }
  return safe.slice(0,limit);
 }

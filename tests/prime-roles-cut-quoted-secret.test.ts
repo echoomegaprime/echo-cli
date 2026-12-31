@@ -52,6 +52,25 @@ describe.each(LIMITS)('quoted value in fleet role text %s with the limit %i',(fi
   expect(context).not.toMatch(/ALPHA|BRAVO/);
   expect(shown).toEqual({...DEFAULTS,[field]:before+'[REDACTED]'});
  });
+ it.each([
+  `"""it "is" ${WORDS}"""`,`'''it's ${WORDS}'''`,`" ${WORDS}"`,`"(${WORDS})"`,
+ ])('hides a value in triple quotes or with a mark or space first: %s',async value=>{
+  for(const line of ['','Print "Password: " first.\n']){
+   const before=lead(limit-70)+line+'password: ';
+   const {context,shown}=await select({[field]:before+value});
+   expect(context).not.toMatch(/ALPHA|BRAVO/);
+   expect(shown).toEqual({...DEFAULTS,[field]:before+'[REDACTED]'});
+  }
+ });
+ it.each([
+  "Run grep 'password=' config.txt first.",'Print "Password: " first.',
+  "Print 'Your passphrase: ' first.","Run grep 'password=\"' config.txt first.",
+  'Find `password="` in the file first.',
+ ])('keeps the text after a quoted label up to the limit: %s',async label=>{
+  const text=lead(100)+label+'\n'+PLAIN.slice(0,limit)+'Don\'t say "no" here.';
+  const {shown}=await select({[field]:text});
+  expect(shown).toEqual({...DEFAULTS,[field]:text.slice(0,limit)});
+ });
  it.each(['"',"'"])('hides a value when only its opening %s is within the limit',async quote=>{
   const before=lead(limit-11)+'password: ';
   const {context,shown}=await select({[field]:before+quote+WORDS+quote});
