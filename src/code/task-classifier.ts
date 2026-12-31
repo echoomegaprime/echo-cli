@@ -26,6 +26,14 @@ const CODE_EXT = 'ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|cs|cpp|cc|c|h|hpp
 const CODE_FILE = String.raw`[\w.-]+\.(?:${CODE_EXT})\b`;
 const OWN_OPERATION = 'deploy(?:ment)?|build|gate|tunnel|services?|nodes?|jobs?|runs?|backups?'
   + '|sync|migration|restart|cutover|release|rollout|canary';
+/** A league draft is an event and a book store or club is a place or a group, not a text. */
+const DRAFT_TEXT = String.raw`(?<!\b(?:nfl|nba|wnba|nhl|mlb|mls|afl|military)\s+)drafts?`
+  + String.raw`(?![\s-]+(?:lottery|beers?|picks?(?!\s+up\b))\b)`;
+const BOOK_TEXT = String.raw`books?(?![\s-]+(?:stores?|shops?|clubs?|signings?)\b)`;
+const TEXT_NOUN = 'documents?|docs?|pdfs?|papers?|reports?|transcripts?|contracts?|spreadsheets?'
+  + '|chapters?|articles?|essays?|manuscripts?|theses|thesis|whitepapers?|rfcs?'
+  + '|spec(?:ification)?s?|log files?|datasets?|invoices?|receipts?|statements?|attachments?'
+  + `|slide ?decks?|${DRAFT_TEXT}|${BOOK_TEXT}`;
 /** "How are our backups looking this morning": the time word is about our own systems, not the web. */
 const FLEET_TODAY = new RegExp(
   /\bhow(?: (?:is|are)|['’]s) (?:the |our |my )?/.source
@@ -161,7 +169,10 @@ const RULES: Record<TaskClass, Rule[]> = {
     ] },
   ],
   long_context: [
-    { name: 'document', weight: 3, re: /\b(?:this|the|these|those|both|two|attached|following|whole|entire|full|long|\d+[- ]page)\s+(?:[\w-]+\s+){0,2}(?:documents?|docs?|pdfs?|papers?|reports?|transcripts?|contracts?|spreadsheets?|books?|chapters?|articles?|essays?|manuscripts?|theses|thesis|whitepapers?|rfcs?|spec(?:ification)?s?|log files?|datasets?|invoices?|receipts?|statements?|drafts?|attachments?|slide ?decks?)\b/i },
+    { name: 'document', weight: 3, re: new RegExp(
+      /\b(?:this|the|these|those|both|two|attached|following|whole|entire|full|long)/.source
+        .replace('|long', String.raw`|long|\d+[- ]page`)
+        + String.raw`\s+(?:[\w-]+\s+){0,2}(?:${TEXT_NOUN})\b`, 'i') },
     { name: 'summarise', weight: 2, re: [
       /\b(?:summari[sz]e|summary of|condense|tl;?dr|chapter by chapter|differing clauses)\b/i,
       // digest is an everyday verb too ("easy to digest"): it needs a text to shorten.
