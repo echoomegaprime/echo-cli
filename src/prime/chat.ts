@@ -154,13 +154,13 @@ export class SharedChat {
    const stepBudget={remaining:botTools?30:10};
    const finish=async(result:TurnResult,before?:BeforeTurn)=>{
     const controlled={...result,...(botTools?{autoagents:[...botTools.autoagents],delegatedTasks:[...botTools.delegatedTasks]}:{})};
-    if(!hooks||!before){this.rememberPreparedContext(session.id);return controlled;}
+    if(!hooks||!before){if(result.status==='completed')this.rememberPreparedContext(session.id);return controlled;}
     if(controller.signal.aborted)return {...controlled,role:before.role,activity:[...before.activity]};
     let after:AutonomyActivity[];
     try{after=await abortable(()=>hooks.after(ctx,result,store.get(session.id).messages),controller.signal);}
     catch(error){if(!controller.signal.aborted)throw error;after=[{state:'unavailable',message:'Continuity capture interrupted; any dispatched write has an unknown outcome. Inspect its receipt before retrying.'}];}
     const activity=[...before.activity,...after];
-    this.rememberPreparedContext(session.id,before.context);
+    if(result.status==='completed')this.rememberPreparedContext(session.id,before.context);
     return {...controlled,role:before.role,activity};
    };
    debug('%j',{event:'prime_chat_started',requestId,sessionId:session.id,mode:'read-only',...(variant?{variant}:{}),...(provider?{provider}:{})});
