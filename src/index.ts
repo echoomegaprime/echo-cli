@@ -14,8 +14,11 @@ import {
 import { EchoClient, EchoApiError, resolveUrl } from './client.js';
 import { formatOutput, printSuccess, printError, printHeader, printWarning } from './formatters.js';
 
+import { capabilityRows } from './capabilities.js';
 import { CLI_MANIFEST } from './manifest.js';
-import { startService } from './service.js';
+import {
+  DEFAULT_BASE_URL, DEFAULT_PORT, DEFAULT_TIME_LIMIT, startService,
+} from './service.js';
 import { PACKAGE_VERSION as VERSION } from './version.js';
 
 const program = new Command();
@@ -1170,12 +1173,28 @@ program
     console.log(JSON.stringify(CLI_MANIFEST, null, 2));
   });
 
+// ─── CAPABILITIES — Always JSON, no auth ───────────────────────────────
+program
+  .command('capabilities')
+  .description('Print one SDK row with strict schemas for every action of echo serve as JSON')
+  .option('--base-url <url>', 'Base address of the service', DEFAULT_BASE_URL)
+  .action((cmdOpts: { baseUrl: string }) => {
+    try {
+      console.log(JSON.stringify(capabilityRows(cmdOpts.baseUrl), null, 2));
+    } catch (err) {
+      printError(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
+  });
+
 // ─── SERVE — Read-only actions for other local programs ────────────────
 program
   .command('serve')
   .description('Serve the read-only CLI actions to local programs on 127.0.0.1')
-  .option('--port <n>', 'Port to listen on (0 means any free port)', '47320')
-  .option('--time-limit <ms>', 'Time limit for one request in milliseconds', '20000')
+  .option('--port <n>', 'Port to listen on (0 means any free port)', String(DEFAULT_PORT))
+  .option(
+    '--time-limit <ms>', 'Time limit for one request in milliseconds', String(DEFAULT_TIME_LIMIT),
+  )
   .action(async (cmdOpts: { port: string; timeLimit: string }) => {
     const token = process.env.ECHO_SERVICE_TOKEN ?? '';
     if (token.length < 16) {

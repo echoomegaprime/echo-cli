@@ -14,6 +14,10 @@ import { CLI_MANIFEST } from './manifest.js';
 
 const HOST = '127.0.0.1';
 const MAX_BODY_BYTES = 65536;
+/** The defaults of `echo serve`; `echo capabilities` describes a service that runs with them. */
+export const DEFAULT_PORT = 47320;
+export const DEFAULT_TIME_LIMIT = 20000;
+export const DEFAULT_BASE_URL = `http://${HOST}:${DEFAULT_PORT}`;
 
 export interface ServiceOptions {
   readonly port: number;
@@ -44,10 +48,18 @@ const timeLimitPassed = () =>
   new Refusal(504, 'time_limit', 'The call did not finish within the time limit');
 
 // ─── Input fields ──────────────────────────────────────────────────────
-interface Field {
+/** A JSON Schema of draft 2020-12. */
+export type JsonSchema = Readonly<Record<string, unknown>>;
+
+/** One rule in two forms: the schema tells other programs what the check accepts. */
+interface Rule {
+  readonly schema: JsonSchema;
+  readonly accepts: (value: unknown) => boolean;
+}
+
+interface Field extends Rule {
   readonly name: string;
   readonly required: boolean;
-  readonly accepts: (value: unknown) => boolean;
 }
 
 /** The input after its check: an action reads only the fields it lists. */
@@ -75,48 +87,89 @@ const SOURCES = ['engines', 'knowledge', 'brain'];
 const JOB_STATUSES = ['pending', 'running', 'completed', 'failed'];
 const PERIODS = ['today', 'week', 'month'];
 
-const isText = (value: unknown) => typeof value === 'string' && value.trim() !== '';
+const NOT_BLANK = '\\S';
 /** A dot segment would change the request path, and encodeURIComponent keeps it as it is. */
-const isId = (value: unknown) => isText(value) && value !== '.' && value !== '..';
-const isLimit = (value: unknown) =>
-  Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 1000;
-const oneOf = (words: readonly string[]) => (value: unknown) =>
-  typeof value === 'string' && words.includes(value);
-const someOf = (words: readonly string[]) => (value: unknown) =>
-  Array.isArray(value) && value.length > 0 && value.every(oneOf(words));
+const DOT_SEGMENTS = ['.', '..'];
 
-const required = (name: string, accepts = isText): Field => ({ name, required: true, accepts });
-const optional = (name: string, accepts = isText): Field => ({ name, required: false, accepts });
-const LIMIT = optional('limit', isLimit);
+const TEXT: Rule = {
+  schema: { type: 'string', pattern: NOT_BLANK },
+  accepts: value => typeof value === 'string' && new RegExp(NOT_BLANK, 'u').test(value),
+};
+const ID: Rule = {
+  schema: { ...TEXT.schema, not: { enum: DOT_SEGMENTS } },
+  accepts: value => TEXT.accepts(value) && !DOT_SEGMENTS.includes(value as string),
+};
+const wholeNumber = (minimum: number, maximum: number): Rule => ({
+  schema: { type: 'integer', minimum, maximum },
+  accepts: value => Number.isInteger(value)
+    && (value as number) >= minimum && (value as number) <= maximum,
+});
+const oneOf = (words: readonly string[]): Rule => ({
+  schema: { type: 'string', enum: words },
+  accepts: value => typeof value === 'string' && words.includes(value),
+});
+const someOf = (words: readonly string[]): Rule => {
+  const item = oneOf(words);
+  return {
+    schema: { type: 'array', minItems: 1, items: item.schema },
+    accepts: value => Array.isArray(value) && value.length > 0 && value.every(item.accepts),
+  };
+};
+
+const required = (name: string, rule = TEXT): Field => ({ name, required: true, ...rule });
+const optional = (name: string, rule = TEXT): Field => ({ name, required: false, ...rule });
+const LIMIT = optional('limit', wholeNumber(1, 1000));
 
 // ─── Offered actions ───────────────────────────────────────────────────
 interface ServedAction {
   readonly needsKey: boolean;
   readonly input: readonly Field[];
+  /** The schema of `data` in the success answer. */
+  readonly data: JsonSchema;
   readonly run: (input: Input, client: () => EchoClient) => unknown;
 }
 
-const local = (run: (input: Input) => unknown, ...input: Field[]): ServedAction =>
-  ({ needsKey: false, input, run });
+/** This repository does not define what the gateway answers, so any JSON value is possible. */
+const GATEWAY_DATA: JsonSchema = {};
+
+const local = (
+  data: JsonSchema,
+  run: (input: Input) => unknown,
+  ...input: Field[]
+): ServedAction => ({ needsKey: false, input, data, run });
 
 const gateway = (
   call: (client: EchoClient, input: Input) => Promise<unknown>,
   ...input: Field[]
-): ServedAction => ({ needsKey: true, input, run: (values, client) => call(client(), values) });
+): ServedAction => ({
+  needsKey: true,
+  input,
+  data: GATEWAY_DATA,
+  run: (values, client) => call(client(), values),
+});
 
 /** The calls and defaults are those of the commands in src/index.ts. */
 const ACTIONS = new Map<string, ServedAction>(Object.entries({
   'config.get': local(
+    { type: ['string', 'boolean', 'object', 'null'] },
     ({ key }) => key === undefined
       ? safeConfigStore(config.store)
       : configEntryForDisplay(config.store, key),
     optional('key', oneOf(CONFIG_KEYS)),
   ),
-  'config.path': local(() => config.path),
-  manifest: local(() => CLI_MANIFEST),
+  'config.path': local({ type: 'string' }, () => config.path),
+  manifest: local(
+    {
+      type: 'object',
+      properties: { manifestVersion: { type: 'string' }, actions: { type: 'array' } },
+      required: ['manifestVersion', 'actions'],
+    },
+    () => CLI_MANIFEST,
+  ),
   plans: {
     needsKey: false,
     input: [],
+    data: GATEWAY_DATA,
     run: (_input: Input, client: () => EchoClient) => client().publicRequest('/auth/plans'),
   },
   status: gateway(client => client.health()),
@@ -127,7 +180,7 @@ const ACTIONS = new Map<string, ServedAction>(Object.entries({
   ),
   'engine.info': gateway(
     (client, { engineId }) => client.engineGet(engineId),
-    required('engineId', isId),
+    required('engineId', ID),
   ),
   'engine.status': gateway(client => client.engineStats()),
   'knowledge.search': gateway(
@@ -165,7 +218,7 @@ const ACTIONS = new Map<string, ServedAction>(Object.entries({
   'bots.list': gateway(client => client.botList()),
   'bots.logs': gateway(
     (client, { deploymentId }) => client.botLogs(deploymentId),
-    required('deploymentId', isId),
+    required('deploymentId', ID),
   ),
   'scrapers.templates': gateway(client => client.scraperTemplates()),
   'scrapers.jobs': gateway(
@@ -174,7 +227,7 @@ const ACTIONS = new Map<string, ServedAction>(Object.entries({
   ),
   'scrapers.results': gateway(
     (client, { jobId }) => client.scraperResults(jobId),
-    required('jobId', isId),
+    required('jobId', ID),
   ),
   'dashboard.usage': gateway(
     (client, { period = 'today' }) => client.dashboardUsage(period),
@@ -186,7 +239,7 @@ const ACTIONS = new Map<string, ServedAction>(Object.entries({
     client.workerCall('echo-service-registry', '/services', 'GET')),
   'forge.status': gateway(
     (client, { buildId }) => client.forgeStatus(buildId),
-    required('buildId', isId),
+    required('buildId', ID),
   ),
   'forge.list': gateway(client => client.forgeList()),
   'agi.status': gateway(client => client.agiStatus()),
@@ -194,20 +247,29 @@ const ACTIONS = new Map<string, ServedAction>(Object.entries({
   'compose.list': gateway(client => client.composeList()),
   'compose.info': gateway(
     (client, { compoundId }) => client.composeInfo(compoundId),
-    required('compoundId', isId),
+    required('compoundId', ID),
   ),
   'webhooks.list': gateway(client => client.webhooksList()),
   usage: gateway(client => client.request('/auth/usage')),
   whoami: gateway(client => client.authWhoami()),
 }).map(([name, action]) => [`echo.cli.${name}`, action]));
 
-function listActions() {
+/** Every offered action with its input fields and the schema of its data. */
+export function servedActions() {
   return CLI_MANIFEST.actions.flatMap(({ id, command, description }) => {
     const action = ACTIONS.get(id);
     if (!action) return [];
-    const input = action.input.map(field => ({ name: field.name, required: field.required }));
-    return [{ id, command, description, input }];
+    return [{ id, command, description, input: action.input, data: action.data }];
   });
+}
+
+function listActions() {
+  return servedActions().map(({ id, command, description, input }) => ({
+    id,
+    command,
+    description,
+    input: input.map(field => ({ name: field.name, required: field.required })),
+  }));
 }
 
 // ─── Requests ──────────────────────────────────────────────────────────
