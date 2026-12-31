@@ -91,7 +91,10 @@ const NUMBER_WORDS:Record<string,number>={
 const UNIT_WORD='one|two|three|four|five|six|seven|eight|nine';
 const TEEN_WORD='ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen';
 const TENS_WORD='twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety';
-const AMOUNT='((?:\\d{1,3}(?:\\.\\d+)?|(?<!\\.)\\.\\d+)|(?:'+TENS_WORD+')(?:[- ](?:'+UNIT_WORD+'))?|'
+/** "3/4" or "1 1/2". A camera setting before a shutter speed ("f/8 1/125 s", "ISO 100 1/50 s") is not its whole number. */
+const FRACTION='(?:(?<!\\d[.:]|\\bf\\/|\\biso[-: ]*)\\d+ +)?\\d+(?:\\.\\d+)?\\/\\d+(?:\\.\\d+)?';
+const AMOUNT='('+FRACTION+'|(?:\\d{1,3}(?:\\.\\d+)?|(?<!\\.)\\.\\d+)|'
+ +'(?:'+TENS_WORD+')(?:[- ](?:'+UNIT_WORD+'))?|'
  +TEEN_WORD+'|'+UNIT_WORD+')';
 const SECONDS='(?:s|secs?|seconds?)';
 const DECADE_GENRE='(?:synthwave|rock|pop|disco|funk|hip[- ]hop)';
@@ -100,8 +103,9 @@ const DISTANCE_WORD='(?:tall|above|below|away)';
 /** Minutes and seconds in clock form ("2:05 minutes"). The unit is required: a bare 7:30 is a time of day. */
 const CLOCK='(\\d+):([0-5]\\d)[- ]?(?:minutes?|mins?)';
 /** The first length in a brief. Seconds directly after the minutes ("2 minutes and 30 seconds") belong to the same length;
- * a length named later ("a 10 second clip, then a 5 second clip") does not. */
-const DURATION=new RegExp('(?<![A-Za-z0-9_])(?:'+AMOUNT
+ * a length named later ("a 10 second clip, then a 5 second clip") does not. A match never starts at the bottom number
+ * of a fraction. */
+const DURATION=new RegExp('(?<![A-Za-z0-9_]|\\d\\/)(?:'+AMOUNT
  +'[- ]?(?:(minutes?|mins?|m(?!(?:-|\\s+)'+DISTANCE_WORD+'\\b))'
  +'(?:(?:-|\\s+)?(?:and(?:-|\\s+))?'+AMOUNT+'[- ]?(?!(?:s)\\s+'+DECADE_GENRE+'\\b)'+SECONDS+')?|'+SECONDS+')|'
  +CLOCK+')\\b','gi');
@@ -110,6 +114,8 @@ const DECADE=/^(?:70|80|90)s$/i;
 const DECADE_LEAD=/\b(?:in|from)\s+the\s+(?:(?:early|mid|late)[-\s]+)?$/i;
 const DECADE_END=/^\s*(?:,|$|[.!?]+\s*$)/;
 function amount(text:string):number{
+ const fraction=/^(?:(\d+) +)?([\d.]+)\/([\d.]+)$/.exec(text);
+ if(fraction)return Number(fraction[1]??0)+Number(fraction[2])/Number(fraction[3]);
  if(/^(?:\d|\.)/.test(text))return Number(text);
  return text.toLowerCase().split(/[- ]/).reduce((sum,word)=>sum+NUMBER_WORDS[word],0);
 }
@@ -119,8 +125,10 @@ function duration(text:string):number|undefined{
   const start=m.index??0,after=text.slice(start+m[0].length);
   if(DECADE.test(m[0])&&(new RegExp('^\\s+'+DECADE_GENRE+'\\b','i').test(after)
    ||(DECADE_LEAD.test(text.slice(0,start))&&DECADE_END.test(after))))continue;
+  // A shutter speed after the minutes ("a 2 minute 1/50 s shutter clip") adds nothing to the length.
+  const extra=m[3]?amount(m[3]):0,rest=m[3]?.includes('/')&&extra<0.5?0:extra;
   const seconds=m[4]?Number(m[4])*60+Number(m[5])
-   :m[2]?amount(m[1])*60+(m[3]?amount(m[3]):0):amount(m[1]);
+   :m[2]?amount(m[1])*60+rest:amount(m[1]);
   if(seconds>=0.5&&seconds<=600)return seconds;
  }
  return undefined;
