@@ -17,8 +17,11 @@ export const hash = (text: string) => createHash('sha256').update(text).digest('
 const PRIVATE_KEY =
   /-----BEGIN [^-]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [^-]*PRIVATE KEY\1-----/g;
 const SECRET_NAME = '(?:api[_-]?key|access[_-]?token|secret|password|authorization)';
-/** Any prefix may stand before these names, but nothing may follow, as in passphrase_hint. */
-const RENEWAL_NAME = '(?:refresh[_-]?token|passphrase)';
+/**
+ * Any prefix may stand before these names, but nothing may follow, as in passphrase_hint. Secret keys
+ * are here because an empty one must not take the name on the next line as its value.
+ */
+const RENEWAL_NAME = '(?:refresh[_-]?token|passphrase|secret[_-]?(?:access[_-]?)?key)';
 const ANY_NAME = `(?:${SECRET_NAME}|${RENEWAL_NAME})`;
 const SAME_LINE = String.raw`[^\S\r\n]*`;
 /** The next entry of a file, which is not the value of an empty name on the line above it. */
