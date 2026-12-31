@@ -78,7 +78,8 @@ function action(value: unknown, mode: TaskMode): Action {
     throw new Error('Shared coding content refused');
   if (a.action === 'list' || a.action === 'read') return { action: a.action, path: a.path as string };
   if (a.action === 'search') return { action: 'search', query: a.query as string };
-  if (a.action === 'propose') return { action: 'propose', path: a.path as string, content: redact(a.content as string) };
+  // Not redacted here: Workspace.propose must see the original to refuse an edit with a credential.
+  if (a.action === 'propose') return { action: 'propose', path: a.path as string, content: a.content as string };
   return { action: 'final', content: redact(a.content as string) };
 }
 function contextBytes(messages: Message[]): number {
