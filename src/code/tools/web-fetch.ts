@@ -156,6 +156,11 @@ const TEMPLATE = '<template\\b[^>]*>'
   + `(?:${COMMENT_SCRIPT_STYLE}|${TEXT_ELEMENT}|<[a-z]${TAG_REST}|[\\s\\S])*?`
   + '(?:</template\\s*>|$)';
 const HIDDEN_BLOCK = new RegExp(`${COMMENT_SCRIPT_STYLE}|${TEMPLATE}`, 'gi');
+// An svg tag that a browser reads as complete. A slash that ends an unquoted value belongs to that
+// value, and a > inside a quoted value does not end the tag.
+const SELF_CLOSED_SVG = new RegExp(
+  '<svg(?=[\\s/])(?:=\\s*(?:"[^"]*"|\'[^\']*\'|[^\\s"\'<>][^\\s<>]*(?=[\\s>]))|[^<>=])*/>', 'gi',
+);
 /** Readable text: scripts, styles, templates and comments removed; block tags become line breaks. */
 export function pageText(html: string): { title: string | null; text: string } {
   // Repeat until stable: removing one block can join the text around it into a new comment or tag.
@@ -171,7 +176,9 @@ export function pageText(html: string): { title: string | null; text: string } {
   // An unterminated comment hides the rest of the page.
   const open = body.indexOf('<!--');
   if (open >= 0) body = body.slice(0, open);
-  body = body.replace(/<(noscript|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+  // A self-closed svg holds nothing, so it must not open a block that runs to a later closing tag.
+  body = body.replace(SELF_CLOSED_SVG, '<svg/>')
+    .replace(/<(noscript|svg(?!\/>))\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
   // Read the title only after comments and scripts are gone, and before <head> is dropped.
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
   body = body.replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, ' ');
