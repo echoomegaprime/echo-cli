@@ -622,7 +622,11 @@ async function probeMp4Metadata(fh:FileHandle,totalBytes:number):Promise<{durati
     if(body.length>=dimOff+8){
      const w=Math.round(body.readUInt32BE(dimOff)/65536);
      const h=Math.round(body.readUInt32BE(dimOff+4)/65536);
-     if(w>0&&h>0){width=w;height=h;}
+     // The matrix (a,b,u,c,d,v,x,y,w) stands directly before the size. Players apply it, so a
+     // rotation by 90 or 270 degrees (a and d zero, b and c set) exchanges width and height.
+     const [a,b,c,d]=[0,4,12,16].map(i=>body.readInt32BE(dimOff-36+i));
+     const turned=a===0&&d===0&&b!==0&&c!==0;
+     if(w>0&&h>0){width=turned?h:w;height=turned?w:h;}
     }
    }else if(tp==='trak'||tp==='mdia'){
     walk(body,depth+1);
