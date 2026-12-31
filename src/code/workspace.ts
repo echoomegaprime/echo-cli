@@ -9,7 +9,7 @@ const MAX_FILE = 65536;
 const BLOCKED = new RegExp(
   String.raw`^(?:\.git|\.git-credentials|\.env(?:rc)?(?:\..*)?|\.ssh|\.aws|\.azure|\.kube`
   + String.raw`|\.codex|\.claude|\.echo(?:-code|-prime)?|\.netrc|\.npmrc|\.pypirc|\.pgpass`
-  + String.raw`|node_modules|appdata|credentials?(?:\..*)?|secrets?(?:\..*)?`
+  + String.raw`|\.docker(?:cfg)?|node_modules|appdata|credentials?(?:\..*)?|secrets?(?:\..*)?`
   + String.raw`|id_rsa.*|id_ed25519.*|id_ecdsa.*|id_dsa.*|.*\.(?:pem|key|pfx|p12)`
   + String.raw`|AGENTS\.md|CLAUDE\.md)$`, 'i');
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex');
