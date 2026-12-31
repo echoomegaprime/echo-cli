@@ -1918,6 +1918,12 @@ export class UploadStore {
   const validKinds:ArtifactKind[]=['image','video','music','sound','voice','code','proof','chat','document','other'];
   const kind:ArtifactKind=typeof data.kind==='string'&&(validKinds as string[]).includes(data.kind)?(data.kind as ArtifactKind):'other';
   const tags=sanitizeTags(data.tags);
+  // A cut link is a broken address, so a link that is too long is refused.
+  const link=typeof data.external_url==='string'?data.external_url.trim():'';
+  const externalUrl=/^https?:\/\/|^\//.test(link)?link:undefined;
+  if(externalUrl&&externalUrl.length>600){
+   throw new UploadError(400,'Artifact link must be at most 600 characters');
+  }
 
   if(!data.provenance||typeof data.provenance!=='object'||Array.isArray(data.provenance)){
    throw new UploadError(400,'Artifact provenance object required');
@@ -1990,7 +1996,7 @@ export class UploadStore {
     created_at:new Date().toISOString(),
     owner,
     ...(linkedMeta?{upload_id:linkedMeta.id}:{}),
-    ...(typeof data.external_url==='string'&&/^https?:\/\/|^\//.test(data.external_url.trim())?{external_url:redact(data.external_url.trim().slice(0,600))}:{}),
+    ...(externalUrl?{external_url:redact(externalUrl)}:{}),
     // As for the prompt, redaction comes before the cut.
     ...(typeof data.summary==='string'&&data.summary.trim()
      ?{summary:redact(data.summary.trim()).slice(0,1000)}:{}),
