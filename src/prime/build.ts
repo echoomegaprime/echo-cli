@@ -309,7 +309,8 @@ export class BuildRunner {
    const emit=(line:string)=>{
     if(/-----BEGIN .*PRIVATE KEY-----/.test(line))privateKey=true;
     const hidden=privateKey;if(/-----END .*PRIVATE KEY-----/.test(line))privateKey=false;
-    const clean=hidden?'[REDACTED PRIVATE KEY]':line.length>BUILD_LIMITS.lineChars?'[oversized log line omitted]':redactBuild(line);
+    const clean=hidden?'[REDACTED PRIVATE KEY]':discard||line.length>BUILD_LIMITS.lineChars
+     ?'[oversized log line omitted]':redactBuild(line);
     if(logOutput.length<64000)logOutput+=(clean+'\n').slice(0,64000-logOutput.length);
     this.event(e,name,clean);
    };
@@ -318,8 +319,15 @@ export class BuildRunner {
     if(captureOutput&&output.length<1024*1024)output+=text.slice(0,1024*1024-output.length);
     if(rawOutput&&captureOutput)return;
     pending+=text;let newline:number;
-    while((newline=pending.indexOf('\n'))>=0){const line=pending.slice(0,newline);pending=pending.slice(newline+1);if(!discard)emit(line);discard=false;}
-    if(pending.length>BUILD_LIMITS.lineChars){if(/-----BEGIN .*PRIVATE KEY-----/.test(pending))privateKey=true;pending='';discard=true;}
+    while((newline=pending.indexOf('\n'))>=0){
+     const line=pending.slice(0,newline);pending=pending.slice(newline+1);
+     emit(line);discard=false;
+    }
+    if(pending.length>BUILD_LIMITS.lineChars){
+     if(/-----BEGIN .*PRIVATE KEY-----/.test(pending))privateKey=true;
+     // Keep a short tail, never logged, so a key marker split between chunks is still recognised.
+     pending=pending.slice(-50);discard=true;
+    }
    });
    stream?.on('end',()=>{
     const text=decoder.end();
