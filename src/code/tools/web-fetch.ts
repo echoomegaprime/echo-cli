@@ -129,6 +129,8 @@ const REMAINING_TAG = new RegExp(
 );
 // Formatting tags that a browser shows without any space of their own; the whole name must match.
 const INLINE_TAG = /^<\/?(?:b|strong|i|em|mark|span|wbr)(?=[\s/>])/i;
+// Tags that pages use to mark the lines of a code block; the whole name must match.
+const PRE_LINE_TAG = /^<\/?(?:br|div|p|li)(?=[\s/>])/i;
 const SCRIPT_END = /<\/script\s*>/.source;
 // After a comment opener a script may write a whole nested script (old document.write pages);
 // as in a browser, the closing tag of that nested script does not end the outer one.
@@ -175,7 +177,10 @@ export function pageText(html: string): { title: string | null; text: string } {
   let preMarker = '\u0000ECHO_PRE_';
   while (body.includes(preMarker)) preMarker += '_';
   body = body.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre\s*>/gi, (_match, content: string) => {
-    const index = preformatted.push(decode(content.replace(REMAINING_TAG, '').replace(/\r\n?/g, '\n'))) - 1;
+    // A line tag becomes a whole \r\n, so a lone \r before it stays a line break of its own.
+    const lines = content.replace(REMAINING_TAG, tag => PRE_LINE_TAG.test(tag) ? '\r\n' : '')
+      .replace(/\r\n?/g, '\n');
+    const index = preformatted.push(decode(lines)) - 1;
     return `\n${preMarker}${index}\u0000\n`;
   });
   body = body.replace(/<(?:br|hr)\b[^>]*\/?>/gi, '\n').replace(/<\/?(?:p|div|li|ul|ol|h[1-6]|tr|td|th|table|section|article|header|footer|nav|blockquote|pre|dd|dt|dl|figure|figcaption|main|aside)\b[^>]*>/gi, '\n');
