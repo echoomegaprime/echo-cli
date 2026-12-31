@@ -34,7 +34,7 @@ function display(text: string): string {
       || code >= 0x2060 && code <= 0x2064 || code === 0xfeff
       || code === 0x00ad || code === 0x180e || code >= 0xfff9 && code <= 0xfffb
       || code === 0x115f || code === 0x1160 || code === 0x3164 || code === 0xffa0
-      || code >= 0xe0000 && code <= 0xe007f;
+      || code >= 0xe0000 && code <= 0xe007f || code >= 0xe0100 && code <= 0xe01ef;
     if (!control) return char;
     const hex = code.toString(16).padStart(4, '0');
     return char === '\r' ? '\\r' : code > 0xffff ? `\\u{${hex}}` : `\\u${hex}`;
