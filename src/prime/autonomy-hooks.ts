@@ -3,6 +3,7 @@ import type {Message} from '../code/sessions.js';
 import type {TurnResult} from '../code/agent.js';
 import {EcfTools} from '../code/tools/ecf.js';
 import {type AutonomyEvents,type ToolContext,emit,record} from '../code/tools/autonomy.js';
+import {redact} from '../code/workspace.js';
 import {FleetRoles,type PrimeRole,type RoleState} from './roles.js';
 import {abortable,throwIfAborted} from '../code/cancellation.js';
 
@@ -12,15 +13,27 @@ export interface BeforeTurn {context:string;role?:RoleState;activity:AutonomyAct
 function wholeCharacters(value:string,max:number):string{
  return value.slice(0,(value.codePointAt(max-1)??0)>0xffff?max-1:max);
 }
+/**
+ * A cut or a join can break a redaction marker, and the rest then looks like a new secret. When every
+ * source was redacted already, redacting again only restores the marker. Any other text stays as it
+ * is, so that the capture still refuses it.
+ */
+function restoreMarkers(sources:string[],text:string):string{
+ return sources.every(source=>redact(source)===source)?redact(text):text;
+}
+/** Cuts at max units. Only a restored marker may make the result a few units longer. */
+function cutText(value:string,max:number):string{
+ return restoreMarkers([value],wholeCharacters(value,max));
+}
 /** Deliberately narrow extraction: tentative prose and questions are not decisions. */
 export function replyCapture(reply:string):{kind:'decision'|'task';content:string}|undefined{
  const lines=reply.split('\n').map(s=>s.trim()).filter(Boolean);
  for(const line of lines){
   if(/\b(might|maybe|could|consider|propos\w*)\b|\?/i.test(line))continue;
   if(/^(?:[-*]\s*)?(?:decision|decided|we decided):\s*\S/i.test(line))
-   return {kind:'decision',content:wholeCharacters(line,1500)};
+   return {kind:'decision',content:cutText(line,1500)};
   if(/^(?:[-*]\s*)?(?:task|todo|next step):\s*\S/i.test(line))
-   return {kind:'task',content:wholeCharacters(line,1500)};
+   return {kind:'task',content:cutText(line,1500)};
  }return undefined;
 }
 export class PrimeAutonomyHooks {
@@ -57,10 +70,11 @@ export class PrimeAutonomyHooks {
   throwIfAborted(ctx.signal);
   const answers=messages.filter(m=>m.role==='assistant').flatMap(m=>{try{const a=record(JSON.parse(m.content));return a.action==='final'&&typeof a.content==='string'?[a.content]:[];}catch{return [];}});
   if(answers.length&&answers.length%this.summaryEvery===0){
-   const recent=answers.slice(-this.summaryEvery).map(a=>wholeCharacters(a,500)).join('\n');
+   const parts=answers.slice(-this.summaryEvery).map(a=>cutText(a,500));
+   const recent=restoreMarkers(parts,parts.join('\n'));
    const summary='session_summary: Recent assistant assertions, not independently verified.\n'
     +recent;
-   const content=wholeCharacters(summary,3900);
+   const content=cutText(summary,3900);
    activity.push(this.activity(await abortable(
     ()=>this.ecf.capture({kind:'note',content},ctx),ctx.signal)));
   }
