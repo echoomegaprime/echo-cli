@@ -44,12 +44,62 @@ export function parsePowerSkill(text:string,expected:string){
 const KEY_BLOCK=
  /-----BEGIN [^-]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [^-]*PRIVATE KEY\1-----/g;
 /**
- * A key that ends beyond the limit is replaced BEFORE cutting, so it cannot dodge the redactor. All
+ * A credential name that redact knows, with the quoted value after it in group 1. The value is only
+ * looked at, so that a name inside it is found too. Single quotes in it may be escaped or doubled.
+ */
+const QUOTED_VALUE=new RegExp(
+ String.raw`(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passphrase|authorization`
+ +String.raw`|secret(?:[_-]?(?:access[_-]?)?key)?)["']?\s*[=:]\s*`
+ +String.raw`(?=(("""|''')[\s\S]*?\2|"(?:\\[\s\S]|[^"\\])*"|'(?:[^']|''|(?<=\\)'(?=\w))*'))`,'gi');
+const VALUE_START=/^(?:"""|'''|["'])[\p{L}\p{N}_]/u;
+/** Every quote but an apostrophe between two letters. A prefix such as b or f may stand before one. */
+const QUOTE=/["`]|(?<!\p{L})'|'(?!\p{L})|(?<=(?<![\p{L}\p{N}])[bfru]{1,2})'/giu;
+const BEFORE_OPENING=/(?:^|[\s([{=:,+]|(?<![\p{L}\p{N}])[bfru]{1,2})$/iu;
+const AFTER_CLOSING=/^(?:$|[\s,;:.!?)\]}+*_`"'>|])/;
+function quotesAt(text:string,mark:string,from:number,to=text.length){
+ return [...text.slice(from,to).matchAll(QUOTE)].filter(match=>match[0]===mark)
+  .map(match=>from+(match.index??0));
+}
+/** What the text around a quote says about it. A plural possessive, as in builders', says nothing. */
+function quoteLook(text:string,at:number){
+ const before=text.slice(Math.max(0,at-3),at),after=text.slice(at+1,at+2);
+ const starts=BEFORE_OPENING.test(before),possessive=/s'\s/.test(before.slice(-1)+text[at]+after);
+ const closes=!starts&&!possessive&&AFTER_CLOSING.test(after);
+ return {opens:starts||!closes&&!/[\p{L}\p{N}]$/u.test(before),closes};
+}
+/**
+ * The quote after a name may also end a quoted label, as in 'password=' or, with the quote as a part
+ * of the label, 'password="'. That needs an open quote before it on the same line, and a next quote
+ * that does not look like the end of a value. In doubt the quote opens a value.
+ */
+function endsLabel(text:string,start:number){
+ if(VALUE_START.test(text.slice(start,start+5)))return false;
+ const line=text.lastIndexOf('\n',start-1)+1;
+ const ends=(at:number)=>{
+  const open=quotesAt(text,text[at],line,at)
+   .reduce((inside,quote)=>!inside&&quoteLook(text,quote).opens,false);
+  if(!open)return false;
+  const next=quotesAt(text,text[at],at+1)[0];
+  return next===undefined||!quoteLook(text,next).closes;
+ };
+ return ends(start)||text[start+1]!==text[start]&&ends(start+1);
+}
+/**
+ * A key or quoted value that ends beyond the limit is replaced BEFORE cutting, so it cannot dodge the
+ * redactor. The marker of a value has no quotes, because a cut one would leave its quote open. All
  * other text stays for the redaction of the finished context, which reads line breaks as escaped.
  */
-const cutText=(text:string,limit:number)=>
- text.replace(KEY_BLOCK,(block:string,_word:string|undefined,start:number)=>
-  start+block.length>limit?'[REDACTED PRIVATE KEY]':block).slice(0,limit);
+function cutText(text:string,limit:number){
+ const safe=text.replace(KEY_BLOCK,(block:string,_word:string|undefined,start:number)=>
+  start+block.length>limit?'[REDACTED PRIVATE KEY]':block);
+ for(const match of safe.matchAll(QUOTED_VALUE)){
+  const start=(match.index??0)+match[0].length;
+  if(start>=limit)break;
+  if(start+match[1].length<=limit)continue;
+  if(!endsLabel(safe,start))return (safe.slice(0,start)+'[REDACTED]').slice(0,limit);
+ }
+ return safe.slice(0,limit);
+}
 export class FleetRoles {
  private cache=new Map<PrimeRole,{until:number;value:FleetRole}>();
  private sessions=new Map<string,{active?:PrimeRole;pin?:PrimeRole}>();
