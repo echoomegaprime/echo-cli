@@ -544,16 +544,24 @@ function parseRasterDimensions(head:Buffer,mime:AllowedUploadMime):{width?:numbe
  return {};
 }
 
-function parseWavDuration(head:Buffer,totalBytes:number):number|undefined{
+async function parseWavDuration(
+ head:Buffer,fh:FileHandle,totalBytes:number,
+):Promise<number|undefined>{
  if(head.length<44||head.subarray(0,4).toString('ascii')!=='RIFF'||head.subarray(8,12).toString('ascii')!=='WAVE')return undefined;
  let offset=12,byteRate=0,dataBytes=0;
- while(offset+8<=head.length){
-  const id=head.subarray(offset,offset+4).toString('ascii');
-  const size=head.readUInt32LE(offset+4);
-  if(id==='fmt '&&offset+20<=head.length){
-   byteRate=head.readUInt32LE(offset+16);
+ const chunk=Buffer.alloc(20);
+ // Chunks before the sound data can be long, so each header is read from the stored file.
+ // The chunk limit keeps a file of empty chunks from causing a read for every 8 bytes.
+ for(let chunks=0;chunks<1024&&offset+8<=totalBytes;chunks++){
+  const {bytesRead}=await fh.read(chunk,0,chunk.length,offset);
+  if(bytesRead<8)break;
+  const id=chunk.subarray(0,4).toString('ascii');
+  const size=chunk.readUInt32LE(4);
+  if(id==='fmt '&&bytesRead===chunk.length){
+   byteRate=chunk.readUInt32LE(16);
   }else if(id==='data'){
-   dataBytes=size>0&&size<=totalBytes?size:Math.max(0,totalBytes-(offset+8));
+   const remaining=totalBytes-(offset+8);
+   dataBytes=size>0&&size<=remaining?size:remaining;
    break;
   }
   offset+=8+size+(size%2);
@@ -1660,7 +1668,9 @@ export class UploadStore {
    }else if(finalMime===DOCX_MIME||finalMime===XLSX_MIME||finalMime===PPTX_MIME){
     await validateOoxmlFile(blobPath,finished.bytes,finalMime);
    }else if(finalMime==='audio/wav'){
-    duration=parseWavDuration(finished.head,finished.bytes);
+    const wavFh=await open(blobPath,'r');
+    try{duration=await parseWavDuration(finished.head,wavFh,finished.bytes);}
+    finally{await wavFh.close();}
    }else if(finalMime==='video/mp4'||finalMime==='video/quicktime'){
     const probeFh=await open(blobPath,'r');
     try{
