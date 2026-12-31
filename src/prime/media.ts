@@ -91,8 +91,18 @@ const NUMBER_WORDS:Record<string,number>={
 const UNIT_WORD='one|two|three|four|five|six|seven|eight|nine';
 const TEEN_WORD='ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen';
 const TENS_WORD='twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety';
-/** "3/4" or "1 1/2". A camera setting before a shutter speed ("f/8 1/125 s", "ISO 100 1/50 s") is not its whole number. */
-const FRACTION='(?:(?<!\\d[.:]|\\bf\\/|\\biso[-: ]*)\\d+ +)?\\d+(?:\\.\\d+)?\\/\\d+(?:\\.\\d+)?';
+/** Two decades joined by a slash ("80/90s rock", "1980/90s pop") are not a fraction. */
+const DECADE_NUMBER='(?:(?:19|20)\\d0|[05-9]0)';
+/** With spaces around the slash the top number must follow one of these ("a 1 / 2 second click").
+ * After any other word it is a label ("scene 2 / 10 seconds"). */
+const SPACED_LEAD='(?:^|\\(|(?:[\\d,]|\\b(?:an?|the|at|(?:shutter|speed)(?: of)?):?) +)';
+/** "3/4" or "1 1/2". A camera setting before a shutter speed ("f/8 1/125 s", "ISO 100 1/50 s",
+ * "aperture 8 1/125 s") is not its whole number. */
+const FRACTION='(?:(?<!\\d[.,:]|\\bf\\/|\\b(?:iso|aperture(?: of)?)[-: ]*)\\d+ +'
+ +'(?!1 *\\/ *(?:[2-9]\\d|\\d{3}|\\d\\d?,\\d{3})[\\d.,]*[- ]?s))?'
+ +'(?!'+DECADE_NUMBER+' *\\/ *'+DECADE_NUMBER+'s\\b)'
+ +'\\d+(?:\\.\\d+)? *\\/ *(?<=\\d\\/|'+SPACED_LEAD+'\\d+ *\\/ *)'
+ +'\\d+(?:,\\d{3})*(?:\\.\\d+)?';
 const AMOUNT='('+FRACTION+'|(?:\\d{1,3}(?:\\.\\d+)?|(?<!\\.)\\.\\d+)|'
  +'(?:'+TENS_WORD+')(?:[- ](?:'+UNIT_WORD+'))?|'
  +TEEN_WORD+'|'+UNIT_WORD+')';
@@ -103,8 +113,8 @@ const DISTANCE_WORD='(?:tall|above|below|away)';
 /** Minutes and seconds in clock form ("2:05 minutes"). The unit is required: a bare 7:30 is a time of day. */
 const CLOCK='(\\d+):([0-5]\\d)[- ]?(?:minutes?|mins?)';
 /** The first length in a brief. Seconds directly after the minutes ("2 minutes and 30 seconds") belong to the same length;
- * a length named later ("a 10 second clip, then a 5 second clip") does not. A match never starts at the bottom number
- * of a fraction. */
+ * a length named later ("a 10 second clip, then a 5 second clip") does not.
+ * No match starts right after a digit and a slash, at the bottom number of a fraction. */
 const DURATION=new RegExp('(?<![A-Za-z0-9_]|\\d\\/)(?:'+AMOUNT
  +'[- ]?(?:(minutes?|mins?|m(?!(?:-|\\s+)'+DISTANCE_WORD+'\\b))'
  +'(?:(?:-|\\s+)?(?:and(?:-|\\s+))?'+AMOUNT+'[- ]?(?!(?:s)\\s+'+DECADE_GENRE+'\\b)'+SECONDS+')?|'+SECONDS+')|'
@@ -114,8 +124,11 @@ const DECADE=/^(?:70|80|90)s$/i;
 const DECADE_LEAD=/\b(?:in|from)\s+the\s+(?:(?:early|mid|late)[-\s]+)?$/i;
 const DECADE_END=/^\s*(?:,|$|[.!?]+\s*$)/;
 function amount(text:string):number{
- const fraction=/^(?:(\d+) +)?([\d.]+)\/([\d.]+)$/.exec(text);
- if(fraction)return Number(fraction[1]??0)+Number(fraction[2])/Number(fraction[3]);
+ const fraction=/^(?:(\d+) +)?([\d.]+) *\/ *([\d.,]+)$/.exec(text);
+ if(fraction){
+  const bottom=Number(fraction[3].replace(/,/g,''));
+  return Number(fraction[1]??0)+Number(fraction[2])/bottom;
+ }
  if(/^(?:\d|\.)/.test(text))return Number(text);
  return text.toLowerCase().split(/[- ]/).reduce((sum,word)=>sum+NUMBER_WORDS[word],0);
 }
