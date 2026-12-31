@@ -74,8 +74,18 @@ export interface PrimeOptions {
 export function object(v:unknown):Json{return v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Json:{};}
 class Refused extends Error {}
 function limited(v:unknown,max=131072){const s=JSON.stringify(v);if(!s||Buffer.byteLength(s)>max)throw new Refused('Payload exceeds bounded limit');return s;}
+/** The text `message` of an error object, never its other fields; undefined when it is blank or not text. */
+function messageOf(error:unknown):string|undefined {
+ const {message}=object(error);
+ return typeof message==='string'&&message.trim()!==''?message:undefined;
+}
 function failure(v:Json):never {
- const detail=typeof v.required==='string'?'Scope required: '+v.required:typeof v.error==='string'?v.error:typeof v.reason==='string'?v.reason:'Owner refused the request';
+ const message=messageOf(v.error);
+ let detail='Owner refused the request';
+ if(typeof v.required==='string')detail='Scope required: '+v.required+(message?'; '+message:'');
+ else if(typeof v.error==='string')detail=v.error;
+ else if(message)detail=message;
+ else if(typeof v.reason==='string')detail=v.reason;
  throw new Refused(redact(detail).slice(0,600));
 }
 /** A refused answer says why in its JSON body (top level or `detail`), else in its own fields.
@@ -86,14 +96,18 @@ function refuse(v:Json):never {
  if(typeof parsed==='string'){try{parsed=JSON.parse(parsed);}catch{parsed=undefined;}}
  const body=object(parsed),detail=object(body.detail);
  const scope=[v.required,body.required,detail.required].find(text);
- const why=[body.detail,detail.error,detail.reason,body.error,body.reason].filter(text);
+ const why=[body.detail,detail.error,messageOf(detail.error),detail.reason,
+  body.error,messageOf(body.error),body.reason].filter(text);
+ const message=messageOf(v.error);
  if(scope!==undefined)why.unshift('Scope required: '+scope);
- else why.push(...[text(v.error)?v.error:v.reason].filter(text));
+ if(message!==undefined)why.push(message);
+ else if(scope===undefined)why.push(...[text(v.error)?v.error:v.reason].filter(text));
  failure(why.length?{error:[...new Set(why)].join('; ')}:{});
 }
 /** An MCP tool error says why in its own field, else in its first text block (a JSON refusal or a plain sentence). */
 function toolError(v:Json):never {
- if([v.required,v.error,v.reason].some(f=>typeof f==='string')||!Array.isArray(v.content))failure(v);
+ const own=[v.required,v.error,messageOf(v.error),v.reason];
+ if(own.some(f=>typeof f==='string')||!Array.isArray(v.content))failure(v);
  const text=object(v.content.find(b=>object(b).type==='text')).text;
  if(typeof text!=='string'||!text.trim())failure(v);
  let parsed:unknown;
