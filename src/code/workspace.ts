@@ -113,6 +113,15 @@ export function redact(text: string): string {
     .replace(STRIPE_OR_SLACK_TOKEN, '[REDACTED]')
     .replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
 }
+/**
+ * A quoted value that redact leaves in part: over several lines, in three quotes or after a space.
+ * The quotes before the name must pair up on its line, so the end of a label such as "Password: "
+ * opens no value. A quote directly before a word closes none.
+ */
+const QUOTED_FILE_VALUE = new RegExp(
+  String.raw`(?=["'])(?<=^(?:[^"'\r\n]|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')*`
+  + String.raw`${ANY_NAME}${SAME_LINE}[=:]${SAME_LINE})`
+  + String.raw`("""|'''|["'])(?!\s*\1)(?:\\[\s\S]|(?!\1)[^\\])+\1(?!\w)`, 'gim');
 type RedactionSpan = { startLine: number; extraLines: number };
 function redactionSpans(text: string): RedactionSpan[] {
   const keySpans: { start: number; end: number }[] = [];
@@ -233,7 +242,9 @@ export class Workspace {
     if (content.includes(0)) throw new Error('Binary file refused');
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(content);
   }
-  read(path: string): string { return redact(this.raw(path)); }
+  read(path: string): string {
+    return redact(this.raw(path)).replace(QUOTED_FILE_VALUE, '$1[REDACTED]$1');
+  }
   private names(path: string): string[] {
     const target = this.target(path);
     return onDisk(path, () => readdirSync(target)).sort().filter(name => {

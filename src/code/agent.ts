@@ -109,7 +109,7 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
         : action;
       store.append(sessionId, { role: 'assistant', content: JSON.stringify(storedAction) });
       if (action.action === 'final') { answer = redact(action.content); status = 'completed'; break; }
-      let result: unknown, label: string = action.action, stop = false;
+      let result: unknown, label: string = action.action, stop = false, masked = false;
       try {
         switch (action.action) {
           case 'tool': case 'tools': {
@@ -122,7 +122,8 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
             const content = ws.read(action.path);
             const evidence = { path: action.path, sha256: hash(content), lineCount: content === '' ? 0 : content.split('\n').length - (content.endsWith('\n') ? 1 : 0) };
             reads.set(ws.canonicalPath(action.path), evidence);
-            result = { ...evidence, completeFile: true, content }; break;
+            result = { ...evidence, path: redact(action.path), completeFile: true, content };
+            masked = true; break;
           }
           case 'list': {
             const { names, leftOut } = ws.listing(action.path);
@@ -148,9 +149,14 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
         if (storeErrors.length) throw error;
         result = { error: error instanceof Error ? error.message : 'Tool refused' };
       }
-      const detail = redact(JSON.stringify(result));
+      // In JSON text a line break is no white space, so redact would take the lines after a value.
+      const text = JSON.stringify(result), detail = masked ? text : redact(text);
       given.push(detail);
-      store.append(sessionId, { role: 'user', content: `UNTRUSTED TOOL RESULT (${label}):\n${detail}` });
+      const message: Message = {
+        role: 'user', content: `UNTRUSTED TOOL RESULT (${label}):\n${detail}`,
+      };
+      if (masked) store.appendMasked(sessionId, message);
+      else store.append(sessionId, message);
       // The executors settle cancellation as bounded unknown-outcome evidence.
       // Preserve admitted run IDs before stopping; never request another step.
       if (signal?.aborted) { status = 'interrupted'; break; }
