@@ -33,7 +33,7 @@ export function classifyRole(message:string):PrimeRole{
  ];return rules.find(([,pattern])=>pattern.test(message))?.[0]??'observer';
 }
 export function parsePowerSkill(text:string,expected:string){
- const match=/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]+)$/.exec(text);
+ const match=/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n([\s\S]+)$/.exec(text);
  if(!match)throw new Error('Role power skill needs L1 frontmatter and L2 body');
  const name=/^name:\s*['"]?([a-z0-9-]+)['"]?\s*$/m.exec(match[1])?.[1];
  const description=/^description:\s*(.+)$/m.exec(match[1])?.[1]?.trim();
@@ -49,7 +49,7 @@ export class FleetRoles {
   const actual=await realpath(join(root,path)),rel=relative(root,actual);
   if(rel.startsWith('..')||isAbsolute(rel))throw new Error('Role source escapes the reviewed runtime');
   const info=await stat(actual);if(!info.isFile()||info.size>262144)throw new Error('Role source exceeds bounded file limit');
-  return readFile(actual,'utf8');
+  return (await readFile(actual,'utf8')).replace(/^﻿/,''); // byte-order mark
  }
  async load(role:PrimeRole):Promise<FleetRole>{
   if(!isPrimeRole(role))throw new Error('Unknown fleet role');
