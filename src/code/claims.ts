@@ -29,6 +29,11 @@ const RATE_TAIL = String.raw`[.-]?\w|[\\/][\w.\\/-]*\.\w`;
 const ORDINARY_SLASH_EXPRESSIONS = new Set([
   'and/or', 'either/or', 'he/she', 'she/he', 'him/her', 'his/her', 'yes/no', 'n/a', '24/7',
 ]);
+const PRODUCT_NAMES = new Set([
+  'Node.js', 'Next.js', 'Vue.js', 'React.js', 'Express.js', 'Nuxt.js', 'Three.js', 'D3.js',
+]);
+/** What shows that a product name is part of a path or of a longer name such as Node.js.map. */
+const NAME_TAIL = /^(?:[\\/]|[.-]\w)/;
 
 const PATTERNS: { kind: ClaimKind; re: RegExp }[] = [
   { kind: 'url', re: /\bhttps?:\/\/[^\s<>()"'`\]]+/g },
@@ -60,6 +65,8 @@ export function extractClaims(text: string): Claim[] {
       if (kind === 'path' && /^(?:e\.g|i\.e|etc|vs|v\d|\d+(?:\.\d+)+)$/i.test(value)) continue;
       if (kind === 'path' && ORDINARY_SLASH_EXPRESSIONS.has(value.toLowerCase())
         && !/[\\/]/.test(text[start - 1] ?? '') && !/[\\/]/.test(text[end] ?? '')) continue;
+      if (kind === 'path' && PRODUCT_NAMES.has(value)
+        && text[start - 1] !== '\\' && !NAME_TAIL.test(text.slice(end, end + 2))) continue;
       let overlap = false;
       for (let i = start; i < end; i++) if (taken[i]) { overlap = true; break; }
       if (overlap) continue;
