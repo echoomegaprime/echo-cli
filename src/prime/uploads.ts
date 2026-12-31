@@ -1933,7 +1933,9 @@ export class UploadStore {
 
   const provenance:ArtifactProvenance={
    source,
-   ...(typeof rawProv.prompt==='string'&&rawProv.prompt.trim()?{prompt:redact(rawProv.prompt.trim().slice(0,4000))}:{}),
+   // Redaction needs the end of a key block or quoted value, so it comes before the cut.
+   ...(typeof rawProv.prompt==='string'&&rawProv.prompt.trim()
+    ?{prompt:redact(rawProv.prompt.trim()).slice(0,4000)}:{}),
    ...(typeof rawProv.model==='string'&&rawProv.model.trim()?{model:redact(rawProv.model.trim().slice(0,160))}:{}),
    ...(typeof rawProv.capability==='string'&&rawProv.capability.trim()?{capability:redact(rawProv.capability.trim().slice(0,180))}:{}),
    ...(typeof rawProv.run_id==='string'&&rawProv.run_id.trim()?{run_id:redact(rawProv.run_id.trim().slice(0,120))}:{}),
@@ -1989,7 +1991,9 @@ export class UploadStore {
     owner,
     ...(linkedMeta?{upload_id:linkedMeta.id}:{}),
     ...(typeof data.external_url==='string'&&/^https?:\/\/|^\//.test(data.external_url.trim())?{external_url:redact(data.external_url.trim().slice(0,600))}:{}),
-    ...(typeof data.summary==='string'&&data.summary.trim()?{summary:redact(data.summary.trim().slice(0,1000))}:{}),
+    // As for the prompt, redaction comes before the cut.
+    ...(typeof data.summary==='string'&&data.summary.trim()
+     ?{summary:redact(data.summary.trim()).slice(0,1000)}:{}),
     tags,
     provenance,
    };
