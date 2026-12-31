@@ -70,8 +70,11 @@ const STYLE_RULES:[StyleCue,RegExp][]=[
  ['watercolor',/\bwater ?colou?r\b/i],
  ['sketch',/\b(?:pencil sketch|line art|charcoal|ink drawing|sketch)\b/i],
 ];
+/** "ultra-wide angle" and "ultra-wide lens" describe the camera, not the shape of the picture. */
 const ASPECT_RULES:[Aspect,RegExp][]=[
- ['21:9',/\b(?:21:9|ultra-?wide|cinemascope|banner)\b/i],['16:9',/\b(?:16:9|landscape orientation|widescreen|youtube thumbnail|desktop wallpaper|horizontal)\b/i],
+ ['21:9',/\b(?:21:9|ultra-?wide(?![- ](?:angle|lens)\b)|cinemascope|banner)\b/i],
+ ['16:9',
+  /\b(?:16:9|landscape orientation|widescreen|youtube thumbnail|desktop wallpaper|horizontal)\b/i],
  ['9:16',/\b(?:9:16|vertical|portrait orientation|phone wallpaper|story format|reels?|tiktok|youtube shorts|\bshorts)\b/i],['4:3',/\b4:3\b/],['3:4',/\b3:4\b/],['1:1',/\b(?:1:1|square)\b/i],
 ];
 /** A shape word directly before banner describes the banner ("a vertical banner") and beats every
