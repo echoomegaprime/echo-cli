@@ -30,7 +30,11 @@ const MODES=['personal','team'] as const;
 const REDACTION_PLACEHOLDER=/\[REDACTED/;
 const debug=debuglog('echo-prime');
 /** Carries an HTTP status so the Prime server answers 4xx/5xx instead of a blanket 400, plus the contract error code when the service named one. */
-export class BotsError extends WorkspaceHttpError {constructor(status:number,message:string,public code?:string,public outcomeUnknown=false,public details?:unknown){super(status,message);}}
+export class BotsError extends WorkspaceHttpError {
+ /** `answered` is true only when the service itself answered the request with a complete HTTP error. */
+ constructor(status:number,message:string,public code?:string,public outcomeUnknown=false,
+  public details?:unknown,public answered=false){super(status,message);}
+}
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 function record(value:unknown,what:string):Record<string,unknown>{
  if(!value||typeof value!=='object'||Array.isArray(value))throw new BotsError(400,'Invalid '+what);
@@ -327,7 +331,9 @@ export class BotsClient {
    const outcomeUnknown=body.outcome_unknown===true||body.outcome==='unknown'||(uncertain&&(response.status>=500||requireExplicitOutcome)&&body.outcome_unknown!==false&&body.outcome!=='not_started'&&body.outcome!=='failed');
    if(outcomeUnknown&&!detail.toLowerCase().includes('outcome unknown'))detail+='; outcome unknown';
    const status=preserveErrors?response.status:response.status===404||response.status===409?response.status:response.status<500?400:502;
-   throw new BotsError(status,'echoBots service answered HTTP '+response.status+(code?': '+code:'')+detail,code,outcomeUnknown,body.cleanup?sanitize({cleanup:body.cleanup}):undefined);
+   const text='echoBots service answered HTTP '+response.status+(code?': '+code:'')+detail;
+   const details=body.cleanup?sanitize({cleanup:body.cleanup}):undefined;
+   throw new BotsError(status,text,code,outcomeUnknown,details,true);
   }
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new BotsError(502,'echoBots service returned an unrecognized response'+unknownNote,'invalid_receipt',uncertain);
   return parsed as Record<string,unknown>;
