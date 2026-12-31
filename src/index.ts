@@ -14,6 +14,7 @@ import {
 import { EchoClient, EchoApiError, resolveUrl } from './client.js';
 import { formatOutput, printSuccess, printError, printHeader, printWarning } from './formatters.js';
 
+import { CLI_MANIFEST } from './manifest.js';
 import { PACKAGE_VERSION as VERSION } from './version.js';
 
 const program = new Command();
@@ -1151,6 +1152,14 @@ program
     await run('Checking identity', async () => {
       return client.authWhoami();
     }, opts);
+  });
+
+// ─── MANIFEST — Always JSON, no auth ───────────────────────────────────
+program
+  .command('manifest')
+  .description('Print the manifest of every CLI action as JSON')
+  .action(() => {
+    console.log(JSON.stringify(CLI_MANIFEST, null, 2));
   });
 
 // ─── PARSE & EXECUTE ───────────────────────────────────────────────────
