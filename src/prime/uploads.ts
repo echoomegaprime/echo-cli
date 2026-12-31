@@ -1208,7 +1208,11 @@ export function extractPdfText(
   let decoded:string|null=null;
   if(/\/FlateDecode\b/.test(dict)){
    if(/\/(?:ASCII85Decode|LZWDecode|DCTDecode|JPXDecode|JBIG2Decode|CCITTFaxDecode)\b/.test(dict))continue;
-   try{decoded=inflateSync(slice,{maxOutputLength:2*1024*1024}).toString('latin1');}catch{decoded=null;}
+   // Inflate ignores a trailing line end, but fails without a checksum byte that looks like one.
+   const bytes=pdf.subarray(dataStart,endIdx);
+   try{
+    decoded=inflateSync(bytes,{maxOutputLength:2*1024*1024}).toString('latin1');
+   }catch{decoded=null;}
   }else if(!/\/Filter\b/.test(dict)){
    decoded=slice.toString('latin1');
   }
