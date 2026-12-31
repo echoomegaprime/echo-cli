@@ -963,6 +963,7 @@ function extractTextFromPdfContentStream(
   const pending:string[]=[];
   const pendingNames:string[]=[];
   const numericOperands:number[]=[];
+  let lastTextMatrixX:number|undefined;
   let lastTextMatrixY:number|undefined;
   let gap=false; // a sideways move since the last text on this line
   while(i<block.length){
@@ -1013,10 +1014,15 @@ function extractTextFromPdfContentStream(
      }
      pending.length=0;
     }else if(op==='Tm'){
+     const x=operands.length>=6?operands[operands.length-2]:undefined;
      const y=operands.length>=6?operands[operands.length-1]:undefined;
      if(y!==undefined&&lastTextMatrixY!==undefined&&y!==lastTextMatrixY&&line.trim()){
       lines.push(line.trim());line='';
+      gap=false;
+     }else if(x!==undefined&&y!==undefined&&lastTextMatrixX!==undefined&&lastTextMatrixY===y&&x!==lastTextMatrixX){
+      gap=true;
      }
+     if(x!==undefined)lastTextMatrixX=x;
      if(y!==undefined)lastTextMatrixY=y;
      pending.length=0;
     }else{
