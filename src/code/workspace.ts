@@ -13,7 +13,9 @@ const BLOCKED = new RegExp(
   + String.raw`|id_rsa.*|id_ed25519.*|id_ecdsa.*|id_dsa.*|.*\.(?:pem|key|pfx|p12)`
   + String.raw`|AGENTS\.md|CLAUDE\.md)$`, 'i');
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex');
-const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
+/** PGP adds the word BLOCK to both lines, so the END line must have it when the BEGIN line does. */
+const PRIVATE_KEY =
+  /-----BEGIN [^-]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [^-]*PRIVATE KEY\1-----/g;
 const SECRET_NAME = '(?:api[_-]?key|access[_-]?token|secret|password|authorization)';
 /** Any prefix may stand before these names, but nothing may follow, as in passphrase_hint. */
 const RENEWAL_NAME = '(?:refresh[_-]?token|passphrase)';

@@ -45,7 +45,8 @@ const redactModelText = (text: string): string => text
   .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2/gi, '$1$2[REDACTED]$2');
 const redactModelValue = (text: string): string => redact(redactModelText(text));
 /** Key blocks go first: a quoted value may hold only the BEGIN line of a key split over literals. */
-const KEY_BLOCK = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
+const KEY_BLOCK =
+  /-----BEGIN [^-]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [^-]*PRIVATE KEY\1-----/g;
 const SECRET_LABEL =
   String.raw`(?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*`;
 const LABEL = new RegExp(SECRET_LABEL, 'gi');
