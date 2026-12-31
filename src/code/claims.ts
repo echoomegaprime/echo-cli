@@ -45,7 +45,10 @@ const PATTERNS: { kind: ClaimKind; re: RegExp }[] = [
   { kind: 'path', re: /(?:[A-Za-z]:[\\/]|~[\\/]|\.{1,2}[\\/]|\/)?(?:[\w.-]+[\\/])+[\w.-]+(?:\.\w{1,8})?\b|(?<![\w/.-])[\w-]+\.(?:ts|tsx|js|mjs|cjs|py|rs|go|java|kt|cs|cpp|c|h|rb|php|sh|ps1|sql|css|html|json|yaml|yml|toml|md|txt|log|service|conf|ini|env|lock|csv|xml)\b/g },
   {
     kind: 'quantity',
-    re: new RegExp(String.raw`${MONEY}(?:\.\d+[A-Za-z]*|\b)|${COUNT}(?![\w-])`, 'g'),
+    // The suffix of a whole amount follows a digit: `$5,and` is $5.
+    re: new RegExp(
+      String.raw`${MONEY}(?:\.\d+[A-Za-z]*|(?<!,)[A-Za-z]*\b)|${COUNT}(?![\w-])`, 'g',
+    ),
   },
 ];
 const CONTROL = /[\u0000-\u001f\u007f]/g; // eslint-disable-line no-control-regex
