@@ -71,6 +71,18 @@ export function sanitize(value:unknown,depth=0):unknown{
  return undefined;
 }
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
+const usable=(v:unknown):v is string=>typeof v==='string'&&v.trim()!=='';
+/**
+ * The worker's explanation of an error, redacted: plain text, a FastAPI validation list or an object.
+ * Only the explanation texts are read; a validation entry also repeats what the user sent.
+ */
+function explanation(raw:unknown):string|undefined{
+ if(typeof raw==='string')return redact(raw);
+ const texts=Array.isArray(raw)?raw.map(entry=>obj(entry).msg).filter(usable)
+  :[obj(raw).message,obj(raw).error].filter(usable).slice(0,1);
+ // Each text is redacted alone, so an open quote in one cannot hide a credential in the next.
+ return texts.slice(0,200).map(text=>redact(text)).join('; ')||undefined;
+}
 export interface SwarmRunStatus {runId:string;phase:string;done:boolean;result?:unknown;error?:string}
 export class SwarmClient {
  readonly config:SwarmConfig;private origin:URL;
@@ -117,8 +129,8 @@ export class SwarmClient {
    parsed=undefined;
   }
   if(!response.ok){
-   const raw=obj(parsed).detail??obj(parsed).error;
-   const detail=typeof raw==='string'?': '+redact(raw).slice(0,200):'';
+   const reason=explanation(obj(parsed).detail??obj(parsed).error);
+   const detail=reason===undefined?'':': '+reason.slice(0,200);
    throw new SwarmError(response.status===404?404:response.status<500?400:502,'Swarm worker answered HTTP '+response.status+detail);
   }
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new SwarmError(502,'Swarm worker returned an unrecognized response');
