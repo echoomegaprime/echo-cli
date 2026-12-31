@@ -238,7 +238,12 @@ export class Workspace {
     });
   }
   list(path = '.'): string[] {
-    return this.names(path).slice(0, 150);
+    return this.listing(path).names;
+  }
+  /** The names that list returns, with the number of visible entries beyond its limit. */
+  listing(path = '.'): { names: string[]; leftOut: number } {
+    const visible = this.names(path), names = visible.slice(0, 150);
+    return { names, leftOut: visible.length - names.length };
   }
   search(query: string): { path: string; line: number; text: string }[] {
     if (typeof query !== 'string' || !query || query.length > 200) {

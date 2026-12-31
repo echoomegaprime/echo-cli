@@ -124,7 +124,11 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
             reads.set(ws.canonicalPath(action.path), evidence);
             result = { ...evidence, completeFile: true, content }; break;
           }
-          case 'list': result = ws.list(action.path); break;
+          case 'list': {
+            const { names, leftOut } = ws.listing(action.path);
+            // The count goes last: redact takes a closing bracket after a name such as "password=".
+            result = leftOut ? [...names, { visibleEntriesLeftOut: leftOut }] : names; break;
+          }
           case 'search': result = ws.search(action.query); break;
           case 'propose': {
             if (mode !== 'propose') throw new Error('Read-only task mode refuses edit proposals. Continue inspection or answer with final; only the caller can enable --mode propose in a new invocation.');
