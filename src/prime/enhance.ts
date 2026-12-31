@@ -92,7 +92,9 @@ const normalise=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim
 export function derivedAdditions(original:string,enhanced:string):string[]{
  // The spaces around both sides keep the match on whole words: "rain" is not in "train".
  const base=' '+normalise(original)+' ',out:string[]=[];
- for(const part of enhanced.split(/[,;.\n]+|\s[-–—]\s|\[|\]/)){
+ // A full stop between digits (3.5) and a comma before a group of three digits (10,000) belong to the number.
+ const breaks=/[;\n]|(?<!\d)[,.]|\.(?!\d)|,(?!\d{3}(?!\d))|\s[-–—]\s|\[|\]/;
+ for(const part of enhanced.split(breaks)){
   const phrase=part.trim();if(phrase.length<3)continue;
   const key=normalise(phrase);if(!key||base.includes(' '+key+' '))continue;
   if(!out.some(o=>normalise(o)===key))out.push(phrase.slice(0,120));
