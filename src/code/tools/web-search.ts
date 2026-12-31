@@ -1,5 +1,5 @@
 import type { ToolModule } from './types.js';
-import { record, stamp, str } from './util.js';
+import { record, redactedStr, stamp, str } from './util.js';
 
 /** The gate capability the Workspace's `internet.py` uses too: Tavily behind `echo.websearch.query`. The key lives on the gate. */
 export const SEARCH_CAP = 'echo.websearch.query';
@@ -23,13 +23,17 @@ export const webSearch: ToolModule = {
     const results = rows.slice(0, max).map((row, i) => {
       const r = record(row);
       return {
-        rank: i + 1, title: str(r.title, 300) || null, url: str(r.url ?? r.link, 2048) || null,
-        snippet: str(r.content ?? r.snippet ?? r.description, 600) || null,
+        rank: i + 1, title: redactedStr(r.title, 300) || null,
+        url: str(r.url ?? r.link, 2048) || null,
+        snippet: redactedStr(r.content ?? r.snippet ?? r.description, 600) || null,
         date: str(r.published_date ?? r.date ?? r.published, 60) || null,
         score: typeof r.score === 'number' ? r.score : undefined,
       };
     }).filter(r => r.url);
     if (!results.length && !body.answer) return { ok: false, provider: SEARCH_PROVIDER, query, error: 'The search provider returned no ranked results', retrieved_at: stamp(env.now) };
-    return { ok: true, provider: SEARCH_PROVIDER, query, retrieved_at: stamp(env.now), answer: str(body.answer, 1500) || null, results };
+    return {
+      ok: true, provider: SEARCH_PROVIDER, query, retrieved_at: stamp(env.now),
+      answer: redactedStr(body.answer, 1500) || null, results,
+    };
   },
 };
