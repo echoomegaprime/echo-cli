@@ -12,7 +12,10 @@ export interface CliAction {
   readonly description: string;
   /** `write` when the command is meant to change settings, files, sessions or a service. */
   readonly access: 'read' | 'write';
-  /** `service` when an Echo service answers, `local` when the work is done on this computer. */
+  /**
+   * `service` when an Echo service answers, and also for the commands that belong to the
+   * `echo serve` service; `local` when any other work is done on this computer.
+   */
   readonly runs: 'local' | 'service';
   readonly risk: 'low' | 'medium' | 'high';
 }
@@ -350,6 +353,11 @@ export const CLI_MANIFEST: CliManifest = {
       id: 'echo.cli.manifest', program: 'echo', command: 'manifest',
       description: 'Print the manifest of every CLI action as JSON',
       access: 'read', runs: 'local', risk: 'low',
+    },
+    {
+      id: 'echo.cli.capabilities', program: 'echo', command: 'capabilities',
+      description: 'Print one SDK row with strict schemas for every action of echo serve as JSON',
+      access: 'read', runs: 'service', risk: 'low',
     },
     {
       id: 'echo.cli.serve', program: 'echo', command: 'serve',
