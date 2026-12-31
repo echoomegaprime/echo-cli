@@ -521,27 +521,49 @@ export class BuildRunner {
  }
 }
 
-/** Yields the real tags of a page with their unquoted values; text, comments and code are passed. */
+/** Yields the real tags of a page with their attributes; text, comments and code are passed. */
 function *htmlTags(html:string) {
  const markup=/<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<[!?/][^>]*|<([a-z][^\s/>]*)/gi;
  const attribute=
-  /[\s/]*(?:>|([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"[^"]*"|'[^']*'|["'][\s\S]*|([^\s>]+)))?)/y;
+  /[\s/]*(?:>|([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|["'][\s\S]*|([^\s>]+)))?)/y;
  for(let found=markup.exec(html);found;found=markup.exec(html)) {
   if(!found[1])continue;
   const name=found[1].toLowerCase(),unquoted:{name:string;value:string;start:number}[]=[];
+  const attributes=new Map<string,string>();
   attribute.lastIndex=markup.lastIndex;
   let part=attribute.exec(html);
-  for(;part?.[1];part=attribute.exec(html))if(part[2])
-   unquoted.push({name:part[1].toLowerCase(),value:part[2],start:attribute.lastIndex-part[2].length});
+  for(;part?.[1];part=attribute.exec(html)) {
+   const key=part[1].toLowerCase(),value=part[2]??part[3]??part[4]??'';
+   if(!attributes.has(key))attributes.set(key,value); // A browser keeps the first of a repeated name.
+   if(part[4])unquoted.push({name:key,value,start:attribute.lastIndex-value.length});
+  }
   if(!part)return; // The page ends inside this tag, so a browser drops it.
   markup.lastIndex=attribute.lastIndex;
-  yield {name,index:found.index,unquoted};
+  yield {name,index:found.index,unquoted,attributes};
   if(/^(?:script|style|textarea|title|xmp|iframe|noembed|noframes)$/.test(name)) {
    const close=new RegExp('</'+name+'(?=[\\s/>])','gi');close.lastIndex=markup.lastIndex;
    const end=close.exec(html);if(!end)return;
    markup.lastIndex=end.index;
   }
  }
+}
+
+/** The first known character set that an HTML page names in its own meta tags. */
+function metaCharset(data:Buffer):string|undefined {
+ for(const {name,attributes} of htmlTags(data.toString('latin1'))) {
+  if(name!=='meta')continue;
+  const typed=attributes.get('http-equiv')?.trim().toLowerCase()==='content-type';
+  const content=typed?attributes.get('content')??'':'';
+  const label=attributes.get('charset')??/charset\s*=["'\s]*([^"';\s]+)/i.exec(content)?.[1];
+  if(!label)continue;
+  try {
+   const encoding=new TextDecoder(label).encoding;
+   // A UTF-8 byte-order mark wins, and a tag readable as single bytes cannot be UTF-16.
+   const utf8=data.toString('hex',0,3)==='efbbbf'||encoding.startsWith('utf-16');
+   return utf8?'utf-8':encoding;
+  }catch{/* An unrecognised label is passed; a later tag may name a known one. */}
+ }
+ return undefined;
 }
 
 /** Fixed loopback destination, GET only, no request credentials, redirects or upstream cookies. */
@@ -568,6 +590,7 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
  let charset:string|undefined;
  try{if(label)charset=new TextDecoder(label).encoding;}
  catch{/* An unrecognised label is dropped; rewritten text is then read as UTF-8. */}
+ if(!label&&type==='text/html')charset=metaCharset(data);
  if(['text/html','text/css','text/javascript','application/javascript','image/svg+xml'].includes(type)) {
   let text=charset?new TextDecoder(charset).decode(data):data.toString('utf8');
   const rewrite=(value:string)=>value.startsWith(base)?value:base+value.replace(/^\//,'');
@@ -612,7 +635,7 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
    text=text.slice(0,insertion)+'<base href="'+base+'">'+text.slice(insertion);
   }
   // Rewritten text is always sent as UTF-8, whatever character set the app declared.
-  data=Buffer.from(text);if(label)charset='utf-8';
+  data=Buffer.from(text);if(label||charset)charset='utf-8';
   if(data.length>BUILD_LIMITS.previewBytes)
    throw new BuildError(502,'Rewritten preview exceeds 5 MiB');
  }
