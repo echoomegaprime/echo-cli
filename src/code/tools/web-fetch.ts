@@ -14,6 +14,8 @@ export const FETCH_MAX_REDIRECTS = 3;
 const HOP_TIMEOUT_MS = 15000, TEXT_MAX = 20000, STRIP_PASSES = 16;
 const BLOCKED_HOST = /^(?:localhost|.*\.(?:localhost|local|internal|lan|home|arpa|test|example|invalid))$/i;
 const TEXT_TYPES = /^(?:text\/|application\/(?:json|xml|xhtml\+xml|rss\+xml|atom\+xml|ld\+json))/i;
+// JSON or XML by the ending of the type itself, never of a parameter; XHTML is read as a web page.
+const STRUCTURED_TYPE = /^application\/(?!xhtml\+xml)[^\s;,]+\+(?:json|xml)\s*(?:;|$)/i;
 
 /** Public http(s) target on port 80/443 without credentials; every resolved address must be global. */
 export async function publicTarget(raw: string, lookup: Lookup): Promise<{ url: URL; address: string }> {
@@ -253,12 +255,17 @@ export const webFetch: ToolModule = {
       }
       if (response.status !== 200) throw new Error(`Web page returned HTTP ${response.status}`);
       const contentType = response.headers['content-type'] ?? 'application/octet-stream';
-      if (!TEXT_TYPES.test(contentType)) throw new ToolRefused(`This page is a binary download (${contentType.split(';')[0].slice(0, 80)}); only text, HTML, JSON and XML can be read`);
+      const structured = STRUCTURED_TYPE.test(contentType);
+      if (!structured && !TEXT_TYPES.test(contentType)) {
+        const type = contentType.split(';')[0].slice(0, 80);
+        throw new ToolRefused(`This page is a binary download (${type}); `
+          + 'only text, HTML, JSON and XML can be read');
+      }
       const { body, truncated } = await plainBody(response);
       if (body.includes(0)) {
         throw new ToolRefused('This page is binary content; only text can be read');
       }
-      const html = /html/i.test(contentType)
+      const html = (!structured && /html/i.test(contentType))
         || /^\s*<(?:!doctype|html)/i.test(body.toString('latin1'));
       // As in a browser, a UTF-8 byte-order mark wins over the header and every declaration.
       const marked = body.subarray(0, 3).equals(UTF8_MARK) ? 'utf-8' : undefined;
