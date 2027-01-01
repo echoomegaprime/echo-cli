@@ -61,6 +61,25 @@ const VARIABLE_VERB = 'add|assign|change|convert|create|declare|define|delete|ex
 /** Near these words lint is fluff, not a code check. */
 const LAUNDRY = String.raw`\b(?:clothes|couch|dryer|jacket|laundry|pants|shirt|sweater|towels?`
   + String.raw`|vent|washer)\b`;
+/** Media that can be given along with a question. */
+const MEDIA_NOUN = 'image|photo|picture|screenshot|diagram|chart|figure|scan|pdf|slide ?deck'
+  + '|slides|presentation|video|audio recording|transcript';
+const TIME_NOUN = 'morning|afternoon|evening|night|day|week|weekend|month|quarter|semester|season'
+  + '|year|decade|summer|autumn|winter|holiday|christmas|easter|halloween|thanksgiving'
+  + '|(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|april|june|july|august'
+  + '|september|october|november|december'
+  // These are also verbs or things ("this may be wrong"): the sentence must go on as after a date.
+  + String.raw`|(?:fall|march|may|spring)(?=\s*(?:[.!?,;:)]|$)`
+  + String.raw`|\s+(?:after|and|at|before|for|in|to|with)\b)`;
+const PLACE_NOUN = 'area|city|country|county|hotel|island|museum|neighbou?rhood|park|place|region'
+  + '|restaurant|room|school|shop|state|store|street|town|venue|village';
+/**
+ * "This weekend" and "in this town" do not point at given media. "What is this place" can ask about
+ * what a photo shows, so a place right after such a verb still counts.
+ */
+const GIVEN_THIS = String.raw`this(?!\s+(?:(?:coming|next|past)\s+)?(?:${TIME_NOUN})\b)`
+  + String.raw`(?!(?<!\b(?:is|was|does|did)\s+this)\s+(?:(?:big|little|small)\s+)?`
+  + String.raw`(?:${PLACE_NOUN})\b)`;
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -266,7 +285,19 @@ const RULES: Record<TaskClass, Rule[]> = {
       /\bcompare (?:these|the two|both|those) (?:\w+ )?(?:papers?|transcripts?)\b/i,
       /\btranslate (?:this|the) (?:document|pdf|transcript|chapter)\b/i,
     ] },
-    { name: 'multimodal', weight: 3, re: /\b(?:image|photo|picture|screenshot|diagram|chart|figure|scan|pdf|slide ?deck|slides|presentation|video|audio recording|transcript)\b.{0,40}\b(?:attached|below|here|this|enclosed|uploaded)\b|\b(?:attached|uploaded|enclosed|here is|here['’]s|see|pasted)\b.{0,30}\b(?:image|photo|picture|screenshot|diagram|chart|pdf|scan|slides|video|recording|transcript|document|file)\b|\b(?:what(?:['’]s| is) in (?:this|the) (?:image|photo|picture|screenshot)|describe (?:this|the) (?:image|photo|picture|screenshot|diagram)|(?:read|ocr|transcribe|scan) (?:this|the|these) (?:image|photo|screenshot|scan|page)s?|this (?:screenshot|image|photo|pdf|scan|diagram))\b|\bocr\b/i },
+    { name: 'multimodal', weight: 3, re: [
+      new RegExp(String.raw`\b(?:${MEDIA_NOUN})\b.{0,40}`
+        + String.raw`\b(?:attached|below|here|enclosed|uploaded|${GIVEN_THIS})\b`, 'i'),
+      // "What does this chart say about sales this month": the first "this" gives the chart.
+      new RegExp(String.raw`\bthis\s+(?:${MEDIA_NOUN})\b(?!\s+games?\b).{0,40}\bthis\b`, 'i'),
+      new RegExp(/\b(?:attached|uploaded|enclosed|here is|here['’]s|see|pasted)\b.{0,30}/.source
+        + String.raw`\b(?:image|photo|picture|screenshot|diagram|chart|pdf|scan|slides|video`
+        + String.raw`|recording|transcript|document|file)\b`, 'i'),
+      /\bwhat(?:['’]s| is) in (?:this|the) (?:image|photo|picture|screenshot)\b/i,
+      /\bdescribe (?:this|the) (?:image|photo|picture|screenshot|diagram)\b/i,
+      /\b(?:read|ocr|transcribe|scan) (?:this|the|these) (?:image|photo|screenshot|scan|page)s?\b/i,
+      /\bthis (?:screenshot|image|photo|pdf|scan|diagram)\b|\bocr\b/i,
+    ] },
     { name: 'bulk input', weight: 2, re: /\b(?:thousands? of|hundreds? of|\d{3,} (?:lines|pages|rows|entries|messages|emails)|pasted below|document dump)\b/i },
   ],
   research: [
