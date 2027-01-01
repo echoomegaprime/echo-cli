@@ -36,6 +36,21 @@ describe('CLI provider models', () => {
     const { runner } = recorder(ok(claudeJson('```json\n' + action + '\n```')));
     expect(await new CliModel('claude', { runner }).next(messages)).toEqual({ action: 'final', content: 'done' });
   });
+  // What the three CLIs printed on the Prime host on 2026-12-28; the picker's "signed out" note depends on the real reason.
+  it.each([
+    ['grok', { type: 'error', message: 'Not signed in. To authenticate without a browser, run:\n  grok login --device-code' }, /Not signed in\. To authenticate without a browser, run:;/],
+    ['argon', { status: 'ERROR', response: '', error: 'invalid model selection (--model "gemini-old"): model gemini-old is not recognized\nAvailable models:\n  Gemini Hydrogen' }, /model gemini-old is not recognized;/],
+    ['gpt', { type: 'turn.failed', error: { message: JSON.stringify({ type: 'error', status: 400, error: { message: "The 'pinned' model is not supported when using Codex with a ChatGPT account." } }) } }, /The 'pinned' model is not supported when using Codex/],
+    ['gpt', { type: 'turn.failed', error: { message: 'stream disconnected' } }, /stream disconnected/],
+  ] as const)('%s: a failed call says why, in the CLI\'s own first line', async (id, line, why) => {
+    const { runner } = recorder({ code: 1, stdout: JSON.stringify(line), stderr: '', timedOut: false });
+    await expect(new CliModel(id, { runner }).next(messages)).rejects.toThrow(why);
+  });
+  it('keeps credentials, account addresses and long text out of a failure reason', async () => {
+    const { runner } = recorder({ code: 1, stdout: JSON.stringify({ type: 'error', message: 'denied for owner@example.test api_key=abc123def456 ' + 'x'.repeat(900) }), stderr: '', timedOut: false });
+    const error = await new CliModel('grok', { runner }).next(messages).catch((e: Error) => e) as ProviderUnavailableError;
+    expect(error.detail).toContain('denied for [account]'); expect(error.detail).not.toMatch(/owner@|abc123def456/); expect(error.detail.length).toBeLessThanOrEqual(200);
+  });
   it('gpt: reads the last agent_message and says the CLI does not report a model', async () => {
     const { calls, runner } = recorder(ok(codexEvents(action)));
     const model = new CliModel('gpt', { model: 'gpt-5', runner });

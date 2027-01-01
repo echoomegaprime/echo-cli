@@ -367,6 +367,49 @@ describe('boot admission read under load (workspace-client.js)',()=>{
 // where only Prime uploads are read, so a ticked Library file silently never reached Claude; the model report was read
 // once at boot, so a failed boot read blocked vendor picks for the life of the page and a provider that signed out
 // mid-session still read available; and a Google refusal carried no status for the sign-in card to act on.
+describe('files belong to exactly one message',()=>{
+ const UPL='upl_'+'c'.repeat(32);
+ it('keeps files attached before the first message when that message creates the conversation',async()=>{
+  const h=workspace();await h.ws.ready;h.ws.bridge.state.attachments.add(UPL);
+  await h.ws.send('What is in this photo?');
+  expect(h.request.mock.calls.map(c=>c[0])).toContain('/chats');expect(h.chatTurn.mock.calls[0][0].attachments).toEqual([UPL]);
+ });
+ it('lets go of the files once they were sent, and does not send them again',async()=>{
+  const h=workspace();await h.ws.ready;await h.ws.bridge.openChat('c1');h.ws.bridge.state.attachments.add(UPL);
+  await h.ws.send('first');await h.ws.send('second');
+  expect(h.chatTurn.mock.calls.map(c=>[...c[0].attachments])).toEqual([[UPL],[]]);expect(h.ws.bridge.state.attachments.size).toBe(0);
+ });
+ it('keeps the files when the turn failed, so a retry still carries them',async()=>{
+  const h=workspace();await h.ws.ready;await h.ws.bridge.openChat('c1');h.ws.bridge.state.attachments.add(UPL);
+  h.chatTurn.mockRejectedValueOnce(new Error('Conversation failed.'));
+  expect((await h.ws.send('first')).sent).toBe(false);expect([...h.ws.bridge.state.attachments]).toEqual([UPL]);
+ });
+ it('keeps a file attached while the turn was running for the next message',async()=>{
+  const h=workspace(),base=h.chatTurn.getMockImplementation()!;await h.ws.ready;await h.ws.bridge.openChat('c1');h.ws.bridge.state.attachments.add(UPL);
+  h.chatTurn.mockImplementationOnce(async(input:any)=>{h.ws.bridge.state.attachments.add('next');return base(input);});
+  await h.ws.send('first');expect([...h.ws.bridge.state.attachments]).toEqual(['next']);
+ });
+});
+describe('app.js send waits for files',()=>{
+ const page=async(settle:()=>Promise<any>,attachments:string[]=[])=>{
+  const send=vi.fn(async()=>({handled:true,sent:true,detail:'ok'})),bridge={state:{attachments:new Set(attachments)}};
+  const h=harness('app.js',{window:{EchoPrimeWorkspace:{ready:Promise.resolve(true),enabled:true,generalMode:true,send,newChat:vi.fn(),bridge},EchoPrimeComposer:{settle},EchoPrimeChat:{reset:vi.fn(),send:vi.fn()},EchoPrimeOrb:{mount:()=>({motion:true,setPalette(){},setQuality(){},setMotion(){},destroy(){}})}}});
+  return {h,send,bridge,submit:()=>h.get('#composer').fire('submit')};
+ };
+ it('sends only after uploads settle, and only once however often Send is pressed',async()=>{
+  let done!:(v:any)=>void;const p=await page(()=>new Promise(resolve=>{done=resolve;}));p.h.get('#prompt').value='look';
+  const a=p.submit();const b=p.submit();await flush();expect(p.send).not.toHaveBeenCalled();
+  done({failed:[]});await a;await b;expect(p.send).toHaveBeenCalledExactlyOnceWith('look');
+ });
+ it('sends nothing when a file failed, and names it',async()=>{
+  const p=await page(async()=>({failed:['huge.mov']}));p.h.get('#prompt').value='look';await p.submit();
+  expect(p.send).not.toHaveBeenCalled();expect(p.h.get('#draft-notice').textContent).toMatch(/huge\.mov.*Nothing was sent/);expect(p.h.get('#prompt').value).toBe('look');
+ });
+ it('sends a photo with no words, and still ignores an empty message',async()=>{
+  const p=await page(async()=>({failed:[]}),['upl_x']);await p.submit();expect(p.send).toHaveBeenCalledExactlyOnceWith('Please look at the attached file.');
+  const none=await page(async()=>({failed:[]}));await none.submit();expect(none.send).not.toHaveBeenCalled();
+ });
+});
 describe('vendor turns carry attachments explicitly',()=>{
  const UPL='upl_'+'b'.repeat(32);
  const bigChat=()=>({id:'c1',title:'Long',events:[],messages:Array.from({length:6},(_,i)=>({id:'h'+i,role:i%2?'assistant':'user',content:String.fromCharCode(97+i).repeat(3900),created:'2026-11-06T09:00:0'+i+'+00:00'}))});
@@ -403,6 +446,11 @@ describe('vendor turns carry attachments explicitly',()=>{
   const tooBig=await big.h.ws.send('hello');
   expect(tooBig.sent).toBe(false);expect(tooBig.detail).toMatch(/12,000-character limit/);expect(tooBig.detail).toMatch(/Qwen/);
   expect(big.send).not.toHaveBeenCalled();
+ });
+ it('leaves room for what the server reads out of an attached photo',async()=>{
+  const {h,send}=vendor({EchoPrimeLibrary:{uploadById:(id:string)=>id===UPL?{id:UPL,name:'rig.png',type:'image/png',bytes:900000}:null}},{id:'c1',title:'Long',events:[],messages:Array.from({length:60},(_,i)=>({id:'h'+i,role:i%2?'assistant':'user',content:'n'.repeat(390),created:'2026-11-06T09:00:00+00:00'}))} as any);
+  await h.ws.ready;await h.ws.bridge.openChat('c1');h.ws.bridge.state.attachments.add(UPL);await h.ws.send('What is this?');
+  expect(send.mock.calls[0][1].workspace.prompt.length).toBeLessThanOrEqual(12000-3500);
  });
  it('leaves room for a Prime upload the server adds, instead of filling the limit with history',async()=>{
   const uploads:Record<string,any>={[UPL]:{id:UPL,name:'notes.txt',type:'text/plain',bytes:5000}};

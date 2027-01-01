@@ -55,6 +55,12 @@ describe('Build config and contract',()=>{
  it('refuses remote, credential-bearing, path and overflowing preview origins',()=>{for(const previewBase of ['http://10.0.0.1:8400','http://user:pass@127.0.0.1:8400','http://127.0.0.1:8400/x','https://127.0.0.1:8400','http://127.0.0.1:65530'])expect(()=>parseBuildConfig({root:ROOT,engines:['gpt'],previewBase})).toThrow();});
  it('validates ids before touching filesystem or upstream',()=>{for(const id of ['../x','a'.repeat(31),'A'.repeat(32),null,'a'.repeat(33)])expect(()=>buildId(id)).toThrow(/Invalid build id/);expect(buildId(ID)).toBe(ID);});
  it('uses engine argument arrays and no provider fallback',()=>{expect(engineCommand('gpt',ROOT,'prompt','x')).toMatchObject({cmd:'codex',args:expect.arrayContaining(['exec','-C',ROOT,'workspace-write']),input:'x'});expect(engineCommand('grok',ROOT,'prompt','x').args).toContain('--prompt-file');expect(engineCommand('gemini',ROOT,'prompt','x').cmd).toBe('agy');expect(engineCommand('claude',ROOT,'prompt','x').args).toContain('acceptEdits');});
+ it('names the configured model per engine, and leaves the CLI default without one',()=>{
+  expect(parseBuildConfig({root:ROOT,engines:['gpt'],models:{gpt:'gpt-5.6-sol'}}).models).toEqual({gpt:'gpt-5.6-sol'});
+  expect(engineCommand('gpt',ROOT,'prompt','x','gpt-5.6-sol').args).toEqual(['exec','-m','gpt-5.6-sol','-C',ROOT,'-s','workspace-write','--skip-git-repo-check','-']);
+  for(const engine of ['grok','gemini','claude'] as const){const {args}=engineCommand(engine,ROOT,'prompt','x','m-1');expect(args[args.indexOf(engine==='grok'?'-m':'--model')+1]).toBe('m-1');expect(engineCommand(engine,ROOT,'prompt','x').args).not.toContain('--model');}
+  for(const models of [[],{other:'x'},{gpt:''},{gpt:'a b'},{gpt:'--yolo'},{gpt:4}])expect(()=>parseBuildConfig({root:ROOT,engines:['gpt'],models})).toThrow(/model/);
+ });
  it('redacts bearer, cookie, named secrets, key formats and private keys',()=>{const value=redactBuild('Authorization: Bearer FAKE\nCookie: abc\nrefresh_token=FAKE\napi_key=FAKE\n-----BEGIN PRIVATE KEY-----\nFAKE\n-----END PRIVATE KEY-----');expect(value).not.toContain('FAKE');expect(value).toContain('REDACTED');});
  it('preserves delimiters around prefixed credential names in streamed output',()=>{
   expect(redactBuild('build.9Worker_TOKEN=fixture; {"_clientSecret":"fixture"} ordinary_word=visible'))
