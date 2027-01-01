@@ -148,9 +148,10 @@ const SCRIPT_END = /<\/script\s*>/.source;
 const SCRIPT_BODY = '(?:<!--(?!-?>)(?:'
   + `<script(?=[\\s/>])[\\s\\S]*?(?:${SCRIPT_END}|(?=-->)|$)|(?!-->|${SCRIPT_END})[\\s\\S]`
   + ')*|[\\s\\S])*?';
+// Here and below the whole tag name must match: a custom element such as style-guide is page content.
 const SCRIPT_STYLE = [
-  `<script\\b[^>]*>${SCRIPT_BODY}(?:${SCRIPT_END}|$)`,
-  /<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/.source,
+  `<script(?=[\\s/>])[^>]*>${SCRIPT_BODY}(?:${SCRIPT_END}|$)`,
+  /<style(?=[\s/>])[^>]*>[\s\S]*?(?:<\/style\s*>|$)/.source,
 ].join('|');
 // The rest of an opening tag; a > inside a quoted attribute value does not end it.
 const TAG_REST = /(?:=\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))|[^>])*(?:>|$)/.source;
@@ -161,7 +162,7 @@ const hiddenBlock = (comment: string): RegExp => {
   const block = `${comment}|${SCRIPT_STYLE}`;
   // A template holds markup: its own closing tag does not count inside any of the blocks above,
   // and a script or style tag that is only text or an attribute value there must not open a block.
-  const template = '<template\\b[^>]*>'
+  const template = '<template(?=[\\s/>])[^>]*>'
     + `(?:${block}|${TEXT_ELEMENT}|<[a-z]${TAG_REST}|[\\s\\S])*?`
     + '(?:</template\\s*>|$)';
   return new RegExp(`${block}|${template}`, 'gi');
@@ -192,7 +193,7 @@ export function pageText(html: string): { title: string | null; text: string } {
   if (open >= 0) body = body.slice(0, open);
   // A self-closed svg holds nothing, so it must not open a block that runs to a later closing tag.
   body = body.replace(SELF_CLOSED_SVG, '<svg/>')
-    .replace(/<(noscript|svg(?!\/>))\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+    .replace(/<(noscript|svg(?!\/>))(?=[\s/>])[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
   // Read the title only after comments and scripts are gone, and before <head> is dropped.
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
   body = body.replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, ' ');
