@@ -271,6 +271,10 @@ export function verifyMagicAndHygiene(head:Buffer,mime:AllowedUploadMime):void{
     (head.length>=4&&head.readUInt32BE(0)===0xcafebabe)){
   throw new UploadError(415,'Executable binary signature refused');
  }
+ // A shebang makes any text file an executable script, whatever its name is.
+ if(head.length>=2&&head[0]===0x23&&head[1]===0x21){
+  throw new UploadError(415,'Executable script signature refused');
+ }
  // Archive magic signatures: GZIP, BZIP2, 7z, RAR, XZ, ZSTD, CAB, TAR
  if((head.length>=2&&head[0]===0x1f&&head[1]===0x8b)||
     (head.length>=3&&head[0]===0x42&&head[1]===0x5a&&head[2]===0x68)||
