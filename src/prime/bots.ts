@@ -27,9 +27,14 @@ const AGENT=/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 const PLUGIN=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 const CAPABILITY=/^echo\.[A-Za-z0-9_.-]{1,180}$/;
 const MODES=['personal','team'] as const;
+const REDACTION_PLACEHOLDER=/\[REDACTED/;
 const debug=debuglog('echo-prime');
 /** Carries an HTTP status so the Prime server answers 4xx/5xx instead of a blanket 400, plus the contract error code when the service named one. */
-export class BotsError extends WorkspaceHttpError {constructor(status:number,message:string,public code?:string,public outcomeUnknown=false,public details?:unknown){super(status,message);}}
+export class BotsError extends WorkspaceHttpError {
+ /** `answered` is true only when the service itself answered the request with a complete HTTP error. */
+ constructor(status:number,message:string,public code?:string,public outcomeUnknown=false,
+  public details?:unknown,public answered=false){super(status,message);}
+}
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 function record(value:unknown,what:string):Record<string,unknown>{
  if(!value||typeof value!=='object'||Array.isArray(value))throw new BotsError(400,'Invalid '+what);
@@ -129,6 +134,11 @@ export function parseBotSchedule(value:unknown):BotSchedule|null{
  if('monthdays' in schedule){
   onlyKeys(schedule,['at','tz','monthdays','months','missed'],'bot schedule');
   for(const [key,max] of [['monthdays',31],['months',12]] as const){const values=schedule[key];if(key==='months'&&values===undefined)continue;if(!Array.isArray(values)||!values.length||values.length>max||values.some(d=>!Number.isSafeInteger(d)||d<1||d>max)||new Set(values).size!==values.length)throw new BotsError(400,'Invalid calendar '+key);}
+  const days=schedule.monthdays as number[],months=schedule.months as number[]|undefined;
+  // February counts 29 days: a leap-year date does occur.
+  const lengths=months?.map(month=>month===2?29:[4,6,9,11].includes(month)?30:31);
+  if(lengths&&Math.min(...days)>Math.max(...lengths))
+   throw new BotsError(400,'Invalid calendar monthdays: no such day in the chosen months');
   return {at:schedule.at,tz,monthdays:schedule.monthdays as number[],...(schedule.months===undefined?{}:{months:schedule.months as number[]}),missed};
  }
  onlyKeys(schedule,['at','tz','weekdays','missed'],'bot schedule');
@@ -144,7 +154,11 @@ export function parseBotUpdate(input:unknown):BotUpdateBody{
  if('name' in data)body.name=requiredText(data.name,'bot name',BOTS_LIMITS.name).trim();
  if('mode' in data){if(!(MODES as readonly unknown[]).includes(data.mode))throw new BotsError(400,'Invalid bot mode');body.mode=data.mode as 'personal'|'team';}
  if('schedule' in data)body.schedule=parseBotSchedule(data.schedule);
- if('instruction' in data)body.instruction=data.instruction===null?null:optionalText(data.instruction,'instruction',BOTS_LIMITS.text);
+ if('instruction' in data){
+  const instruction=data.instruction===null?null:optionalText(data.instruction,'instruction',BOTS_LIMITS.text);
+  if(typeof instruction==='string'&&REDACTION_PLACEHOLDER.test(instruction))throw new BotsError(400,'Bot instruction contains a redaction placeholder; edit the complete instruction before saving');
+  body.instruction=instruction;
+ }
  if('plugins' in data){
   if(!Array.isArray(data.plugins)||data.plugins.length>BOTS_LIMITS.plugins||data.plugins.some(p=>typeof p!=='string'||!PLUGIN.test(p)))throw new BotsError(400,'Invalid bot plugins');
   body.plugins=[...new Set(data.plugins as string[])];
@@ -317,7 +331,9 @@ export class BotsClient {
    const outcomeUnknown=body.outcome_unknown===true||body.outcome==='unknown'||(uncertain&&(response.status>=500||requireExplicitOutcome)&&body.outcome_unknown!==false&&body.outcome!=='not_started'&&body.outcome!=='failed');
    if(outcomeUnknown&&!detail.toLowerCase().includes('outcome unknown'))detail+='; outcome unknown';
    const status=preserveErrors?response.status:response.status===404||response.status===409?response.status:response.status<500?400:502;
-   throw new BotsError(status,'echoBots service answered HTTP '+response.status+(code?': '+code:'')+detail,code,outcomeUnknown,body.cleanup?sanitize({cleanup:body.cleanup}):undefined);
+   const text='echoBots service answered HTTP '+response.status+(code?': '+code:'')+detail;
+   const details=body.cleanup?sanitize({cleanup:body.cleanup}):undefined;
+   throw new BotsError(status,text,code,outcomeUnknown,details,true);
   }
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new BotsError(502,'echoBots service returned an unrecognized response'+unknownNote,'invalid_receipt',uncertain);
   return parsed as Record<string,unknown>;

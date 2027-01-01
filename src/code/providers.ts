@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseAction, type Action, type Model } from './model.js';
+import { parseAction, redactFinalContent, type Action, type Model } from './model.js';
 import { redact } from './workspace.js';
 import { detectRefusal, type RefusalDetection } from './refusal.js';
 import type { Message } from './sessions.js';
@@ -276,7 +276,7 @@ export class CliModel implements Model {
   }
 }
 function redactAction(action: Action): Action {
-  if (action.action === 'final') return { ...action, content: redact(action.content) };
+  if (action.action === 'final') return { ...action, content: redactFinalContent(action.content) };
   if (action.action === 'search') return { ...action, query: redact(action.query) };
   if (action.action === 'read' || action.action === 'list') return { ...action, path: redact(action.path) };
   if (action.action === 'propose') return { ...action, path: redact(action.path), content: redact(action.content) };

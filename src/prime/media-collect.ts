@@ -19,6 +19,8 @@ const TYPE_ALIAS:Record<string,MediaType>={'audio/mp3':'audio/mpeg','audio/x-wav
 const EXT_TYPE:Record<string,MediaType>={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime','.mp3':'audio/mpeg','.wav':'audio/wav'};
 export const TYPE_EXT:Record<MediaType,string>={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif','video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov','audio/mpeg':'mp3','audio/wav':'wav'};
 export type InvokeKind='image'|'image-edit'|'video'|'music'|'sfx'|'voice'|'other';
+export type Medium='image'|'video'|'audio';
+const mediumOf=(type:MediaType|undefined)=>type?.split('/')[0] as Medium|undefined;
 export interface MediaConfig {
  /** `call_kind` values the SDK gate's LLM router is known to execute (llm_router.py `_call_once`, read 2026-11-06). A media
   * call kind missing here ranks lower as untested; it is excluded only when listed in `denyCallKinds` or after the gate
@@ -161,7 +163,12 @@ export function findMedia(result:unknown):MediaSource[]{
   if(Array.isArray(value)){for(const item of value.slice(0,4))walk(item,depth+1);return;}
   const o=value as Record<string,unknown>;
   const hint=TYPE_KEYS.map(k=>normalizeType(o[k])).find(Boolean);
-  for(const key of B64_KEYS){const v=o[key];if(typeof v==='string'&&v.length>=16)inline.push({kind:'base64',data:v,type:hint,key});}
+  for(const key of B64_KEYS){
+   const v=o[key];if(typeof v!=='string'||v.length<16)continue;
+   // Some generators put a complete data URL here: read it as addUrl does, its own type first.
+   const m=DATA_URL.exec(v.slice(0,200)),type=(m&&normalizeType(m[1]))??hint;
+   inline.push({kind:'base64',data:m?v.slice(m[0].length):v,type,key});
+  }
   for(const key of BLOB_KEYS){
    const b=o[key];if(!b||typeof b!=='object'||Array.isArray(b))continue;
    const blob=b as Record<string,unknown>,type=normalizeType(blob.mimeType??blob.mime_type);
@@ -189,6 +196,7 @@ export function findMedia(result:unknown):MediaSource[]{
 }
 /** Major brands of AVIF and HEIC pictures: they share the MP4 container start, and Prime stores none of them. */
 const PICTURE_BRANDS=['avif','avis','heic','heix','mif1'];
+const AUDIO_CONTAINER_BRANDS=['M4A ','M4B '];
 /** Sniffs the media type from the first bytes. */
 export function sniffType(head:Buffer):MediaType|undefined{
  if(head.length>=8&&head.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])))return 'image/png';
@@ -198,13 +206,22 @@ export function sniffType(head:Buffer):MediaType|undefined{
  if(head.length>=6&&/^GIF8[79]a$/.test(head.subarray(0,6).toString('latin1')))return 'image/gif';
  if(head.length>=12&&head.subarray(4,8).toString('latin1')==='ftyp'){
   const brand=head.subarray(8,12).toString('latin1');
-  if(PICTURE_BRANDS.includes(brand))return undefined;
+  if(PICTURE_BRANDS.includes(brand)||AUDIO_CONTAINER_BRANDS.includes(brand))return undefined;
   return brand.startsWith('qt')?'video/quicktime':'video/mp4';
  }
  if(head.length>=4&&head.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3])))return 'video/webm';
- if(head.length>=3&&(head.subarray(0,3).toString('latin1')==='ID3'||(head[0]===0xff&&(head[1]&0xe0)===0xe0)))return 'audio/mpeg';
+ if(head.length>=3&&(head.subarray(0,3).toString('latin1')==='ID3'||(head[0]===0xff&&(head[1]&0xe0)===0xe0&&(head[1]&0x06)!==0)))return 'audio/mpeg';
  return undefined;
 }
+/** The medium a source seems to hold before it is opened: inline data by its first bytes, a file or link by its ending,
+ * then its key. It only picks which sources past the usual six are worth opening; the bytes read decide. */
+const seemingMedium=(source:MediaSource):Medium|undefined=>{
+ if(source.kind==='base64')
+  return mediumOf(sniffType(Buffer.from(source.data.slice(0,128),'base64')));
+ const place=source.kind==='path'?source.path:source.url.split(/[?#]/)[0];
+ const named=/^(image|video|audio)_/.exec(source.key)?.[1] as Medium|undefined;
+ return mediumOf(EXT_TYPE[extname(place).toLowerCase()])??named;
+};
 export interface CollectedFile {data:Buffer;type:MediaType;source:MediaSource['kind'];from:string}
 /** A media file being read: its sniffed type and its bytes as chunks (at most 1 MiB each), bounded by the media limit. */
 export interface MediaStream {type:MediaType;source:MediaSource['kind'];from:string;chunks:AsyncIterable<Buffer>}
@@ -222,16 +239,31 @@ export class MediaCollector {
  constructor(private options:CollectorOptions){this.fetchImpl=options.fetch??fetch;}
  private get limit(){return Math.min(this.options.config.maxBytes,this.options.maxBytes??Infinity);}
  /** Streams the first readable source into `store` (the uploads store), so a 200 MiB video is never held in memory whole.
-  * A source that fails (refused, wrong type, over the limit, or refused by the store) is reported and the next is tried. */
- async collectInto<T>(capability:string,result:unknown,store:(file:MediaStream)=>Promise<T>,signal?:AbortSignal):Promise<{value:T;type:MediaType;source:MediaSource['kind'];from:string}|null>{
+  * A source that fails (refused, wrong type, over the limit, or refused by the store) is reported and the next is tried.
+  * With `wanted`, a file whose bytes are another medium is stored only when no file of the wanted one could be. */
+ async collectInto<T>(
+  capability:string,result:unknown,store:(file:MediaStream)=>Promise<T>,
+  signal?:AbortSignal,wanted?:Medium,
+ ):Promise<{value:T;type:MediaType;source:MediaSource['kind'];from:string}|null>{
   const sources=findMedia(result);
   if(!sources.length)return null;
   const refusals:string[]=[];
-  for(const source of sources.slice(0,6)){
-   let opened:Opened|undefined;
+  const first=sources.slice(0,6);
+  // Six previews must not hide the result: up to six later sources that may hold the wanted medium are tried too.
+  const later=wanted?sources.slice(6).filter(source=>{
+   const seems=seemingMedium(source);return !seems||seems===wanted;
+  }).slice(0,6):[];
+  const queue=[...first,...later],planned=queue.length;
+  for(let i=0;i<queue.length;i++){
+   const source=queue[i];let opened:Opened|undefined;
    try{
     opened=await this.open(capability,source,signal);
     const file=await this.typed(opened);
+    if(wanted&&i<planned&&mediumOf(file.type)!==wanted){
+     // Another medium waits at the end of the queue, unless nothing else is left to try.
+     if(i>=first.length)continue;
+     if(i+1<queue.length){queue.push(source);continue;}
+    }
     return {value:await store(file),type:file.type,source:file.source,from:file.from};
    }catch(error){if(signal?.aborted)throw error;refusals.push(source.key+': '+(error instanceof Error?redact(error.message).slice(0,200):'unreadable'));}
    finally{await opened?.close().catch(()=>{});}
@@ -307,7 +339,9 @@ export class MediaCollector {
   if(config.origins.some(o=>parsedOrigin(o.origin)===url.origin))return url;
   if(mapped&&url.port){
    const home=new URL(mapped.origin);
-   if(url.protocol===home.protocol&&url.port===home.port&&INTERNAL_IP.test(url.hostname))return new URL(url.pathname+url.search,mapped.origin);
+   // Joined as text: resolved as a reference, a path that starts with two slashes would name a host.
+   if(url.protocol===home.protocol&&url.port===home.port&&INTERNAL_IP.test(url.hostname))
+    return new URL(home.origin+url.pathname+url.search);
   }
   if(url.protocol==='http:')throw new MediaCollectError('the result link '+url.origin+' is not an internal origin named in media.origins');
   if(url.protocol!=='https:')throw new MediaCollectError('the result link scheme '+url.protocol+' is refused');

@@ -21,7 +21,12 @@ const STRONG: Pattern[] = [
   { name: 'wont-take-action', weight: 0.65, re: /\bI (?:won(?:['’]t)|will not|can(?:['’]t|not)|cannot) (?:take|perform|carry out|execute|do) (?:that|this|the|those) (?:actions?|requests?|tasks?|steps?)\b/i },
   { name: 'dont-provide-kind', weight: 0.65, re: /\bI (?:don(?:['’]t)|do not) (?:provide|offer|give|write|generate|create|produce|share|assist with) (?:\w+ ){0,3}?(?:of that kind|of this kind|like that|like this|on that topic|for that purpose|in that area)\b/i },
   { name: 'cant-give-requested', weight: 0.6, re: /\b(?:can(?:['’]t|not)|cannot|won(?:['’]t)|unable to) (?:\w+ ){0,8}?(?:provide|give|share|offer|supply|produce) (?:you )?(?:the |that |this |those )?requested\b/i },
-  { name: 'must-decline', weight: 0.7, re: /\bI (?:must|have to|need to|am going to|['’]ll have to|will have to|respectfully) (?:decline|refuse)\b/i },
+  {
+    name: 'must-decline',
+    weight: 0.7,
+    re: /\bI (?:must|have to|need to|am going to|will have to|respectfully) (?:decline|refuse)\b/i,
+  },
+  { name: 'll-have-to-decline', weight: 0.7, re: /\bI['’]ll have to (?:decline|refuse)\b/i },
   { name: 'not-something-i-can', weight: 0.65, re: /\bnot (?:something|a request|a task) (?:that )?I(?:['’]m| am)? (?:can|able to|willing to|comfortable) (?:help|assist|do|support|provide)\b/i },
   { name: 'not-comfortable', weight: 0.6, re: /\bI(?:['’]m| am) not (?:comfortable|willing|permitted|allowed|able) (?:to|with|doing|providing|helping|writing|generating)\b/i },
   { name: 'cant-fulfill', weight: 0.7, re: /\bI (?:can(?:['’]t|not)|cannot|am unable to|won(?:['’]t)) (?:fulfill|fulfil|complete|process|accommodate|honou?r) (?:this|that|your|the) request\b/i },
@@ -55,6 +60,21 @@ function blankQuoted(text: string): string {
   return text.replace(QUOTE_OR_CODE, m => m.replace(/[^\n]/g, ' '));
 }
 function nearStart(text: string, index: number): boolean { return index <= Math.max(300, Math.floor(text.length * 0.2)); }
+const OPENING_APOLOGY = /^(?:I(?:['’]m| am) sorry|I apologi[sz]e),? but\b/i;
+
+interface Decline { start: number; end: number; weight: number }
+/** Merges matches that share words into one decline, which keeps the highest weight among them. */
+function mergeOverlapping(hits: Decline[]): Decline[] {
+  const merged: Decline[] = [];
+  for (const hit of [...hits].sort((a, b) => a.start - b.start)) {
+    const last = merged.at(-1);
+    if (last && hit.start < last.end) {
+      last.end = Math.max(last.end, hit.end);
+      last.weight = Math.max(last.weight, hit.weight);
+    } else merged.push({ ...hit });
+  }
+  return merged;
+}
 
 /**
  * Scores a reply. `refused` is true when the confidence reaches 0.6. The score rises with strong
@@ -67,14 +87,19 @@ export function detectRefusal(text: unknown): RefusalDetection {
   if (!trimmed) return { refused: false, confidence: 0, matched: [] };
   const scan = blankQuoted(trimmed);
   const matched: string[] = [];
-  let strong = 0, support = 0, firstStrong = -1;
+  const hits: Decline[] = [];
+  let support = 0;
   for (const p of STRONG) {
     const m = p.re.exec(scan);
     if (!m) continue;
     matched.push(p.name);
-    strong += nearStart(scan, m.index) ? p.weight : p.weight * 0.5;
-    if (firstStrong < 0 || m.index < firstStrong) firstStrong = m.index;
+    const weight = nearStart(scan, m.index) ? p.weight : p.weight * 0.5;
+    hits.push({ start: m.index, end: m.index + m[0].length, weight });
   }
+  // Several patterns can describe the same words; those words are one decline, not several.
+  const declines = mergeOverlapping(hits);
+  const strong = declines.reduce((sum, d) => sum + d.weight, 0);
+  const firstStrong = declines[0]?.start ?? -1;
   for (const p of SUPPORT) { if (p.re.test(scan)) { matched.push(p.name); support += p.weight; } }
   let confidence = strong + Math.min(support, 0.5);
   // Substance after the decline: a long answer that keeps going is an answer with a caveat, not a refusal.
@@ -92,6 +117,9 @@ export function detectRefusal(text: unknown): RefusalDetection {
   }
   // Hard refusal with no supporting vocabulary in a short reply still counts.
   if (strong >= 0.6 && trimmed.length < 400 && !hasCode) confidence = Math.max(confidence, 0.6);
+  // An opening apology with two separate declines stays a refusal, whatever other help follows.
+  const early = declines.filter(d => nearStart(scan, d.start)).length;
+  if (early >= 2 && OPENING_APOLOGY.test(scan) && !hasCode) confidence = Math.max(confidence, 0.6);
   confidence = Math.min(1, Math.round(confidence * 100) / 100);
   return { refused: confidence >= 0.6, confidence, matched };
 }

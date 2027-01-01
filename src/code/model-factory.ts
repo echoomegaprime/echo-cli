@@ -146,7 +146,13 @@ export interface ProviderStatus {
 }
 export interface ModelsReport { default: ModelId; contextTokens: number; providers: ProviderStatus[]; auto: AutoConfig & { chains: Record<TaskClass, ModelId[]> } }
 export interface RouterOptions { runner?: Runner; now?: () => number; probeTimeoutMs?: number }
-export interface RouteOptions { signal?: AbortSignal; /** Characters of conversation history already in the session (argon has an argv cap). */ historyChars?: number }
+export interface RouteOptions {
+  signal?: AbortSignal;
+  /** Characters of conversation history already in the session (argon has an argv cap). */
+  historyChars?: number;
+  /** Characters of host-prepared context that ride in this turn's system text (same cap). */
+  contextChars?: number;
+}
 export interface Route { id: ModelId; info: RouteInfo }
 /** Argon (agy) takes the prompt on its command line: render() of the whole history must fit under 28000 characters (providers.ts). Leave headroom for the system text. */
 const ARGON_PROMPT_BUDGET = 24000;
@@ -214,7 +220,7 @@ export class ModelRouter {
       } catch (error) { throwIfAborted(options.signal); debug('%j', { event: 'prime_auto_classifier_failed', reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' }); }
     }
     const considered: RouteInfo['considered'] = [];
-    const promptChars = (options.historyChars ?? 0) + prompt.length;
+    const promptChars = (options.historyChars ?? 0) + (options.contextChars ?? 0) + prompt.length;
     for (const id of routingChains(this.auto)[task]) {
       throwIfAborted(options.signal);
       if (id === 'argon' && promptChars > ARGON_PROMPT_BUDGET) { considered.push({ id, available: false, reason: `the conversation (${promptChars} characters) exceeds agy's command-line prompt cap` }); continue; }
