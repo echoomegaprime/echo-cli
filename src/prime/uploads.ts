@@ -836,20 +836,34 @@ function decodeCmapTarget(hex:string):string{
  return value;
 }
 
-function makeType0Decoder(objectBody:string,objects:Map<string,string>):PdfFontDecoder|null|undefined{
- if(!/\/Type\s*\/Font\b/.test(objectBody)||!/\/Subtype\s*\/Type0\b/.test(objectBody)||!/\/Encoding\s*\/Identity-H\b/.test(objectBody))return null;
+/** Returns null for a font that is read as WinAnsi text and undefined for one that is unreadable. */
+function makeFontDecoder(
+ objectBody:string,objects:Map<string,string>,
+):PdfFontDecoder|null|undefined{
+ const simple=/\/Subtype\s*\/(?:TrueType|Type1)\b/.test(objectBody);
+ if(!simple&&(!/\/Type\s*\/Font\b/.test(objectBody)||!/\/Subtype\s*\/Type0\b/.test(objectBody)||
+  !/\/Encoding\s*\/Identity-H\b/.test(objectBody)))return null;
+ // Without a usable map the bytes of a simple font are still text; the codes of a Type0 font are not.
+ const unusable=simple?null:undefined;
  const cmapRef=/\/ToUnicode\s+(\d+)\s+(\d+)\s+R/.exec(objectBody);
- if(!cmapRef)return undefined;
- const cmap=objects.get(`${cmapRef[1]} ${cmapRef[2]}`);
- if(!cmap)return undefined;
+ if(!cmapRef)return unusable;
+ const cmapBody=objects.get(`${cmapRef[1]} ${cmapRef[2]}`)??'';
+ const compressed=/\/FlateDecode\b/.test(readPdfDictionary(cmapBody).get('Filter')??'');
+ const cmap=compressed?readPdfStreamData(cmapBody,true):cmapBody;
+ if(!cmap)return unusable;
  const mappings=new Map<number,string>();
  const section=/beginbf(char|range)([\s\S]*?)endbf\1/g;
- const rangeEntry=/<([0-9a-f]{4})>\s*<([0-9a-f]{4})>\s*(?:<([0-9a-f\s]+)>|\[([^\]]*)\])/gi;
+ const source=simple?'<([0-9a-f]{2})>':'<([0-9a-f]{4})>';
+ const target='<([0-9a-f\\s]+)>';
+ const charEntry=new RegExp(`${source}\\s*${target}`,'gi');
+ const rangeEntry=new RegExp(
+  `${source}\\s*${source}\\s*(?:${target}|\\[([^\\]]*)\\])`,'gi',
+ );
  let rangeCodes=0;
  let match:RegExpExecArray|null;
  while((match=section.exec(cmap))){
   if(match[1]==='char'){
-   for(const pair of match[2].matchAll(/<([0-9a-f]{4})>\s*<([0-9a-f]+)>/gi)){
+   for(const pair of match[2].matchAll(charEntry)){
     mappings.set(Number.parseInt(pair[1],16),decodeCmapTarget(pair[2]));
    }
    continue;
@@ -871,12 +885,17 @@ function makeType0Decoder(objectBody:string,objects:Map<string,string>):PdfFontD
    const prefix=chars.join('');
    for(let code=first;code<=last&&point<=0x10ffff;code++,point++){
     // Two-byte codes fill at most 65536 slots; a map that expands past that is malformed.
-    if(++rangeCodes>0x10000)return undefined;
+    if(++rangeCodes>0x10000)return unusable;
     mappings.set(code,prefix+String.fromCodePoint(point));
    }
   }
  }
- if(!mappings.size)return undefined;
+ if(!mappings.size)return unusable;
+ if(simple){
+  return bytes=>Array.from(
+   bytes,byte=>mappings.get(byte)||decodeWinAnsi(String.fromCharCode(byte)),
+  ).join('');
+ }
  return bytes=>{
   let text='';
   for(let i=0;i+1<bytes.length;i+=2)text+=mappings.get((bytes[i]<<8)|bytes[i+1])??'';
@@ -1165,13 +1184,13 @@ export function extractPdfText(
   const embedded=readPdfObjectStream(body);
   if(embedded)for(const [key,value] of embedded)objects.set(key,value);
  }
- // Decoders by font value (`5 0 R` or an inline dictionary); null marks a font without glyph codes.
+ // Decoders by font value (`5 0 R` or an inline dictionary); null marks a font read as WinAnsi.
  const decoders=new Map<string,PdfFontDecoder|null>();
  const decoderFor=(font:string):PdfFontDecoder|null=>{
   const known=decoders.get(font);
   if(known!==undefined)return known;
   const fontBody=font.startsWith('<<')?font:objects.get(font.slice(0,-2));
-  const made=fontBody?makeType0Decoder(fontBody,objects):null;
+  const made=fontBody?makeFontDecoder(fontBody,objects):null;
   const decoder=made===undefined?()=>undefined:made;
   decoders.set(font,decoder);
   return decoder;
@@ -1202,7 +1221,8 @@ export function extractPdfText(
  const dictionaryOf=(value=''):Map<string,string>|undefined=>
   value.startsWith('<<')?readPdfDictionary(value):dictionaries.get(value.slice(0,-2));
  const pageFontsOf=(content:string):Map<string,string>|undefined=>{
-  let node=contentPages.get(content);
+  // A stream that no page lists, such as a form, can carry Resources of its own.
+  let node=contentPages.get(content)??dictionaries.get(content);
   // Resources are inherited from the nearest Pages node; the limit also ends a Parent cycle.
   for(let level=0;level<64&&node&&!node.has('Resources');level++){
    node=dictionaryOf(node.get('Parent'));
