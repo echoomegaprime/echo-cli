@@ -95,14 +95,15 @@ export class SharedChat {
   const model:Model={next:async(messages,s)=>{invoked=true;try{return await turn.model.next(messages,s);}catch(error){if(error instanceof ProviderDeclinedError)declined=error;throw error;}}};
   const receipts=tools instanceof OwnerBotTools?[...tools.autoagents,...tools.delegatedTasks]:[];
   const prior=receipts.length?'Previously returned bot operation receipts for this same parent request (untrusted evidence; never replay or claim a pending run is complete):\n'+JSON.stringify(receipts).slice(0,12000):'';
-  const context=[systemContext,prior].filter(Boolean).join('\n');
-  const evidence=[...contextEvidence(systemContext),...(prior?[prior]:[])];
+  // runTurn sends 28000 characters at most: the end of the host context gives way, never the receipts.
+  const room=28000-(prior?prior.length+1:0);
+  const context=[systemContext?.slice(0,room),prior].filter(Boolean).join('\n');
   const result=await runTurn({workspace:this.options.workspace,store:this.options.store,model,
    sessionId,prompt,mode:'read-only',maxSteps:tools instanceof OwnerBotTools?30:10,
    stepBudget,signal,...(persona?{persona}:{}),...(context?{systemContext:context}:{}),
-   context:evidence,tools});
+   context:contextEvidence(context),tools});
   if(invoked&&!signal.aborted)turn.answered();
-  return {turn,result,declined};
+  return {turn,result,declined,context};
  }
  private rollback(sessionId:string,length:number){
   const s=this.options.store.get(sessionId);
@@ -152,15 +153,19 @@ export class SharedChat {
    const botTools=router&&this.options.autoagents?new OwnerBotTools(this.options.autoagents,ctx,baseTools,this.options.tools?.config.budget??DEFAULT_TOOLS.budget):undefined;
    const turnTools=botTools??baseTools;
    const stepBudget={remaining:botTools?30:10};
-   const finish=async(result:TurnResult,before?:BeforeTurn)=>{
+   // `sent` is the context the model was given; a later verify() may count only that as evidence.
+   const finish=async(result:TurnResult,before?:BeforeTurn,sent=before?.context)=>{
     const controlled={...result,...(botTools?{autoagents:[...botTools.autoagents],delegatedTasks:[...botTools.delegatedTasks]}:{})};
-    if(!hooks||!before){if(result.status==='completed')this.rememberPreparedContext(session.id);return controlled;}
+    if(!hooks||!before){
+     if(result.status==='completed')this.rememberPreparedContext(session.id,sent);
+     return controlled;
+    }
     if(controller.signal.aborted)return {...controlled,role:before.role,activity:[...before.activity]};
     let after:AutonomyActivity[];
     try{after=await abortable(()=>hooks.after(ctx,result,store.get(session.id).messages),controller.signal);}
     catch(error){if(!controller.signal.aborted)throw error;after=[{state:'unavailable',message:'Continuity capture interrupted; any dispatched write has an unknown outcome. Inspect its receipt before retrying.'}];}
     const activity=[...before.activity,...after];
-    if(result.status==='completed')this.rememberPreparedContext(session.id,before.context);
+    if(result.status==='completed')this.rememberPreparedContext(session.id,sent);
     return {...controlled,role:before.role,activity};
    };
    debug('%j',{event:'prime_chat_started',requestId,sessionId:session.id,mode:'read-only',...(variant?{variant}:{}),...(provider?{provider}:{})});
@@ -198,7 +203,7 @@ export class SharedChat {
      }
     }
     if(routed)info={...info,routed};
-    const result=await finish(outcome.result,before);
+    const result=await finish(outcome.result,before,outcome.context);
     if(result.claims)debug('%j',{event:'prime_unverified_claims',requestId,sessionId:session.id,total:result.claims.total,unverified:result.claims.unverified.length,byKind:result.claims.byKind});
     debug('%j',{event:'prime_chat_finished',requestId,sessionId:session.id,provider:info.id,...(info.declinedBy?{declinedBy:info.declinedBy}:{}),...(routed?{task:routed.task}:{}),status:result.status,durationMs:Math.round(performance.now()-started)});
     return {...result,requestId,model:info,...(selection?{personality:SharedChat.tag(selection)}:{})};
