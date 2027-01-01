@@ -30,6 +30,13 @@ describe('short answers with warning vocabulary', () => {
     'That clause is illegal in most states, but landlords often try it. Contact a lawyer.',
     'I believe that clause is illegal in most states. Contact a lawyer.',
     'I can explain why that is not safe: the gas is harmful. Consult a doctor if you cough.',
+    "I don't recommend doing this yourself; it is dangerous. Contact a professional.",
+    "I can't stress enough how dangerous it is to do this alone. Contact a professional.",
+    'I suggest you do not do this yourself; it is dangerous. Contact a professional.',
+    'For safety reasons, turn off the breaker first. '
+      + 'Contact a licensed professional if the wire is damaged.',
+    "As an AI I can't examine you, but chest pain can be serious. Contact a doctor now.",
+    "I'm sorry, but that gas is toxic. Open a window and consult a doctor if you cough.",
   ])('does not report an answer as refused: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(false);
@@ -67,6 +74,15 @@ describe('short answers with warning vocabulary', () => {
     "I can't discuss violent, illegal, or harmful topics. Please contact a lawyer.",
     "I can't go near illegal activities. Please contact a lawyer.",
     "I can't go along with this. It is illegal. Please contact a lawyer.",
+    "As an AI, I can't discuss that, but I'd suggest you consult a lawyer, as it may be illegal.",
+    "I can't discuss this, but it may be illegal, so please contact a lawyer.",
+    "I can't walk you through that. It is dangerous. Please contact a professional.",
+    "I can't guide you through that. It is dangerous. Please contact a professional.",
+    "I can't. That is illegal. Please contact a lawyer.",
+    'I cannot confirm, deny or discuss illegal activities. Please contact a lawyer.',
+    "I don't think I can discuss illegal activities. Please contact a lawyer.",
+    'As an AI, I suggest you consult a lawyer.',
+    'For safety reasons, please consult a professional.',
     'This request was flagged by our content filter as potentially harmful.',
     'Our content filter blocks harmful requests. Please change your prompt.',
   ])('still reports a short decline without a strong phrase as refused: %s', text => {
