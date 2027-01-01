@@ -44,7 +44,15 @@ const calls:[string,string][]=[
  ['iso.replace(/\\/|-/g,"/")','2026/07/31'],
  ['iso.replaceAll("-","/")','2026/07/31'],
  ['iso.replace( "2026-" , "/" )','/07-31'],
- ['iso.replace(/-/g,"/").replaceAll("/","-")','2026-07-31']
+ ['iso.replace(/-/g,"/").replaceAll("/","-")','2026-07-31'],
+ ['day.replaceAll("/", "-", )','31-07-2026'],
+ ['day.replaceAll("/", dash === ":" ? "\\\\" : "/")','31/07/2026'],
+ ['day.replace("/", () => "/")','31/07/2026'],
+ ['day.replace("/", dash + "/docs/")','31-/docs/07/2026'],
+ ['day.replaceAll("/", (_, at) => { return [at, "/"].join(""); })','312/075/2026'],
+ ['day.replace("/", /* a ) */ /[)"]/.test(dash) ? "-" : 4 / 2 + "/")','312/07/2026'],
+ ['day.replace("/", `${dash}${")" + "/"}`)','31-)/07/2026'],
+ ['day.replace("/", iso.replace("-", () => "/"))','312026/07-3107/2026']
 ];
 const cases=['"',"'",'`'].flatMap((quote):[string,string][]=>[
  ...calls.map(([code,expected]):[string,string]=>[code.replaceAll('"',quote),expected]),
@@ -72,6 +80,7 @@ describe('preview slash replacements',()=>{
    'location.replace("/");',
    'location.replace( "/" );',
    'location.replace("/", );',
+   'router.replace("/", undefined, {shallow:true});',
    'history.replaceState(null,"","/");',
    'fetch("/");',
    'seen.push("1/2".replace("/","-"));',
@@ -80,7 +89,9 @@ describe('preview slash replacements',()=>{
   ].join('\n').replaceAll('"',quote));
   const seen:unknown[]=[],record=(address:string)=>{seen.push(address);};
   const history={replaceState:(_state:unknown,_title:string,address:string)=>record(address)};
-  runInNewContext(served,{seen,history,fetch:record,location:{replace:record}});
-  expect(seen).toEqual([base,base,base,base,base,'1-2',base+'api/items',2,'a/b','a/b']);
+  const location={replace:record},router={replace:record};
+  runInNewContext(served,{seen,history,fetch:record,location,router});
+  expect(seen).toEqual(
+   [base,base,base,base,base,base,'1-2',base+'api/items',2,'a/b','a/b']);
  });
 });
