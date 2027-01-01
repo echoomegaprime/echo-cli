@@ -521,7 +521,10 @@ export class BuildRunner {
  }
 }
 
-/** Yields the real tags of a page with their attributes; text, comments and code are passed. */
+/**
+ * Yields the real tags of a page with their attributes; text, comments and code are passed.
+ * From end to textEnd is the content of an element that cannot hold tags, such as a script.
+ */
 function *htmlTags(html:string) {
  const markup=/<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<[!?/][^>]*|<([a-z][^\s/>]*)/gi;
  const attribute=
@@ -538,13 +541,14 @@ function *htmlTags(html:string) {
    if(part[4])unquoted.push({name:key,value,start:attribute.lastIndex-value.length});
   }
   if(!part)return; // The page ends inside this tag, so a browser drops it.
-  markup.lastIndex=attribute.lastIndex;
-  yield {name,index:found.index,unquoted,attributes};
+  const end=attribute.lastIndex;
+  let textEnd=end;
   if(/^(?:script|style|textarea|title|xmp|iframe|noembed|noframes)$/.test(name)) {
-   const close=new RegExp('</'+name+'(?=[\\s/>])','gi');close.lastIndex=markup.lastIndex;
-   const end=close.exec(html);if(!end)return;
-   markup.lastIndex=end.index;
+   const close=new RegExp('</'+name+'(?=[\\s/>])','gi');close.lastIndex=end;
+   textEnd=close.exec(html)?.index??html.length;
   }
+  yield {name,index:found.index,end,textEnd,unquoted,attributes};
+  markup.lastIndex=textEnd;
  }
 }
 
@@ -669,27 +673,32 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
   ).join('');
   const rewriteSrcset=(value:string)=>value.replace(/([^\s,](?:\S*[^\s,])?)(,+|[^,]*)/g,
    (_all,address,rest)=>(/^\/(?!\/)/.test(address)?rewrite(address):address)+rest);
-  // Comments and scripts are matched first so that code is never read as an image tag.
-  const inert=/<!--[\s\S]*?(?:-->|$)|<script[\s/>][\s\S]*?(?:<\/script|$)/;
-  const image=/<(?:img|source)[\s/](?:[^>"']|"[^"]*"|'[^']*')*>/;
-  const rewriteImages=(html:string)=>html.replace(
-   new RegExp('('+inert.source+')|'+image.source,'gi'),
-   (tag,skipped)=>skipped?tag:tag.replace(/([^\s"'>/=]+)(\s*=\s*)(["'])([\s\S]*?)\3/g,
-    (all:string,name:string,equals:string,q:string,value:string)=>
-     name.toLowerCase()==='srcset'?name+equals+q+rewriteSrcset(value)+q:all));
-  const rewriteUnquoted=(html:string)=>{
+  const rewriteImage=(tag:string)=>tag.replace(/([^\s"'>/=]+)(\s*=\s*)(["'])([\s\S]*?)\3/g,
+   (all:string,name:string,equals:string,q:string,value:string)=>
+    name.toLowerCase()==='srcset'?name+equals+q+rewriteSrcset(value)+q:all);
+  // Only tags, scripts and styles are rewritten; visible text stays as the app sent it.
+  const rewritePage=(html:string)=>{
    let done=0,out='';
-   for(const tag of htmlTags(html))for(const {name,value,start} of tag.unquoted) {
-    const rooted=/^(?:src|href|poster|action)$/.test(name)&&/^\/(?!\/)/.test(value);
-    out+=html.slice(done,start)
-     +(name==='srcset'?rewriteSrcset(value):rooted?rewrite(value):value);
-    done=start+value.length;
+   for(const tag of htmlTags(html)) {
+    out+=html.slice(done,tag.index);
+    done=tag.index;
+    let markup='';
+    for(const {name,value,start} of tag.unquoted) {
+     const rooted=/^(?:src|href|poster|action)$/.test(name)&&/^\/(?!\/)/.test(value);
+     markup+=html.slice(done,start)
+      +(name==='srcset'?rewriteSrcset(value):rooted?rewrite(value):value);
+     done=start+value.length;
+    }
+    markup+=html.slice(done,tag.end);
+    done=tag.end;
+    out+=rewriteText(/^(?:img|source)$/.test(tag.name)?rewriteImage(markup):markup);
+    if(!/^(?:script|style)$/.test(tag.name))continue;
+    out+=rewriteText(html.slice(done,tag.textEnd));
+    done=tag.textEnd;
    }
    return out+html.slice(done);
   };
-  text=type==='text/html'
-   ?rewriteUnquoted(rewriteImages(text)).split(/(<!doctype\b[^>]*>)/gi).map((part,index)=>index%2===1?part:rewriteText(part)).join('')
-   :rewriteText(text);
+  text=type==='text/html'?rewritePage(text):rewriteText(text);
   if(type==='text/html') {
    text=text.replace(/<base\b[^>]*>/gi,'').replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh\b[^>]*>/gi,'');
    // A base fixes relative document links; absolute app paths in scripts/styles are rebased above.
