@@ -50,7 +50,7 @@ const FLEET_TODAY = new RegExp(
     // "The services sector" is a market question.
     + /(?! (?:sector|industry|markets?|stocks?)\b)/.source
     + /(?:[^.?!\n]|\.(?=\w)){0,200}\b(?:today|right now|tonight|this morning)\b/.source, 'i');
-/** Cargo subcommands that are everyday words too: "the cargo check at customs", "is this cargo new". */
+/** Cargo subcommands that are everyday words too: "the cargo check at customs". */
 const CARGO_COMMAND = 'add|check|clean|doc|fix|new|remove|run|search|tree|update';
 /** "A variable to" is a thing in code; "a variable rate" and one in an experiment are not. */
 const VARIABLE_NOUN = String.raw`variable(?=\s*(?:[.!?,;:)]|$)|\s+(?:as|at|by|called|for|from|in`
@@ -78,8 +78,8 @@ const RULES: Record<TaskClass, Rule[]> = {
       // lint is also fluff on clothes: the bare word needs programming context.
       /\blint(?:ing|er)\b|\blint-staged\b|\bgolangci-lint\b|[`$][ \t]*(?:make\s+)?lint\b/i,
       new RegExp(String.raw`(?<!${LAUNDRY}.{0,60})\blint\s+(?:checks?|commands?|config(?:uration)?`
-        + '|errors?|failures?|issues?|jobs?|problems?|rules?|scripts?|steps?|violations?|warnings?)'
-        + String.raw`\b(?!.{0,60}${LAUNDRY})`, 'i'),
+        + '|errors?|failures?|issues?|jobs?|problems?|rules?|scripts?|steps?|violations?'
+        + String.raw`|warnings?)\b(?!.{0,60}${LAUNDRY})`, 'i'),
       /\bfix (?:the|this|my|a) lint\b(?=\s*(?:[.!?,;:]|$))|\blint\s+fail(?:s|ed|ing)?\b/i,
       /\brun(?:ning)?\s+(?:the\s+)?lint\b(?!\s+(?:brush|remover|roller|screen|trap)\b)/i,
       /\b(?:fail|pass)(?:s|es|ed|ing)?\s+(?:the\s+)?lint\b(?=\s*(?:[.!?,;:]|$))/i,
@@ -94,9 +94,9 @@ const RULES: Record<TaskClass, Rule[]> = {
     { name: 'code noun', weight: 1.5, re: [
       /\b(?:interface|typescript|javascript|python)\b/i,
       /\bRust\b/,
-      new RegExp(/\b(?:rust|borrow checker|ownership|lifetimes?|crate|trait)s?\b.{0,30}/.source
-        + /\b(?:code|program|function|loop|language|ownership|borrow|compile|write|explain)\b/.source,
-      'i'),
+      new RegExp(String.raw`\b(?:rust|borrow checker|ownership|lifetimes?|crate|trait)s?\b.{0,30}`
+        + String.raw`\b(?:code|program|function|loop|language|ownership|borrow|compile|write`
+        + String.raw`|explain)\b`, 'i'),
       /\b(?:golang|java|kotlin|bash|powershell|sql|regex|json|yaml|dockerfile)\b/i,
       /\b(?:docker-compose|kubernetes|vue|svelte|node\.?js|npm|pnpm|pip)\b/i,
       // cargo is also freight ("cargo ship", "cargo pants"): it needs a command or a package.
@@ -104,14 +104,15 @@ const RULES: Record<TaskClass, Rule[]> = {
       /\bcargo\s+(?:publish|rustc|uninstall|test(?!\s+(?:flights?|loads?|weights?)\b))\b/i,
       /\bcargo(?:\.(?:lock|toml)|\s+(?:commands?|errors?|workspaces?|package manager))\b/i,
       /[`$][ \t]*cargo\s+[a-z]/,
-      new RegExp(String.raw`\b(?:execute|run(?:ning)?|use|using)\s+cargo\s+(?:${CARGO_COMMAND})\b`, 'i'),
+      new RegExp(String.raw`\b(?:execute|run(?:ning)?|use|using)\s+cargo\s+`
+        + String.raw`(?:${CARGO_COMMAND})\b`, 'i'),
       new RegExp(String.raw`(?<!\b(?:a|our|the|this)\s+)\bcargo\s+(?:${CARGO_COMMAND})\s+`
         + String.raw`(?:(?:command|do|errors?|fail(?:s|ed|ing)?|hangs?)\b|--?[a-z])`, 'i'),
       new RegExp(String.raw`(?:^\s*|\bwhat is\s+)cargo\s+(?:${CARGO_COMMAND})`
         + String.raw`(?=\s*(?:[.!?]|$))`, 'i'),
       /\binstall(?:ing)?\s+(?:[\w-]+\s+){1,3}(?:using|via|with)\s+cargo\b(?=\s*(?:[.!?,;:]|$))/i,
-      new RegExp(/\b(?:add|build|compile|create|manage|publish|remove|update)\s+(?:\w+\s+){0,2}/.source
-        + /(?:crates?|packages?|projects?)\s+(?:using|via|with)\s+cargo\b/.source
+      new RegExp(/\b(?:add|build|compile|create|manage|publish|remove|update)\s+/.source
+        + /(?:\w+\s+){0,2}(?:crates?|packages?|projects?)\s+(?:using|via|with)\s+cargo\b/.source
         + /(?=\s*(?:[.!?,;:]|$))/.source, 'i'),
       /\binstall(?:ing)?\s+cargo\b(?=\s*(?:[.!?,;:]|$)|\s+(?:from|on|using|via|with)\b)/i,
       /\bhow (?:do|can) i use cargo\b(?=\s*(?:[.!?]|$)|\s+(?:to|with)\b)/i,
@@ -122,9 +123,10 @@ const RULES: Record<TaskClass, Rule[]> = {
       new RegExp(String.raw`\b(?:boolean|global|integer|local|loop|shell|static|string)\s+`
         + VARIABLE_NOUN, 'i'),
       /\benv(?:ironment)?\s+variable\b|\bPATH variable\b|\bvariable\s+(?:called|named)\s/i,
-      new RegExp(/\bvariable\s+(?:(?:is|isn['’]t|was)\s+)?(?:(?:already|always|never|not)\s+)?/.source
-        + /(?:declared|defined|initiali[sz]ed|null|out of scope|reassigned|undefined|unused)\b/.source,
-      'i'),
+      new RegExp(/\bvariable\s+(?:(?:is|isn['’]t|was)\s+)?/.source
+        + /(?:(?:already|always|never|not)\s+)?/.source
+        + '(?:declared|defined|initiali[sz]ed|null|out of scope|reassigned|undefined|unused)'
+        + String.raw`\b`, 'i'),
       /\b(?:this|my)\s+variable\s+(?:changes?|changing|contains?|do|empty|equals?|has|have)\b/i,
       /\b(?:this|my)\s+variable\s+(?:holds?|mean|stores?|used)\b/i,
       /\bvariable\s+(?:names?|declarations?|assignment|hoisting|interpolation|shadowing)\b/i,
