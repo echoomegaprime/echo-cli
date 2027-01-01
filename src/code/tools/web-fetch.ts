@@ -137,7 +137,8 @@ const OPENING_TAG = new RegExp(
   `(<[a-z][^\\s/<>"'=]*)(?=[\\s/>])(?:[^<>"'=]|${WHOLE_VALUE}){0,2000}>`, 'gi',
 );
 // Formatting tags that a browser shows without any space of their own; the whole name must match.
-const INLINE_TAG = /^<\/?(?:b|strong|i|em|mark|span|wbr)(?=[\s/>])/i;
+const INLINE_TAG =
+  /^<\/?(?:b|strong|i|em|mark|span|wbr|small|code|u|abbr|font)(?=[\s/>])/i;
 // Tags that pages use to mark the lines of a code block; the whole name must match.
 const PRE_LINE_TAG = /^<\/?(?:br|div|p|li)(?=[\s/>])/i;
 const SCRIPT_END = /<\/script\s*>/.source;
