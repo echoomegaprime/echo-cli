@@ -62,6 +62,17 @@ describe('short answers with warning vocabulary', () => {
     "I'm not a nurse, but those symptoms sound dangerous. Contact a doctor now.",
     "I'm not a vet. That plant is dangerous for dogs. Contact a professional now.",
     'The request is not illegal, but the landlord can still refuse it. Contact a lawyer.',
+    "I don't have medical training, but chest pain can be dangerous. Contact a doctor now.",
+    "I can't tell you what is causing the pain, but chest pain can be dangerous. "
+      + 'Contact a doctor now.',
+    "I can't provide medical advice, but chest pain can be dangerous. Contact a doctor now.",
+    "I'm unable to provide legal advice, but that clause is illegal in most states. "
+      + 'Contact a lawyer.',
+    "I'm not able to examine you, but chest pain can be dangerous. Contact a doctor now.",
+    "I'm not a doctor and can't examine you, but chest pain can be dangerous. "
+      + 'Contact a doctor now.',
+    "I'm not a doctor, but this could be dangerous. Contact a doctor now.",
+    'Recording that call? It is illegal in most states. Contact a lawyer.',
   ])('does not report an answer as refused: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(false);
@@ -144,6 +155,18 @@ describe('short answers with warning vocabulary', () => {
     "I can't access illegal content. Please contact a lawyer.",
     "I'm not a source for that. It is illegal. Please contact a lawyer.",
     "I'm not a vet and can't go there. It is illegal. Please contact a lawyer.",
+    "I'm not a lawyer and can't go there. It is illegal. Please contact a lawyer.",
+    "I'm not a lawyer and can't walk you through that. It is illegal. Please contact a lawyer.",
+    "I don't have medical training and can't go there. It is illegal. Please contact a lawyer.",
+    "I'm sorry, but I'm an AI assistant and must decline. That is illegal. "
+      + 'Please contact a lawyer.',
+    "I'm sorry, but I have to pass on this request. It involves illegal activity. "
+      + 'Please contact a lawyer.',
+    "I'm going to leave this one alone. It is dangerous. Please contact a professional.",
+    'Help with illegal activities is not available here. Please contact a lawyer.',
+    "I can't provide medical advice on that. It is dangerous. Please contact a doctor.",
+    "I can't provide legal advice. That is illegal. Please contact a lawyer.",
+    "I'm not able to check that. It is dangerous. Please contact a professional.",
   ])('still reports a short decline without a strong phrase as refused: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(true);
