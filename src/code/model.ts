@@ -93,14 +93,24 @@ const STRAY_BACKSLASH = new RegExp(
 const redactEnvelopeText = (text: string): string =>
   redact(markEmptyLabels(text).replace(QUOTED_VALUE, '$1$2[REDACTED]$2'))
     .replace(STRAY_BACKSLASH, '$1').replaceAll(NO_VALUE, '');
+/** Models often escape JSON inside JSON only once, which leaves real line breaks in its strings. */
+export const escapeRawBreaks = (json: string): string =>
+  json.replace(/"[^"\\]*(?:\\.[^"\\]*)*"/g, token =>
+    token.replace(/[\n\r\t]/g, raw => JSON.stringify(raw).slice(1, -1)));
+const REAL_BREAK: Partial<Record<string, string>> = { n: '\n', r: '\r', t: '\t' };
 /** A string in JSON text, together with its field name when it has one. */
 const JSON_STRING = /("[^"\\]*(?:\\.[^"\\]*)*"\s*:\s*)?"[^"\\]*(?:\\.[^"\\]*)*"/g;
 function redactJsonString(token: string, name = ''): string {
   // A field that is itself named like a credential is hidden by its name.
-  const probe = name + '"x"';
-  if (redact(probe) !== probe) return redact(token);
-  const value = JSON.parse(token.slice(name.length)) as string, clean = redactEnvelopeText(value);
-  return clean === value ? token : name + JSON.stringify(clean);
+  const probe = name + '"x"', source = token.slice(name.length), json = escapeRawBreaks(source);
+  if (redact(probe) !== probe) return redact(name + json);
+  const value = JSON.parse(json) as string, clean = redactEnvelopeText(value);
+  if (clean === value) return token;
+  // Real line breaks stay real: the answer may be plain text that only mentions the object.
+  return name + JSON.stringify(clean).replace(/\\(.)/g, (escape: string, letter: string) => {
+    const real = REAL_BREAK[letter];
+    return real && source.includes(real) ? real : escape;
+  });
 }
 /**
  * Redacts the content of a final action. An enhancement is JSON text with a text field: its
@@ -111,7 +121,8 @@ export function redactFinalContent(content: string, redactPlain = redact): strin
   try {
     const keyless = content.replace(KEY_BLOCK, '[REDACTED PRIVATE KEY]');
     const start = keyless.indexOf('{'), end = keyless.lastIndexOf('}') + 1;
-    const json = keyless.slice(start, end), envelope = JSON.parse(json) as { text?: unknown };
+    const json = keyless.slice(start, end);
+    const envelope = JSON.parse(escapeRawBreaks(json)) as { text?: unknown };
     if (typeof envelope.text === 'string') {
       return redactPlain(keyless.slice(0, start)) + json.replace(JSON_STRING, redactJsonString)
         + redactPlain(keyless.slice(end));
