@@ -75,6 +75,18 @@ function validateNumericOption(parse: () => number): number | undefined {
   }
 }
 
+function parseList(value: string): string[] {
+  return value.split(',').map(part => part.trim()).filter(Boolean);
+}
+
+function parseRequiredList(value: string, optionName: string): string[] | undefined {
+  const parts = parseList(value);
+  if (parts.length > 0) return parts;
+  printError(`${optionName} must name at least one entry`);
+  process.exitCode = 1;
+  return undefined;
+}
+
 function parseJsonObject(value: string, optionName: string): Record<string, unknown> {
   let parsed: unknown;
   try {
@@ -383,7 +395,7 @@ brainCmd
     if (importance === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
-    const tags = cmdOpts.tags ? cmdOpts.tags.split(',').map(t => t.trim()) : [];
+    const tags = parseList(cmdOpts.tags);
     const stored = await run('Storing to brain...', async () => {
       return client.brainIngest(content, importance, tags);
     }, opts);
@@ -475,7 +487,8 @@ program
     if (limit === undefined) return;
     const opts = program.opts();
     const client = getClient(opts);
-    const sources = cmdOpts.sources.split(',').map(s => s.trim());
+    const sources = parseRequiredList(cmdOpts.sources, 'Sources');
+    if (sources === undefined) return;
     await run(`Searching: "${query}"`, async () => {
       return client.search(query, sources, limit);
     }, opts);
@@ -928,7 +941,8 @@ webhooksCmd
   .action(async (url: string, cmdOpts: { events: string }) => {
     const opts = program.opts();
     const client = getClient(opts);
-    const events = cmdOpts.events.split(',').map(e => e.trim());
+    const events = parseRequiredList(cmdOpts.events, 'Events');
+    if (events === undefined) return;
     await run(`Creating webhook: ${url}`, async () => {
       return client.webhooksCreate(url, events);
     }, opts);
