@@ -13,9 +13,11 @@ export interface Session {
   messages: Message[]; proposals: Proposal[]; checkpoints?: MemoryCheckpoint[];
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-/** The credential names that redact knows. */
+/** The credential names that redact knows, without its renewal names. */
 const CREDENTIAL = '(?:api[_-]?key|access[_-]?token|secret|password|authorization)';
-const CREDENTIAL_FIELD = new RegExp(`${CREDENTIAL}$`, 'i');
+/** The renewal names of redact. In text redact hides them itself; a field needs its name checked. */
+const RENEWAL = '(?:refresh[_-]?token|passphrase|secret[_-]?(?:access[_-]?)?key)';
+const CREDENTIAL_FIELD = new RegExp(`(?:${CREDENTIAL}|${RENEWAL})$`, 'i');
 const OPERATOR = String.raw`\s*[=:]+>?\s*`;
 /** The end of a name in quotes, as in config["name"] = or 'name' =>, escaped quotes included. */
 const NAME_END = String.raw`\\*["']\]?`;
