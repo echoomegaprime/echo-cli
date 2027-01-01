@@ -27,7 +27,13 @@ describe('shorts as clothing',()=>{
   'make shorts for my son',
   'make shorts for my nephew',
   'make some shorts for my summer holiday',
+  'make shorts for my grandson',
+  'make shorts for summer',
+  'make shorts for my business trip',
   'a dog carrying Shorts',
+  'a picture of shorts for an article about summer fashion',
+  'a model holding shorts for an article about summer fashion',
+  'a picture of shorts in red and gold',
  ])('names no shape and sends no size for %s',brief=>{
   const result=request(brief);
   expect(result.classification).not.toHaveProperty('aspect');
@@ -41,14 +47,22 @@ describe('shorts as clothing',()=>{
   'a denim shorts video',
   'a video of a belt for shorts',
   'a video of a leather belt for my shorts',
+  'a video of a tailor cutting denim for shorts',
+  'a video of a man shivering, too cold for shorts',
+  'a video of a man shopping for Shorts in red',
+  'a video for Shorts made of linen',
+  'a video of a towel worn as Shorts',
  ])('names no shape for %s',brief=>{
   const classification=classifyPrompt(brief);
   expect(classification.kind).toBe('video');
   expect(classification).not.toHaveProperty('aspect');
  });
 
- it('leaves a square shape to the square rule',()=>{
-  const brief='a square picture of a runner in red shorts',result=request(brief);
+ it.each([
+  'a square picture of a runner in red shorts',
+  'a square picture of shorts for an article about summer fashion',
+ ])('leaves a square shape to the square rule for %s',brief=>{
+  const result=request(brief);
   expect(result.classification.aspect).toBe('1:1');
   expect(result.arguments).toEqual({prompt:brief,wait:false});
  });
@@ -88,6 +102,15 @@ describe('shorts as the video format',()=>{
   'make three cooking Shorts for kids',
   'a video of a belt for Shorts',
   'a video of a mountain for shorts',
+  'a video for Shorts in red and gold',
+  'a video for Shorts with cotton candy',
+  'a clip for Shorts, shop tour of my bakery',
+  'a clip for shorts, shop tour of my bakery',
+  'a video of a cat dancing to upload as Shorts',
+  'upload this mountain picture as shorts',
+  'make shorts for our product launch',
+  'film shorts for summer',
+  'three shorts for kids about dinosaurs',
  ])('asks for a tall picture for %s',brief=>{
   const result=request(brief);
   expect(result.classification.aspect).toBe('9:16');
@@ -105,6 +128,7 @@ describe('shorts as the video format',()=>{
   'an intro for shorts',
   'a mountain photo for my channel on Shorts',
   'a Shorts picture of a mountain',
+  'an image of a mountain for Shorts in red and gold',
  ])('asks for a tall picture when no video is named in %s',brief=>{
   const result=request(brief);
   expect(result.classification.aspect).toBe('9:16');
