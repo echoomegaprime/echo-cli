@@ -172,7 +172,7 @@ const SINGLE_AFTER=new RegExp('^\\s*(?:[,.;:!?]|$)|^\\s+(?:for|of|showing|explai
  +'|cover|post|script|ad|advert|edit|promo|tutorial)\\b|^\\s+on\\s+(?!(?:an?|the)\\s)','i');
 const VIDEO_NOUN=/\b(?:video|clip(?![-\s]?art\b)|footage|animation|trailer|thumbnail|cover)s?\b/i;
 const FOR_BEFORE=/\bfor\s+(?:(?:my|our|your|the)\s+)?$/i;
-const PICTURE_FOR=/\b(?:image|picture|post)s?\s+for\s+$/i;
+const PICTURE_FOR=/\b(?:image|picture|photo(?:graph)?|background|intro|post)s?\s+for\s+$/i;
 const PICTURE_OF=new RegExp('\\b(?:picture|photo(?:graph)?|image|drawing|painting|sketch'
  +'|illustration|video|clip)s?\\s+of\\s+(?:(?:my|our|the|some)\\s+)?$','i');
 /** "a promo video for our shorts" sells the garment. */
@@ -230,13 +230,11 @@ function namesShortsFormat(text:string,word:string,at:number):boolean{
  if(INTO_BEFORE.test(near))return true;
  if((YOUTUBE_AFTER.test(after)||SOURCE_AFTER.test(after))&&!PICTURE_OF.test(near))return true;
  if(MAKE_START.test(before)&&MAKE_AFTER.test(after))return true;
- if(SINGLE_BEFORE.test(near)&&SINGLE_AFTER.test(after))return true;
+ if(SINGLE_BEFORE.test(near)&&(capital||SINGLE_AFTER.test(after)))return true;
  if(ORDER_START.test(before)&&/^\s+for\s+(?:my|our)\b/i.test(after))return true;
- if(ON_BEFORE.test(near)){
-  return POST_ON.test(near)||(capital&&(VIDEO_NOUN.test(before)||/\bused?\b/i.test(before)));
- }
- if(FOR_BEFORE.test(near)&&(VIDEO_NOUN.test(before)||PICTURE_FOR.test(near))){
-  return capital||!PROMO_FOR.test(near);
+ if(ON_BEFORE.test(near))return capital||POST_ON.test(near);
+ if(FOR_BEFORE.test(near)){
+  return capital||((VIDEO_NOUN.test(before)||PICTURE_FOR.test(near))&&!PROMO_FOR.test(near));
  }
  return false;
 }
