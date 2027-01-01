@@ -48,6 +48,9 @@ const STATUS_READERS:{match:RegExp;capability:string;params:(jobId:string)=>Json
  // which Prime's review would refuse, so the poll goes to the gate directly; the gate does not refuse on registry health.
  {match:/^echo\.media\.(?:image|video)_generate$/,capability:'echo.media.job_status',params:jobId=>({job_id:jobId})},
 ];
+/** A capability that only reads a job's status: the job its answer names was started by an earlier call, so the answer is
+ * the result. Transcription ids are not listed, because they can start paid work. */
+const STATUS_LOOKUP=/(?:^|[._-])status(?=$|[._-])/i;
 const PENDING=new Set(['queued','pending','running','in_progress','processing','submitted','starting','started']);
 const DONE=new Set(['done','completed','succeeded','success','finished','ok']);
 const FAILED=new Set(['failed','error','cancelled','canceled','expired','rejected']);
@@ -61,6 +64,11 @@ const REQUEST_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 /** Finished non-media jobs whose full answer is kept (each is at most 1 MiB); older ones are compacted, marked as such. */
 const FULL_RESULTS=20;
 const obj=(v:unknown):Json=>v&&typeof v==='object'&&!Array.isArray(v)?v as Json:{};
+/** The reason in an answer's `error`: plain text, or the text `message` of an error object; empty when it gives none. */
+const reasonOf=(error:unknown):string=>{
+ const text=typeof error==='string'?error:obj(error).message;
+ return typeof text==='string'?text:'';
+};
 const promptOf=promptOfArguments;
 /** Where a router job really ran and with what: the router answers `model`, `node` and `backend` on the job, and Prime reports
  * them as given (short plain strings only) so the page never claims a model or place the router did not name. */
@@ -101,7 +109,7 @@ function compact(value:unknown,depth=0,marks={changed:false}):unknown{
 }
 const NAMED_SECRET_KEY=new RegExp(
  String.raw`(?:password|passphrase|secret|authorization|(?:api|private)[_-]?key`
- +String.raw`|(?:access|refresh)[_-]?token)$`,'i');
+ +String.raw`|secret[_-]?(?:access[_-]?)?key|(?:access|refresh)[_-]?token)$`,'i');
 function redactJson(value:unknown,key?:string):unknown{
  if(typeof value==='string'&&key&&value.length>0&&NAMED_SECRET_KEY.test(key))return '[REDACTED]';
  if(typeof value==='string')return redact(value);
@@ -110,6 +118,8 @@ function redactJson(value:unknown,key?:string):unknown{
  return value;
 }
 const seconds=(ms:number)=>Math.round(ms/1000);
+/** Drops the first half of an emoji that a cut left at the end, so a character is never split. */
+const wholeEnd=(text:string)=>text.replace(/[\uD800-\uDBFF]$/,'');
 export class MediaJobs {
  private jobs=new Map<string,Job>();private now:()=>number;private sleep:(ms:number)=>Promise<void>;
  constructor(private deps:MediaJobDeps){this.now=deps.now??Date.now;this.sleep=deps.sleep??(ms=>new Promise(r=>setTimeout(r,ms)));}
@@ -144,7 +154,7 @@ export class MediaJobs {
    // The file (if any) is stored by now: keep only the compact answer, so 200 remembered jobs never hold base64 bodies.
    const marks={changed:false};job.result=compact(job.result,0,marks) as Json;if(marks.changed)job.trimmed=true;
   }else if(job.result)this.boundFullResults(job);
-  const errorText=typeof job.result?.error==='string'?job.result.error:'';
+  const errorText=reasonOf(job.result?.error);
   const failedBody=state==='returned'&&errorText.length>0&&!job.media&&job.mediaErrorKind!=='unreadable';
   // A media tool that answered with no file, inline data or link did not deliver; a file Prime itself could not read
   // (allowlist, uploads off) is Prime's configuration, not the tool's failure.
@@ -173,7 +183,8 @@ export class MediaJobs {
    return;
   }
   job.result=out.body;job.updatedAt=this.now();this.noteUsed(job,out.body);
-  const providerJob=providerJobOf(out.body,job.describe.kind);
+  const lookup=STATUS_LOOKUP.test(job.capability);
+  const providerJob=lookup?undefined:providerJobOf(out.body,job.describe.kind);
   if(providerJob){
    job.providerJobId=providerJob;job.providerStatus=String(out.body.status??'submitted').toLowerCase();
    const reader=STATUS_READERS.find(r=>r.match.test(job.capability));
@@ -195,7 +206,7 @@ export class MediaJobs {
  }
  /** The provider ended the job without a result, in its first answer or in a later status read. */
  private failed(job:Job,status:string,error:unknown){
-  const reason=typeof error==='string'&&error?': '+redact(error).slice(0,300):'';
+  const text=reasonOf(error),reason=text?': '+redact(text).slice(0,300):'';
   const said=job.describe.label+' reported the job '+status+reason;
   this.finish(job,'blocked',said+'. Nothing was retried.');
  }
@@ -245,7 +256,11 @@ export class MediaJobs {
    if(!got){job.mediaErrorKind='no_media';job.mediaError=job.describe.label+' answered without a media file, inline data or link Prime recognises; its answer is shown below.';return;}
    const meta=got.value;
    job.media={uploadId:meta.id,url:'/api/prime/uploads/'+meta.id+'/file',type:meta.type,kind:meta.kind,bytes:meta.bytes,name:meta.name,...(meta.width?{width:meta.width}:{}),...(meta.height?{height:meta.height}:{}),...(meta.duration?{duration:meta.duration}:{})};
-   const title=(job.describe.label+': '+(job.prompt||'generation')).slice(0,200);
+   // Redaction needs the end of a key block or quoted value, so it comes before the cut.
+   const fullTitle=redact(job.describe.label+': '+(job.prompt||'generation'));
+   let title=wholeEnd(fullTitle.slice(0,200));
+   // registerArtifact redacts again and completes a marker that was cut in two, so that must fit too.
+   while(redact(title).length>200)title=wholeEnd(title.slice(0,-1));
    const model=typeof body.model==='string'?body.model:typeof obj(job.arguments).model==='string'?String(obj(job.arguments).model):undefined;
    const artifact=await uploads.registerArtifact(this.deps.owner,{title,kind:ARTIFACT_KIND[job.describe.kind],upload_id:meta.id,summary:'Made with '+job.describe.label+' ('+job.capability+') from the Creative Studio.',tags:['studio',job.describe.kind],
     provenance:{source:'studio',capability:job.capability,...(job.prompt?{prompt:job.prompt}:{}),...(model?{model}:{}),run_id:job.providerJobId??job.requestId}});

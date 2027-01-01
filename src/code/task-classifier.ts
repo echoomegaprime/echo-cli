@@ -14,11 +14,42 @@ export interface TaskClassification { task: TaskClass; confidence: number; reaso
 /** A rule with several patterns counts once, however many of them match. */
 interface Rule { name: string; weight: number; re: RegExp | RegExp[] }
 const CODE_FENCE = /```[\s\S]*?```/g;
+/** "Who's" and "Where's" are read as "Who is" and "Where is", so every rule scores them alike. */
+const WHO_WHERE_IS = /\b(who|where)['’]s\b/gi;
+/**
+ * "Figure out" and "figure it out" are the verb, not a figure in a document. It is read as a word
+ * of the same length, so distances in the rules stay. "The figure out of date here" is the noun.
+ */
+const FIGURE_OUT = /\bfigure(?=\s+(?:(?:it|this|that)\s+)?out\b(?!\s+of\b))/gi;
 const CODE_EXT = 'ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|cs|cpp|cc|c|h|hpp|rb|php|sh|ps1'
   + '|sql|css|scss|html|vue|svelte|toml|yaml|yml';
 const CODE_FILE = String.raw`[\w.-]+\.(?:${CODE_EXT})\b`;
 const OWN_OPERATION = 'deploy(?:ment)?|build|gate|tunnel|services?|nodes?|jobs?|runs?|backups?'
   + '|sync|migration|restart|cutover|release|rollout|canary';
+/** A league draft is an event and a book store or club is a place or a group, not a text. */
+const DRAFT_TEXT = String.raw`(?<!\b(?:nfl|nba|wnba|nhl|mlb|mls|afl|military)\s+)drafts?`
+  + String.raw`(?![\s-]+(?:lottery|beers?|picks?(?!\s+up\b))\b)`;
+const BOOK_TEXT = String.raw`books?(?![\s-]+(?:stores?|shops?|clubs?|signings?)\b)`;
+const TEXT_NOUN = 'documents?|docs?|pdfs?|papers?|reports?|transcripts?|contracts?|spreadsheets?'
+  + '|chapters?|articles?|essays?|manuscripts?|theses|thesis|whitepapers?|rfcs?'
+  + '|spec(?:ification)?s?|log files?|datasets?|invoices?|receipts?|statements?|attachments?'
+  + `|slide ?decks?|${DRAFT_TEXT}|${BOOK_TEXT}`;
+/**
+ * "What do the docs say" and "what is the weather report for Midland" ask the web, not a given text.
+ * Only the document rule skips these words. "What is the weather report about" is about a text.
+ */
+const WEB_TEXT = new RegExp(
+  /\bwhat (?:does|do) the docs say\b|\bwhat(?: is|['’]s) the weather report/.source
+    + /(?=\s+(?:for|in|today|tonight|tomorrow)\b|\s*(?:[.!?]|$))/.source, 'gi');
+/** The user gave a text along with the question, so "the docs" can be that text. */
+const GIVEN_TEXT = /\b(?:attached|enclosed|pasted|uploaded)\b/i;
+/** "How are our backups looking this morning": the time word is about our own systems, not the web. */
+const FLEET_TODAY = new RegExp(
+  /\bhow(?: (?:is|are)|['’]s) (?:the |our |my )?/.source
+    + /(?:fleet|cluster|nodes?|gate|tunnel|services?|backups?)\b/.source
+    // "The services sector" is a market question.
+    + /(?! (?:sector|industry|markets?|stocks?)\b)/.source
+    + /(?:[^.?!\n]|\.(?=\w)){0,200}\b(?:today|right now|tonight|this morning)\b/.source, 'i');
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -147,7 +178,10 @@ const RULES: Record<TaskClass, Rule[]> = {
     ] },
   ],
   long_context: [
-    { name: 'document', weight: 3, re: /\b(?:this|the|these|those|both|two|attached|following|whole|entire|full|long|\d+[- ]page)\s+(?:[\w-]+\s+){0,2}(?:documents?|docs?|pdfs?|papers?|reports?|transcripts?|contracts?|spreadsheets?|books?|chapters?|articles?|essays?|manuscripts?|theses|thesis|whitepapers?|rfcs?|spec(?:ification)?s?|log files?|datasets?|invoices?|receipts?|statements?|drafts?|attachments?|slide ?decks?)\b/i },
+    { name: 'document', weight: 3, re: new RegExp(
+      /\b(?:this|the|these|those|both|two|attached|following|whole|entire|full|long)/.source
+        .replace('|long', String.raw`|long|\d+[- ]page`)
+        + String.raw`\s+(?:[\w-]+\s+){0,2}(?:${TEXT_NOUN})\b`, 'i') },
     { name: 'summarise', weight: 2, re: [
       /\b(?:summari[sz]e|summary of|condense|tl;?dr|chapter by chapter|differing clauses)\b/i,
       // digest is an everyday verb too ("easy to digest"): it needs a text to shorten.
@@ -193,12 +227,15 @@ const RULES: Record<TaskClass, Rule[]> = {
 export function classifyTask(prompt: unknown): TaskClassification {
   const text = typeof prompt === 'string' ? prompt : '';
   const fenced = CODE_FENCE.test(text); CODE_FENCE.lastIndex = 0;
-  const scan = text.replace(CODE_FENCE, ' ```code``` ');
+  const scan = text.replace(CODE_FENCE, ' ```code``` ').replace(WHO_WHERE_IS, '$1 is')
+    .replace(FIGURE_OUT, 'fathom');
+  const documentScan = GIVEN_TEXT.test(scan) ? scan : scan.replace(WEB_TEXT, '.');
   const scores: Record<TaskClass, number> = { coding: 0, long_context: 0, research: 0, general: 0 };
   const reasons: string[] = [];
   for (const task of TASK_CLASSES) {
     for (const rule of RULES[task]) {
-      const target = rule.name === 'code fence' ? text : scan;
+      const target = rule.name === 'code fence' ? text
+        : rule.name === 'document' ? documentScan : scan;
       if (![rule.re].flat().some(re => re.test(target))) continue;
       scores[task] += rule.weight; reasons.push(`${task}: ${rule.name}`);
     }
@@ -206,6 +243,10 @@ export function classifyTask(prompt: unknown): TaskClassification {
   if (fenced) scores.coding += 1;
   // Very long input is long-context on its own, unless it is code (a pasted file belongs to coding).
   if (text.length > 6000) { scores.long_context += fenced || scores.coding >= 3 ? 0.5 : 3; reasons.push(`long_context: ${text.length} characters`); }
+  // Raised only to the level that wins over web cues below, and never against a clear coding request.
+  if (scores.general < 3 && scores.coding < 3 && FLEET_TODAY.test(scan)) {
+    scores.general = 3; reasons.push('general: fleet today');
+  }
   // Echo-internal and personal cues win over web cues: "latest FORGE gate status" is a fleet question, not news.
   if (scores.general >= 3 && scores.research > 0 && !/\b(?:news|headlines?|stock|price|weather|election|release notes?)\b/i.test(scan)) { scores.research = Math.min(scores.research, scores.general - 1); }
   const order: TaskClass[] = ['general', 'coding', 'long_context', 'research']; // tie-break: the private local model wins ties

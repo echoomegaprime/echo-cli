@@ -1,6 +1,6 @@
 import {debuglog} from 'node:util';
 import {redact} from '../code/workspace.js';
-import {redactFinalContent} from '../code/model.js';
+import {escapeRawBreaks,redactFinalContent} from '../code/model.js';
 import {isModelId,MODEL_IDS,modelLabel,type AnswerInfo,type ModelId,type ModelRouter} from '../code/model-factory.js';
 import {ProviderUnavailableError} from '../code/providers.js';
 import {redactBuild} from './build.js';
@@ -92,7 +92,9 @@ const normalise=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim
 export function derivedAdditions(original:string,enhanced:string):string[]{
  // The spaces around both sides keep the match on whole words: "rain" is not in "train".
  const base=' '+normalise(original)+' ',out:string[]=[];
- for(const part of enhanced.split(/[,;.\n]+|\s[-–—]\s|\[|\]/)){
+ // A full stop between digits (3.5) and a comma before a group of three digits (10,000) belong to the number.
+ const breaks=/[;\n]|(?<!\d)[,.]|\.(?!\d)|,(?!\d{3}(?!\d))|\s[-–—]\s|\[|\]/;
+ for(const part of enhanced.split(breaks)){
   const phrase=part.trim();if(phrase.length<3)continue;
   const key=normalise(phrase);if(!key||base.includes(' '+key+' '))continue;
   if(!out.some(o=>normalise(o)===key))out.push(phrase.slice(0,120));
@@ -103,7 +105,8 @@ export function derivedAdditions(original:string,enhanced:string):string[]{
 export function parseEnhancement(content:string,original:string):{text:string;added:string[];addedSource:'model'|'derived';warnings?:string[]}{
  let text=content.trim(),added:string[]=[],addedSource:'model'|'derived'='derived',warnings:string[]=[];
  try{
-  const json=extractJson(content),value=JSON.parse(json) as Record<string,unknown>;
+  const json=extractJson(content);
+  const value=JSON.parse(escapeRawBreaks(json)) as Record<string,unknown>;
   // With other text around it, only an object that also has an added list is the envelope, not a mention.
   const whole=json===unfence(content);
   if(value&&typeof value==='object'&&typeof value.text==='string'&&value.text.trim()

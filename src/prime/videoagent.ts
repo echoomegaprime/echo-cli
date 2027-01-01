@@ -44,6 +44,16 @@ const LIBRARY_ID=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const JOB_ID=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const SECRET_KEY=/^(bytes|base64|b64|data|content|token|access_token|api_key|apikey|secret|password|authorization|credential|credentials|lease|cookie)$/i;
 const SECRET_TEXT=/data:[a-z]+\/[a-z0-9.+-]+;base64,|\bsk-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/;
+/** Shapes that `redact` hides too. Stripe and Slack tokens do not start inside a word, as in task_test_, but may directly follow an
+ *  escaped line break or tab. A private key counts only as a whole block, so naming its header is fine. */
+const TOKEN_OR_KEY_TEXT:readonly RegExp[]=[
+ /github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}/,
+ /(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))sk_(?:live|test)_[A-Za-z0-9]{16}/,
+ /(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))xox[abopsr]-[A-Za-z0-9-]{10}/,
+ /-----BEGIN [^-]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [^-]*PRIVATE KEY\1-----/,
+];
+const hasCredential=(value:string)=>
+ SECRET_TEXT.test(value)||TOKEN_OR_KEY_TEXT.some(shape=>shape.test(value));
 /** A run of 400+ base64-alphabet characters is treated as raw bytes when it mixes character classes (real base64 and hex always do);
  *  one repeated character is just an over-long field and gets its own length message. */
 const BYTES_RUN=/[A-Za-z0-9+/]{400,}={0,2}/g;
@@ -100,16 +110,24 @@ export function videoMaxSteps(shots:number):number{return Math.min(VIDEO_MAX_STE
 export function videoFrames(seconds:number):number{return Math.max(1,Math.round(seconds*VIDEO_FPS/4))*4+1;}
 function refuseSecrets(value:unknown,depth=0):void{
  if(depth>8)fail('Video request is nested too deeply');
- if(typeof value==='string'){if(SECRET_TEXT.test(value)||looksLikeBytes(value))fail('Refusing credentials or raw bytes: pass library, upload or artifact ids only');return;}
+ if(typeof value==='string'){
+  if(hasCredential(value)||looksLikeBytes(value))
+   fail('Refusing credentials or raw bytes: pass library, upload or artifact ids only');
+  return;
+ }
  if(Array.isArray(value)){for(const item of value)refuseSecrets(item,depth+1);return;}
  if(isObj(value))for(const [key,item] of Object.entries(value)){
   if(SECRET_KEY.test(key))fail('Refusing credentials or raw bytes: pass library, upload or artifact ids only');
   refuseSecrets(item,depth+1);
  }
 }
+/** Latin letters and digits make the slug. Text in another script leaves nothing to keep, so it gets a
+ *  stable digest of the whole text instead; text without any letter or digit stays `untitled`. */
 export function videoSlug(value:string):string{
  const slug=value.normalize('NFKD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,VIDEO_LIMITS.name).replace(/-+$/g,'');
- return slug||'untitled';
+ if(slug)return slug;
+ if(!/[\p{L}\p{N}]/u.test(value))return 'untitled';
+ return 'title-'+createHash('sha256').update(value.normalize('NFC')).digest('hex').slice(0,16);
 }
 function parseText(value:unknown,what:string,max:number,required:boolean):string{
  if(value===undefined||value===null||value===''){if(required)fail(what+' is required');return '';}

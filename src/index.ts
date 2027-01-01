@@ -4,6 +4,7 @@
  * Echo Prime Technologies CLI — Query engines, search knowledge, manage doctrines, deploy workers.
  * Commander: Bobby Don McWilliams II | Authority 11.0 SUPREME SOVEREIGN
  */
+import { readFileSync } from 'node:fs';
 import { Command, Option } from 'commander';
 import chalk from 'chalk';
 import ora from 'ora';
@@ -14,6 +15,12 @@ import {
 import { EchoClient, EchoApiError, resolveUrl } from './client.js';
 import { formatOutput, printSuccess, printError, printHeader, printWarning } from './formatters.js';
 
+import { capabilityRows } from './capabilities.js';
+import { checkCapabilities } from './capability-check.js';
+import { CLI_MANIFEST } from './manifest.js';
+import {
+  DEFAULT_BASE_URL, DEFAULT_PORT, DEFAULT_TIME_LIMIT, startService,
+} from './service.js';
 import { PACKAGE_VERSION as VERSION } from './version.js';
 
 const program = new Command();
@@ -39,6 +46,13 @@ function getClient(opts: { apiKey?: string; gateway?: string } = {}): EchoClient
 function parsePositiveInteger(value: string, optionName: string): number {
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
     throw new Error(`${optionName} must be a whole number of at least 1`);
+  }
+  return Number(value);
+}
+
+function parseWholeNumber(value: string, optionName: string, min: number, max: number): number {
+  if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max) {
+    throw new Error(`${optionName} must be a whole number from ${min} to ${max}`);
   }
   return Number(value);
 }
@@ -1151,6 +1165,111 @@ program
     await run('Checking identity', async () => {
       return client.authWhoami();
     }, opts);
+  });
+
+// ─── MANIFEST — Always JSON, no auth ───────────────────────────────────
+program
+  .command('manifest')
+  .description('Print the manifest of every CLI action as JSON')
+  .action(() => {
+    console.log(JSON.stringify(CLI_MANIFEST, null, 2));
+  });
+
+// ─── CAPABILITIES — Always JSON, no auth ───────────────────────────────
+program
+  .command('capabilities')
+  .description('Print one SDK row with strict schemas for every action of echo serve as JSON')
+  .argument('[check]', 'The word check runs "capabilities check" instead')
+  .option('--base-url <url>', 'Base address of the service', DEFAULT_BASE_URL)
+  .option('--examples <file>', 'Only for check: JSON file with one input object per action id')
+  .action(async (check: string | undefined, cmdOpts: CheckOptions) => {
+    if (check === 'check') {
+      await checkService(cmdOpts);
+      return;
+    }
+    try {
+      console.log(JSON.stringify(capabilityRows(cmdOpts.baseUrl), null, 2));
+    } catch (err) {
+      printError(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
+  });
+
+// ─── CAPABILITIES CHECK — Always JSON, needs the service token ─────────
+interface CheckOptions { baseUrl: string; examples?: string }
+
+async function checkService({ baseUrl, examples }: CheckOptions): Promise<void> {
+  try {
+    const token = process.env.ECHO_SERVICE_TOKEN ?? '';
+    const report = await checkCapabilities(baseUrl, token, examples);
+    console.log(JSON.stringify(report, null, 2));
+    if (!report.ok) process.exitCode = 1;
+  } catch (err) {
+    printError(err instanceof Error ? err.message : String(err));
+    process.exitCode = 1;
+  }
+}
+
+// A real subcommand would turn `capabilities` into a group, so the words `capabilities check`
+// reach the argument above; this command lists the check in the help and for the manifest.
+program.addCommand(
+  new Command('capabilities check')
+    .description('Call every action of echo serve, prove its refusals and print a JSON report')
+    .option('--base-url <url>', 'Base address of the service', DEFAULT_BASE_URL)
+    .option('--examples <file>', 'JSON file with one input object per action id')
+    .action(checkService),
+);
+
+// ─── SERVE — Read-only actions for other local programs ────────────────
+/** The token in a file, or an empty one when the file cannot be read. */
+function readTokenFile(path: string): string {
+  try {
+    return readFileSync(path, 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+program
+  .command('serve')
+  .description('Serve the read-only CLI actions to local programs on 127.0.0.1')
+  .option('--port <n>', 'Port to listen on (0 means any free port)', String(DEFAULT_PORT))
+  .option(
+    '--time-limit <ms>', 'Time limit for one request in milliseconds', String(DEFAULT_TIME_LIMIT),
+  )
+  .option('--token-file <path>', 'File with the service token, used instead of ECHO_SERVICE_TOKEN')
+  .action(async (cmdOpts: { port: string; timeLimit: string; tokenFile?: string }) => {
+    const { tokenFile } = cmdOpts;
+    const token = tokenFile === undefined
+      ? process.env.ECHO_SERVICE_TOKEN ?? ''
+      : readTokenFile(tokenFile);
+    if (token.length < 16) {
+      printError(tokenFile === undefined
+        ? 'Set ECHO_SERVICE_TOKEN to a token of at least 16 characters'
+        : 'Set --token-file to a readable file with a token of at least 16 characters');
+      process.exitCode = 1;
+      return;
+    }
+    const port = validateNumericOption(() => parseWholeNumber(cmdOpts.port, 'Port', 0, 65535));
+    if (port === undefined) return;
+    const timeLimit = validateNumericOption(
+      () => parseWholeNumber(cmdOpts.timeLimit, 'Time limit', 1, 30000),
+    );
+    if (timeLimit === undefined) return;
+    const { apiKey, gateway } = program.opts();
+    try {
+      const { url, stop } = await startService({ port, timeLimit, token, apiKey, gateway });
+      // Before the line below, because its reader may send a signal at once. A gateway request
+      // can still be pending after the stop, so the process has to be ended here.
+      for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+        process.on(signal, () => void stop().then(() => process.exit(0)));
+      }
+      // The only line on stdout: the program that started the service reads the address from it.
+      console.log(JSON.stringify({ event: 'listening', url }));
+    } catch (err) {
+      printError(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
   });
 
 // ─── PARSE & EXECUTE ───────────────────────────────────────────────────

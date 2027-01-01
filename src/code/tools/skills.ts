@@ -19,7 +19,7 @@ function ordinary(path: string): boolean { try { const s = lstatSync(path); retu
 /** Minimal frontmatter reader: `---` block with `key: value` lines (quoted or folded `>-` values accepted). */
 export function frontmatter(text: string): { fields: Record<string, string>; body: string } {
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1); // byte-order mark
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
+  const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/.exec(text);
   if (!match) return { fields: {}, body: text };
   const fields: Record<string, string> = {}, blocks = new Set<string>(); let key = '';
   for (const line of match[1].split(/\r?\n/)) {

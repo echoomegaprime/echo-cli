@@ -9,14 +9,19 @@ const MAX_FILE = 65536;
 const BLOCKED = new RegExp(
   String.raw`^(?:\.git|\.git-credentials|\.env(?:rc)?(?:\..*)?|\.ssh|\.aws|\.azure|\.kube`
   + String.raw`|\.codex|\.claude|\.echo(?:-code|-prime)?|\.netrc|\.npmrc|\.pypirc|\.pgpass`
-  + String.raw`|node_modules|appdata|credentials?(?:\..*)?|secrets?(?:\..*)?`
+  + String.raw`|\.docker(?:cfg)?|node_modules|appdata|credentials?(?:\..*)?|secrets?(?:\..*)?`
   + String.raw`|id_rsa.*|id_ed25519.*|id_ecdsa.*|id_dsa.*|.*\.(?:pem|key|pfx|p12)`
   + String.raw`|AGENTS\.md|CLAUDE\.md)$`, 'i');
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex');
-const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
+/** PGP adds the word BLOCK to both lines, so the END line must have it when the BEGIN line does. */
+const PRIVATE_KEY =
+  /-----BEGIN [^-]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [^-]*PRIVATE KEY\1-----/g;
 const SECRET_NAME = '(?:api[_-]?key|access[_-]?token|secret|password|authorization)';
-/** Any prefix may stand before these names, but nothing may follow, as in passphrase_hint. */
-const RENEWAL_NAME = '(?:refresh[_-]?token|passphrase)';
+/**
+ * Any prefix may stand before these names, but nothing may follow, as in passphrase_hint. Secret keys
+ * are here because an empty one must not take the name on the next line as its value.
+ */
+const RENEWAL_NAME = '(?:refresh[_-]?token|passphrase|secret[_-]?(?:access[_-]?)?key)';
 const ANY_NAME = `(?:${SECRET_NAME}|${RENEWAL_NAME})`;
 const SAME_LINE = String.raw`[^\S\r\n]*`;
 /** The next entry of a file, which is not the value of an empty name on the line above it. */
@@ -44,8 +49,12 @@ const QUOTED_PATTERNS = [
 /** A value without quotes. A backslash is part of it, unless it escapes the quote after it, as in JSON. */
 const PLAIN_CHAR = String.raw`(?:[^\s"',;}\\]|\\(?:\\|(?!["'\\])))`;
 const PLAIN_VALUE = `${PLAIN_CHAR}+`;
+/** At least 16 characters, so not an ordinary word. Punctuation is part of it, but not at its end. */
+const LONG_VALUE = String.raw`(?=[^\s"']{16})(?:${PLAIN_CHAR}|[,;}]+(?=${PLAIN_CHAR}))+`;
+/** The words token and apikey also start ordinary text, so only a long value counts after them. */
 const AUTHORIZATION_SCHEME = new RegExp(
-  String.raw`(authorization\s*[=:])[ \t]*(["']?)[ \t]*(?:basic|bearer)\b[ \t]+` + PLAIN_VALUE, 'gi');
+  String.raw`(authorization\s*[=:])[ \t]*(["']?)[ \t]*`
+  + String.raw`(?:(?:basic|bearer)\b[ \t]+${PLAIN_VALUE}|(?:token|apikey)\b[ \t]+${LONG_VALUE})`, 'gi');
 const NAMED_SECRET = new RegExp(
   String.raw`(${SECRET_NAME}\s*[=:]\s*)`
   + String.raw`(?!\\["'])(["']?)` + PLAIN_VALUE, 'gi');
@@ -90,66 +99,70 @@ const ADDRESS_LOGIN = new RegExp(
   + String.raw`(?!\$\{[a-z_][\w.]*\}@(?!${LOGIN_REST})|\d{1,5}\?[^\s@=]+=)`
   + String.raw`(?:[^\s/"'\x60]|${LOGIN_APOSTROPHE})(?:[^\s/@"'\x60]|${LOGIN_APOSTROPHE})*@`
   + `(?:${LOGIN_REST})*`, 'gi');
-export function redact(text: string): string {
+const API_KEY_OR_JWT = new RegExp(
+  String.raw`\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}`
+  + String.raw`|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b`, 'g');
+/** A pattern and its replacement. Line breaks that stay are all in the first group of the pattern. */
+type Redaction = [pattern: RegExp, replacement: string];
+/** The steps of redact, in their order. */
+const REDACTIONS: Redaction[] = [
   // Key blocks go first: a quoted value may hold only the BEGIN line of a key split over literals.
-  text = text.replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
+  [PRIVATE_KEY, '[REDACTED PRIVATE KEY]'],
   // Before the named values: a user called password would take the host along with its value.
-  text = text.replace(ADDRESS_LOGIN, '[REDACTED]@');
-  for (const { quotedName, unquotedName, escapedQuotes } of QUOTED_PATTERNS) {
-    text = text.replace(quotedName, '$1[REDACTED]$2')
-      .replace(unquotedName, '$1$2[REDACTED]$2')
-      .replace(escapedQuotes, '$1\\$2[REDACTED]\\$2');
-  }
-  return text.replace(AUTHORIZATION_SCHEME, '$1 $2[REDACTED]')
-    .replace(NAMED_RENEWAL_SECRET, '$1$2[REDACTED]')
-    .replace(NAMED_SECRET, '$1$2[REDACTED]')
-    .replace(GITHUB_FINE_GRAINED_TOKEN, '[REDACTED]')
-    .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[REDACTED]')
-    .replace(STRIPE_OR_SLACK_TOKEN, '[REDACTED]')
-    .replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
+  [ADDRESS_LOGIN, '[REDACTED]@'],
+  ...QUOTED_PATTERNS.flatMap(({ quotedName, unquotedName, escapedQuotes }): Redaction[] => [
+    [quotedName, '$1[REDACTED]$2'],
+    [unquotedName, '$1$2[REDACTED]$2'],
+    [escapedQuotes, '$1\\$2[REDACTED]\\$2'],
+  ]),
+  [AUTHORIZATION_SCHEME, '$1 $2[REDACTED]'],
+  [NAMED_RENEWAL_SECRET, '$1$2[REDACTED]'],
+  [NAMED_SECRET, '$1$2[REDACTED]'],
+  [GITHUB_FINE_GRAINED_TOKEN, '[REDACTED]'],
+  [API_KEY_OR_JWT, '[REDACTED]'],
+  [STRIPE_OR_SLACK_TOKEN, '[REDACTED]'],
+  [PRIVATE_KEY, '[REDACTED PRIVATE KEY]'],
+];
+export function redact(text: string): string {
+  for (const [pattern, replacement] of REDACTIONS) text = text.replace(pattern, replacement);
+  return text;
 }
-type RedactionSpan = { startLine: number; extraLines: number };
-function redactionSpans(text: string): RedactionSpan[] {
-  const keySpans: { start: number; end: number }[] = [];
-  const spans: RedactionSpan[] = [];
-  const addMatches = (pattern: RegExp, skip: (start: number, end: number) => boolean) => {
-    pattern.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(text)) !== null) {
-      const end = match.index + match[0].length;
-      if (!skip(match.index, end)) {
-        // Group 1 is the text before the value, which redact keeps together with its line breaks.
-        const valueStart = match.index + match[1].length;
-        const extraLines = (text.slice(valueStart, end).match(/\r\n|\r|\n/g) ?? []).length;
-        const startLine = text.slice(0, valueStart).split(/\r\n|\r|\n/).length;
-        if (extraLines) spans.push({ startLine, extraLines });
-      }
-      if (!match[0].length) pattern.lastIndex++;
+/**
+ * A quoted value that redact leaves in part: over several lines, in three quotes or after a space.
+ * The quotes before the name must pair up on its line, so the end of a label such as "Password: "
+ * opens no value. A quote directly before a word closes none.
+ */
+const QUOTED_FILE_VALUE = new RegExp(
+  String.raw`(?=["'])(?<=^(?:[^"'\r\n]|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')*`
+  + String.raw`${ANY_NAME}${SAME_LINE}[=:]${SAME_LINE})`
+  + String.raw`("""|'''|["'])(?!\s*\1)(?:\\[\s\S]|(?!\1)[^\\])+\1(?!\w)`, 'gim');
+/** A value between doubled quotes, as in a string of VB or SQL: "password=""value""". */
+const DOUBLED_FILE_VALUE = new RegExp(
+  String.raw`(${ANY_NAME}${SAME_LINE}[=:]${SAME_LINE})(""|'')`
+  + String.raw`(?!\/?>|[\s"',;)}\]])[^\r\n]*?\2`, 'gi');
+const FILE_REDACTIONS: Redaction[] = [
+  ...REDACTIONS, [QUOTED_FILE_VALUE, '$1[REDACTED]$1'],
+  [DOUBLED_FILE_VALUE, '$1$2[REDACTED]$2'],
+];
+const lineBreaks = (text: string) => text.split('\n').length - 1;
+/** The redacted text of a file, with the original line number of each line that is left. */
+function redactFile(text: string): { text: string; lineNumbers: number[] } {
+  const lineNumbers = text.split('\n').map((_line, i) => i + 1);
+  for (const [pattern, replacement] of FILE_REDACTIONS) {
+    const redacted = text.replace(pattern, replacement);
+    if (redacted === text) continue;
+    let removed = 0;
+    for (const match of text.matchAll(pattern)) {
+      const kept = lineBreaks(match[1] ?? ''), gone = lineBreaks(match[0]) - kept;
+      if (!gone) continue;
+      // The line on which the value starts stays; the lines after it went with the value.
+      const valueLine = lineBreaks(text.slice(0, match.index)) + kept - removed;
+      lineNumbers.splice(valueLine + 1, gone);
+      removed += gone;
     }
-  };
-  PRIVATE_KEY.lastIndex = 0;
-  let key: RegExpExecArray | null;
-  while ((key = PRIVATE_KEY.exec(text)) !== null) {
-    const end = key.index + key[0].length;
-    keySpans.push({ start: key.index, end });
-    const extraLines = (key[0].match(/\r\n|\r|\n/g) ?? []).length;
-    if (extraLines) spans.push({ startLine: text.slice(0, key.index).split(/\r\n|\r|\n/).length, extraLines });
-    if (!key[0].length) PRIVATE_KEY.lastIndex++;
+    text = redacted;
   }
-  const inKey = (start: number, end: number) => keySpans.some(span => start < span.end && end > span.start);
-  for (const { quotedName, unquotedName, escapedQuotes } of QUOTED_PATTERNS) {
-    addMatches(quotedName, inKey);
-    addMatches(unquotedName, inKey);
-    addMatches(escapedQuotes, inKey);
-  }
-  return spans.sort((a, b) => a.startLine - b.startLine);
-}
-function originalLineNumber(redactedLine: number, spans: RedactionSpan[]): number {
-  let originalLine = redactedLine;
-  for (const span of spans) {
-    if (originalLine > span.startLine) originalLine += span.extraLines;
-  }
-  return originalLine;
+  return { text, lineNumbers };
 }
 const MAX_EXCERPT = 400;
 /** The start of the line, or a window around the first match when it ends beyond that start. */
@@ -228,7 +241,9 @@ export class Workspace {
     if (content.includes(0)) throw new Error('Binary file refused');
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(content);
   }
-  read(path: string): string { return redact(this.raw(path)); }
+  read(path: string): string {
+    return redactFile(this.raw(path)).text;
+  }
   private names(path: string): string[] {
     const target = this.target(path);
     return onDisk(path, () => readdirSync(target)).sort().filter(name => {
@@ -236,34 +251,46 @@ export class Workspace {
     });
   }
   list(path = '.'): string[] {
-    return this.names(path).slice(0, 150);
+    return this.listing(path).names;
+  }
+  /** The names that list returns, with the number of visible entries beyond its limit. */
+  listing(path = '.'): { names: string[]; leftOut: number } {
+    const visible = this.names(path), names = visible.slice(0, 150);
+    return { names, leftOut: visible.length - names.length };
   }
   search(query: string): { path: string; line: number; text: string }[] {
+    return this.searchResult(query).hits;
+  }
+  /** The matches that search returns, and whether a limit left matches or entries out. */
+  searchResult(query: string): {
+    hits: { path: string; line: number; text: string }[]; incomplete: boolean;
+  } {
     if (typeof query !== 'string' || !query || query.length > 200) {
       throw new Error('Search query must contain 1-200 literal characters');
     }
-    const hits: { path: string; line: number; text: string }[] = []; let visited = 0;
+    // One match beyond the limit of 40 is collected, which shows that there are more.
+    const hits: { path: string; line: number; text: string }[] = [];
+    let visited = 0, tooDeep = false;
     const walk = (dir: string, depth: number) => {
-      if (depth > 6 || visited >= 500 || hits.length >= 40) return;
+      if (depth > 6) { tooDeep = true; return; }
       for (const name of this.names(dir)) {
-        if (++visited > 500 || hits.length >= 40) break;
+        if (++visited > 500 || hits.length > 40) break;
         const path = dir === '.' ? name : `${dir}/${name}`;
         try {
           if (lstatSync(this.target(path)).isDirectory()) walk(path, depth + 1);
           else {
-            const raw = this.raw(path);
-            const redacted = redact(raw);
-            const spans = redactionSpans(raw);
-            redacted.split('\n').forEach((line, i) => {
-              if (hits.length >= 40 || !line.includes(query)) return;
-              const text = excerpt(line, query);
-              hits.push({ path, line: originalLineNumber(i + 1, spans), text });
+            const { text, lineNumbers } = redactFile(this.raw(path));
+            text.split('\n').forEach((line, i) => {
+              if (hits.length > 40 || !line.includes(query)) return;
+              hits.push({ path, line: lineNumbers[i], text: excerpt(line, query) });
             });
           }
         } catch { /* Protected, binary and oversized entries are omitted. */ }
       }
     };
-    walk('.', 0); return hits;
+    walk('.', 0);
+    const incomplete = tooDeep || visited > 500 || hits.length > 40;
+    return { hits: hits.slice(0, 40), incomplete };
   }
   propose(path: string, content: string): Proposal {
     const target = this.target(path);

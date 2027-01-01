@@ -54,8 +54,18 @@ const CHAT_RULES:Rule[]=[[/\b(?:explain|what is|what are|what's|who is|where is|
 const PICTURE_NOUN='(?:video(?:\\s+game)?|trailer|clip|footage|reels?|animation|film|movie)s?';
 const FOR_PICTURE=new RegExp('\\b(?:for|to|over|behind|under)\\s+(?:(?:a|an|the|my|our|this|your|some)\\s+)?(?:[\\w-]+\\s+){0,2}?'+PICTURE_NOUN+'\\b'
  +'|\\b'+PICTURE_NOUN+'\\s+(?=(?:music|score|soundtrack|theme|song|jingle|sound effects?|sfx|sounds?|foley|voice-?over|narration)\\b)','gi');
+/** Words that say which music is excluded ("no background music"). A closed list, so that
+ * "no lyrics background music" still asks for music. */
+const MUSIC_TYPE='(?:background|theme|orchestral|symphonic|instrumental|soundtrack|jazz|synthwave|'
+ +'lo-?fi|hip[- ]?hop|techno|house|classical|electronic|ambient|cinematic|rock|pop|rap|folk|'
+ +'country|metal|funk|disco|blues|dance)';
+/** These count only after no or without: "not loud background music" still asks for music. */
+const MUSIC_MOOD='(?:loud|soft|quiet|calm|slow|fast|sad|happy|upbeat|epic|dramatic|distracting)';
 /** Negated media words ("no music", "without vocals", "no titles") must not vote for the thing they exclude. */
-const NEGATED=/\b(?:no|without|not|never)\s+(?:any\s+)?(?:a\s+)?(?:music|vocals?|titles?|text|people|sound|video|voice|narration|watermarks?|captions?|logos?)\b/gi;
+const NEGATED=new RegExp('\\b(?:(?:no|without)\\s+(?:any\\s+)?(?:a\\s+)?'
+ +'(?:'+MUSIC_MOOD+'\\s+)+(?:'+MUSIC_TYPE+'\\s+)*music'
+ +'|(?:no|without|not|never)\\s+(?:any\\s+)?(?:a\\s+)?(?:(?:'+MUSIC_TYPE+'\\s+)*music'
+ +'|vocals?|titles?|text|people|sound|video|voice|narration|watermarks?|captions?|logos?))\\b','gi');
 const STYLE_RULES:[StyleCue,RegExp][]=[
  ['photoreal',/\b(?:photo(?:graph|realistic|real)?|realistic|hyper-?realistic|dslr|35mm|50mm|85mm|raw photo|shot on|bokeh|f\/\d|lifelike)\b/i],
  ['illustration',/\b(?:illustration|illustrated|drawing|cartoon|vector|flat (?:design|style)|storybook|clip ?art)\b/i],
@@ -70,6 +80,12 @@ const STYLE_RULES:[StyleCue,RegExp][]=[
  ['watercolor',/\bwater ?colou?r\b/i],
  ['sketch',/\b(?:pencil sketch|line art|charcoal|ink drawing|sketch)\b/i],
 ];
+/** Drops the words of one style where the brief excludes them ("not anime", "not a realistic photo"). */
+function withoutExcluded(text:string,style:RegExp):string{
+ const words=style.source;
+ return text.replace(new RegExp('\\b(?:no|without|not|never)\\s+(?:any\\s+)?(?:an?\\s+)?'
+  +words+'(?:(?:\\s+|-)'+words+')*','gi'),' ');
+}
 /** Shorts is a video format and also clothing ("a runner in red shorts"). namesShortsFormat reads
  * the text before and after the word to tell which one is meant. Patterns that end in $ look at
  * the text before it, patterns that start with ^ at the text after it. */
@@ -222,13 +238,20 @@ function namesShortsFormat(text:string,word:string,at:number):boolean{
  if(FOR_BEFORE.test(near)&&(VIDEO_NOUN.test(before)||PICTURE_FOR.test(near))){
   return capital||!PROMO_FOR.test(near);
  }
- return capital&&!PICTURE_OF.test(near);
+ return false;
 }
+/** True when at least one "shorts" in the brief means the video format. */
+function asksForShorts(text:string):boolean{
+ return [...text.matchAll(SHORTS)].some(m=>namesShortsFormat(text,m[0],m.index??0));
+}
+/** "ultra-wide angle" and "ultra-wide lens" describe the camera, not the shape of the picture. */
 const ASPECT_RULES:[Aspect,RegExp][]=[
- ['21:9',/\b(?:21:9|ultra-?wide|cinemascope|banner)\b/i],['16:9',/\b(?:16:9|landscape orientation|widescreen|youtube thumbnail|desktop wallpaper|horizontal)\b/i],
- ['9:16',/\b(?:9:16|vertical|portrait orientation|phone wallpaper|story format|reels?|tiktok)\b/i],
- // classifyPrompt takes shorts that are clothing out of the text before this rule reads it.
- ['9:16',/\bshorts\b/i],
+ ['21:9',/\b(?:21:9|ultra-?wide(?![- ](?:angle|lens)\b)|cinemascope|banner)\b/i],
+ ['16:9',
+  /\b(?:16:9|landscape orientation|widescreen|youtube thumbnail|desktop wallpaper|horizontal)\b/i],
+ // "shorts" also gives 9:16 where asksForShorts says it is the video format (see classifyPrompt).
+ ['9:16',
+  /\b(?:9:16|vertical|portrait orientation|phone wallpaper|story format|reels?|tiktok)\b/i],
  ['4:3',/\b4:3\b/],['3:4',/\b3:4\b/],['1:1',/\b(?:1:1|square)\b/i],
 ];
 /** A shape word directly before banner describes the banner ("a vertical banner") and beats every
@@ -245,17 +268,36 @@ const NUMBER_WORDS:Record<string,number>={
 const UNIT_WORD='one|two|three|four|five|six|seven|eight|nine';
 const TEEN_WORD='ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen';
 const TENS_WORD='twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety';
-const AMOUNT='((?:\\d{1,3}(?:\\.\\d+)?|(?<!\\.)\\.\\d+)|(?:'+TENS_WORD+')(?:[- ](?:'+UNIT_WORD+'))?|'
+/** Two decades joined by a slash ("80/90s rock", "1980/90s pop") are not a fraction. */
+const DECADE_NUMBER='(?:(?:19|20)\\d0|[05-9]0)';
+/** With spaces around the slash the top number must follow one of these ("a 1 / 2 second click").
+ * After any other word it is a label ("scene 2 / 10 seconds"). */
+const SPACED_LEAD='(?:^|\\(|(?:[\\d,]|\\b(?:an?|the|at|(?:shutter|speed)(?: of)?):?) +)';
+/** "3/4" or "1 1/2". A camera setting before a shutter speed ("f/8 1/125 s", "ISO 100 1/50 s",
+ * "aperture 8 1/125 s") is not its whole number. */
+const FRACTION='(?:(?<!\\d[.,:]|\\bf\\/|\\b(?:iso|aperture(?: of)?)[-: ]*)\\d+ +'
+ +'(?!1 *\\/ *(?:[2-9]\\d|\\d{3}|\\d\\d?,\\d{3})[\\d.,]*[- ]?s))?'
+ +'(?!'+DECADE_NUMBER+' *\\/ *'+DECADE_NUMBER+'s\\b)'
+ +'\\d+(?:\\.\\d+)? *\\/ *(?<=\\d\\/|'+SPACED_LEAD+'\\d+ *\\/ *)'
+ +'\\d+(?:,\\d{3})*(?:\\.\\d+)?';
+const AMOUNT='('+FRACTION+'|(?:\\d{1,3}(?:\\.\\d+)?|(?<!\\.)\\.\\d+)|'
+ +'(?:'+TENS_WORD+')(?:[- ](?:'+UNIT_WORD+'))?|'
  +TEEN_WORD+'|'+UNIT_WORD+')';
 const SECONDS='(?:s|secs?|seconds?)';
 const DECADE_GENRE='(?:synthwave|rock|pop|disco|funk|hip[- ]hop)';
-/** A bare m before one of these words is metres ("a 3 m tall robot", "5 m above a river"), not minutes. */
-const DISTANCE_WORD='(?:tall|above|below|away)';
+/** High and wide before one of these words, or a hyphen ("high-energy"), do not give a size. */
+const HIGH_TRAIT='(?:energy|quality|definition|resolution|fidelity|speed|tempo)';
+const WIDE_VIEW='(?:angle|shot)';
+/** A bare m before one of these words is metres, not minutes ("a 3 m tall robot",
+ * "5 m above a river", "a 3 m high wave"). */
+const DISTANCE_WORD='(?:tall|above|below|away|high(?!-|\\s+'+HIGH_TRAIT+'\\b)'
+ +'|wide(?!-|\\s+'+WIDE_VIEW+'\\b))';
 /** Minutes and seconds in clock form ("2:05 minutes"). The unit is required: a bare 7:30 is a time of day. */
 const CLOCK='(\\d+):([0-5]\\d)[- ]?(?:minutes?|mins?)';
 /** The first length in a brief. Seconds directly after the minutes ("2 minutes and 30 seconds") belong to the same length;
- * a length named later ("a 10 second clip, then a 5 second clip") does not. */
-const DURATION=new RegExp('(?<![A-Za-z0-9_])(?:'+AMOUNT
+ * a length named later ("a 10 second clip, then a 5 second clip") does not.
+ * No match starts right after a digit and a slash, at the bottom number of a fraction. */
+const DURATION=new RegExp('(?<![A-Za-z0-9_]|\\d\\/)(?:'+AMOUNT
  +'[- ]?(?:(minutes?|mins?|m(?!(?:-|\\s+)'+DISTANCE_WORD+'\\b))'
  +'(?:(?:-|\\s+)?(?:and(?:-|\\s+))?'+AMOUNT+'[- ]?(?!(?:s)\\s+'+DECADE_GENRE+'\\b)'+SECONDS+')?|'+SECONDS+')|'
  +CLOCK+')\\b','gi');
@@ -264,6 +306,11 @@ const DECADE=/^(?:70|80|90)s$/i;
 const DECADE_LEAD=/\b(?:in|from)\s+the\s+(?:(?:early|mid|late)[-\s]+)?$/i;
 const DECADE_END=/^\s*(?:,|$|[.!?]+\s*$)/;
 function amount(text:string):number{
+ const fraction=/^(?:(\d+) +)?([\d.]+) *\/ *([\d.,]+)$/.exec(text);
+ if(fraction){
+  const bottom=Number(fraction[3].replace(/,/g,''));
+  return Number(fraction[1]??0)+Number(fraction[2])/bottom;
+ }
  if(/^(?:\d|\.)/.test(text))return Number(text);
  return text.toLowerCase().split(/[- ]/).reduce((sum,word)=>sum+NUMBER_WORDS[word],0);
 }
@@ -273,8 +320,10 @@ function duration(text:string):number|undefined{
   const start=m.index??0,after=text.slice(start+m[0].length);
   if(DECADE.test(m[0])&&(new RegExp('^\\s+'+DECADE_GENRE+'\\b','i').test(after)
    ||(DECADE_LEAD.test(text.slice(0,start))&&DECADE_END.test(after))))continue;
+  // A shutter speed after the minutes ("a 2 minute 1/50 s shutter clip") adds nothing to the length.
+  const extra=m[3]?amount(m[3]):0,rest=m[3]?.includes('/')&&extra<0.5?0:extra;
   const seconds=m[4]?Number(m[4])*60+Number(m[5])
-   :m[2]?amount(m[1])*60+(m[3]?amount(m[3]):0):amount(m[1]);
+   :m[2]?amount(m[1])*60+rest:amount(m[1]);
   if(seconds>=0.5&&seconds<=600)return seconds;
  }
  return undefined;
@@ -282,12 +331,13 @@ function duration(text:string):number|undefined{
 /** Rules-only classification. Deterministic, no network. `hint` (a mode tab the user chose) wins outright. */
 export function classifyPrompt(text:string,options:ClassifyOptions={}):Classification{
  if(typeof text!=='string')throw new MediaError(400,'Invalid media request');
- const raw=text.slice(0,MEDIA_MAX_TEXT),body=raw.replace(NEGATED,' '),styles=STYLE_RULES.filter(([,rx])=>rx.test(body)).map(([cue])=>cue);
+ const raw=text.slice(0,MEDIA_MAX_TEXT),body=raw.replace(NEGATED,' ');
+ const named_styles=STYLE_RULES.filter(([,rx])=>rx.test(body));
+ const styles=named_styles.filter(([,rx])=>rx.test(withoutExcluded(body,rx))).map(([cue])=>cue);
  // A ratio the user wrote beats a descriptive word that belongs to another ratio ("a shop banner, 1:1").
  const written=ASPECT_RULES.find(([ratio])=>new RegExp('\\b'+ratio+'\\b').test(body));
- const shaped=body.replace(SHORTS,
-  (word:string,at:number)=>namesShortsFormat(body,word,at)?word:'clothing');
- const described=[...BANNER_SHAPE_RULES,...ASPECT_RULES].find(([,rx])=>rx.test(shaped));
+ const described=BANNER_SHAPE_RULES.find(([,rx])=>rx.test(body))
+  ??ASPECT_RULES.find(([ratio,rx])=>rx.test(body)||(ratio==='9:16'&&asksForShorts(body)));
  const aspect=(written??described)?.[0];
  const durationSeconds=duration(raw);
  const base={styles,...(aspect?{aspect}:{}),...(durationSeconds!==undefined?{durationSeconds}:{})};
@@ -304,7 +354,8 @@ export function classifyPrompt(text:string,options:ClassifyOptions={}):Classific
  for(const [rx,weight,signal] of KIND_RULES.video)if(rx.test(videoBody))add('video',weight,signal);
  for(const [rx,weight,signal] of CHAT_RULES)if(rx.test(body))add('chat',weight,signal);
  // Style cues count for image when no medium noun was named ("a photoreal fox at golden hour").
- if(styles.length&&!scores.has('image'))add('image',0.5,'style-cue');
+ // An excluded style counts too: "foxes in snow, not anime" still asks for a picture.
+ if(named_styles.length&&!scores.has('image'))add('image',0.5,'style-cue');
  const ranked=[...scores.entries()].sort((a,b)=>b[1].score-a[1].score||MEDIA_KINDS.indexOf(a[0])-MEDIA_KINDS.indexOf(b[0]));
  const fallback:MediaKind=options.fallback==='chat'?'chat':'image';
  if(!ranked.length)return {kind:fallback,confidence:0.3,signals:['fallback:'+fallback],source:'rules',...base};
