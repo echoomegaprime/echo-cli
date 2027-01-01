@@ -338,9 +338,12 @@ const TIFF_TYPE_BYTES:Record<number,number>={1:1,2:1,3:2,4:4,5:8,6:1,7:1,8:2,9:4
  * Surgically removes the GPS Info IFD (tag 0x8825) and zeroes all GPS coordinate/value bytes
  * inside an Exif APP1 TIFF payload while preserving non-GPS EXIF fields (such as Orientation)
  * at their original TIFF offsets. Returns `{segment, stripped}` where `segment` is `null` if
- * a malformed Exif block or GPS-bearing XMP packet must be dropped fail-closed.
+ * a malformed Exif block or GPS-bearing XMP packet must be dropped fail-closed. `orientation` is
+ * the Orientation value of the first image directory when a kept Exif block has one.
  */
-export function sanitizeJpegApp1Payload(payload:Buffer):{payload:Buffer|null;stripped:boolean}{
+export function sanitizeJpegApp1Payload(
+ payload:Buffer,
+):{payload:Buffer|null;stripped:boolean;orientation?:number}{
  if(payload.length>=6&&payload.subarray(0,6).equals(Buffer.from('Exif\0\0','ascii'))){
   const out=Buffer.from(payload);
   const tiff=out.subarray(6);
@@ -354,6 +357,7 @@ export function sanitizeJpegApp1Payload(payload:Buffer):{payload:Buffer|null;str
   if(u16(2)!==42)return {payload:null,stripped:true};
   let ifdOffset=u32(4);
   let stripped=false;
+  let orientation:number|undefined;
   const visited=new Set<number>();
   for(let depth=0;depth<4&&ifdOffset>0;depth++){
    if(visited.has(ifdOffset)||ifdOffset+2>tiff.length)return {payload:null,stripped:true};
@@ -365,6 +369,8 @@ export function sanitizeJpegApp1Payload(payload:Buffer):{payload:Buffer|null;str
    for(let i=0;i<count;i++){
     const entryOff=ifdOffset+2+i*12;
     const tag=u16(entryOff);
+    // Later directories describe the embedded thumbnail, not the photo.
+    if(depth===0&&tag===0x0112&&u16(entryOff+2)===3)orientation??=u16(entryOff+8);
     if(tag===0x8825){
      stripped=true;
      const gpsIfdOff=u32(entryOff+8);
@@ -402,7 +408,7 @@ export function sanitizeJpegApp1Payload(payload:Buffer):{payload:Buffer|null;str
    }
    ifdOffset=nextIfd;
   }
-  return {payload:out,stripped};
+  return {payload:out,stripped,orientation};
  }
  // XMP packet inside APP1: strip if it carries exif:GPS tags
  const xmpHeader='http://ns.adobe.com/xap/1.0/\0';
@@ -434,6 +440,7 @@ class JpegHeaderTransformer {
  private passthrough=false;
  private buf:Buffer=Buffer.alloc(0);
  private sawSoi=false;
+ private orientation?:number;
  private headerBytes=0;
  constructor(private readonly emit:(chunk:Buffer)=>void){}
  push(chunk:Buffer):void{
@@ -445,6 +452,11 @@ class JpegHeaderTransformer {
   if(!this.passthrough&&this.buf.length){
    this.emit(this.buf);
    this.buf=Buffer.alloc(0);
+  }
+  // Viewers apply Orientation; 5 to 8 turn the picture by a quarter. The Exif block may also
+  // follow the frame header, so the exchange waits until all header segments were read.
+  if(this.orientation!==undefined&&this.orientation>=5&&this.orientation<=8){
+   [this.width,this.height]=[this.height,this.width];
   }
  }
  private process():void{
@@ -498,10 +510,10 @@ class JpegHeaderTransformer {
    if(marker===0xe1){
     const res=sanitizeJpegApp1Payload(payload);
     if(res.stripped)this.stripped=true;
+    this.orientation??=res.orientation;
     if(res.payload!==null){
-     const newLen=res.payload.length+2;
-     const hdr=Buffer.from([0xff,0xe1,(newLen>>8)&0xff,newLen&0xff]);
-     this.emit(hdr);
+     // The payload keeps its length, so the original marker, fill bytes and length still apply.
+     this.emit(this.buf.subarray(0,i+3));
      this.emit(res.payload);
     }
    }else{
