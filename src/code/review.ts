@@ -32,7 +32,9 @@ function display(text: string): string {
       || code >= 0x2028 && code <= 0x202e || code >= 0x2066 && code <= 0x206f
       || code === 0x061c || code === 0x200b || code === 0x200e || code === 0x200f
       || code >= 0x2060 && code <= 0x2064 || code === 0xfeff
-      || code === 0x00ad || code === 0x180e || code >= 0xfff9 && code <= 0xfffb
+      || code === 0x00ad || code === 0x034f || code === 0x17b4 || code === 0x17b5
+      || code >= 0x180b && code <= 0x180f || code >= 0xfff9 && code <= 0xfffb
+      || code >= 0x1d173 && code <= 0x1d17a
       || code === 0x115f || code === 0x1160 || code === 0x3164 || code === 0xffa0
       || code >= 0xe0000 && code <= 0xe007f || code >= 0xe0100 && code <= 0xe01ef;
     if (!control) return char;
