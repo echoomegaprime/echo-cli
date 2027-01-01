@@ -360,6 +360,11 @@ export const CLI_MANIFEST: CliManifest = {
       access: 'read', runs: 'service', risk: 'low',
     },
     {
+      id: 'echo.cli.capabilities.check', program: 'echo', command: 'capabilities check',
+      description: 'Call every action of echo serve, prove its refusals and print a JSON report',
+      access: 'read', runs: 'service', risk: 'low',
+    },
+    {
       id: 'echo.cli.serve', program: 'echo', command: 'serve',
       description: 'Serve the read-only CLI actions to local programs on 127.0.0.1',
       access: 'read', runs: 'service', risk: 'low',
