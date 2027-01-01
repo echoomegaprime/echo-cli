@@ -470,7 +470,11 @@ export class BuildRunner {
    const output=await this.command(e,{cmd:'vercel',args:['deploy','--yes'],projectEnv:{VERCEL_ORG_ID:plan.orgId!,VERCEL_PROJECT_ID:plan.projectId!}},signal);
    const url=output.match(/https:\/\/[a-z0-9.-]+\.vercel\.app\b/i)?.[0];
    if(!url)throw new BuildError(502,'Vercel exited successfully but returned no deployment URL; inspect CLI history before retrying');
-   this.status(e,'deployed','Vercel returned '+url+'; production health has not been asserted');result={target:'vercel',status:'deployed',url};
+   const message='Vercel returned '+url+'; production health has not been asserted';
+   // The preview server may have exited meanwhile; keep that failure and only record the address.
+   if(['running','deployed'].includes(e.build.status))this.status(e,'deployed',message);
+   else this.event(e,'deployed',message);
+   result={target:'vercel',status:'deployed',url};
   })();
   try{await e.task;return result;}catch(error){this.event(e,'deploy_failed','Vercel did not complete with a verified URL; inspect CLI history before retrying');throw error;}finally{e.task=undefined;e.controller=undefined;}
  }
