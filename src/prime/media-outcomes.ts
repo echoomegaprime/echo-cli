@@ -45,13 +45,19 @@ const AUTH=new RegExp(
  +'|invalid (?:api )?key|api key (?:is )?(?:invalid|missing|revoked)|failed to authenticate'
  +'|oauth|not signed in|sign-?in (?:expired|required)|token (?:expired|revoked)|scope required'
  +'|scope_forbidden|permission denied|elevenlabs_key_unavailable','i');
+/** The account has no money left, whatever HTTP status the provider sends with it. */
+const BILLING=new RegExp(
+ '\\bHTTP 402\\b|\\b402\\b.*(?:credit|payment)|insufficient (?:credit|funds|balance)'
+ +'|insufficient_quota|never purchased credits|payment required|exceeded your current quota'
+ +'|out of credits|billing (?:is )?(?:not enabled|disabled|required)|quota exhausted'
+ +'|billing hard limit has been reached|credit balance is too low|exhausted balance','i');
 /** Reads a failure text into a category. Order matters: a 402 inside an auth-looking sentence is still billing. */
 export function classifyOutcome(state:string,detail:string):{category:OutcomeCategory;callKind?:string}{
  if(state==='returned'||state==='submitted'||state==='ok')return {category:'ok'};
  const text=String(detail||'');
  const kind=/unsupported call_kind '([a-z][a-z0-9_]{1,60})'/i.exec(text);
  if(kind)return {category:'unsupported',callKind:kind[1].toLowerCase()};
- if(/\bHTTP 402\b|\b402\b.*(?:credit|payment)|insufficient (?:credits|funds|balance)|never purchased credits|payment required|exceeded your current quota|out of credits|billing (?:is )?(?:not enabled|disabled|required)|quota exhausted/i.test(text))return {category:'billing'};
+ if(BILLING.test(text))return {category:'billing'};
  if(AUTH.test(text))return {category:'auth'};
  if(/not implemented|\bHTTP 501\b|no handler for/i.test(text))return {category:'unsupported'};
  // One refused request value says nothing about the tool: it goes on to the categories below.
