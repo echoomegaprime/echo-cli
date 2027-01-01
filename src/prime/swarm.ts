@@ -49,7 +49,9 @@ export function parseSwarmConfig(value:unknown):SwarmConfig{
  return {baseUrl:new URL(baseUrl).origin,defaultBudget};
 }
 /** Field names whose text is a credential whatever it looks like; same rule as the tool results in code/tools/util.ts. */
-const NAMED_SECRET_KEY=/(?:password|secret|authorization|api[_-]?key|access[_-]?token)$/i;
+const NAMED_SECRET_KEY=new RegExp(
+ String.raw`(?:password|passphrase|secret|authorization|(?:api|private)[_-]?key`
+ +String.raw`|secret[_-]?(?:access[_-]?)?key|(?:access|refresh)[_-]?token)$`,'i');
 /** Recursively redacts every string and bounds depth, breadth and string length before anything reaches the browser. */
 export function sanitize(value:unknown,depth=0):unknown{
  if(typeof value==='string'){
@@ -71,6 +73,18 @@ export function sanitize(value:unknown,depth=0):unknown{
  return undefined;
 }
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
+const usable=(v:unknown):v is string=>typeof v==='string'&&v.trim()!=='';
+/**
+ * The worker's explanation of an error, redacted: plain text, a FastAPI validation list or an object.
+ * Only the explanation texts are read; a validation entry also repeats what the user sent.
+ */
+function explanation(raw:unknown):string|undefined{
+ if(typeof raw==='string')return redact(raw);
+ const texts=Array.isArray(raw)?raw.map(entry=>obj(entry).msg).filter(usable)
+  :[obj(raw).message,obj(raw).error].filter(usable).slice(0,1);
+ // Each text is redacted alone, so an open quote in one cannot hide a credential in the next.
+ return texts.slice(0,200).map(text=>redact(text)).join('; ')||undefined;
+}
 export interface SwarmRunStatus {runId:string;phase:string;done:boolean;result?:unknown;error?:string}
 export class SwarmClient {
  readonly config:SwarmConfig;private origin:URL;
@@ -117,8 +131,8 @@ export class SwarmClient {
    parsed=undefined;
   }
   if(!response.ok){
-   const raw=obj(parsed).detail??obj(parsed).error;
-   const detail=typeof raw==='string'?': '+redact(raw).slice(0,200):'';
+   const reason=explanation(obj(parsed).detail??obj(parsed).error);
+   const detail=reason===undefined?'':': '+reason.slice(0,200);
    throw new SwarmError(response.status===404?404:response.status<500?400:502,'Swarm worker answered HTTP '+response.status+detail);
   }
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new SwarmError(502,'Swarm worker returned an unrecognized response');

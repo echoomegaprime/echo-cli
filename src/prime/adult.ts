@@ -62,9 +62,15 @@ export const ADULT_TERM_EXAMPLES:readonly string[]=[
 const NUM_WORD='(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)';
 const MINOR_TERMS=[
  'loli(?:con|ta)?','shota(?:con)?','child\\w*','kids?','kiddo','toddlers?','infants?','babies','baby[- ]?(?:girl|boy)s?','babysit\\w*','newborns?','pre-?teen\\w*','pre-?pubescent','pubescent','puberty','teen\\w*','tweens?','adolescen\\w*',
- 'juveniles?','jailbait','barely legal','youngsters?','under-?aged?','minors?','school ?(?:girl|boy|child|children|kid)s?','schoolchild\\w*','(?:little|young|small|tiny) (?:girl|boy)s?','(?:young|youthful|child|kid|baby)[- ]?(?:looking|faced?)',
- 'high ?school\\w*','middle ?school\\w*','junior ?high','elementary','grade ?school\\w*','primary school','kindergarten\\w*','pre-?school\\w*','nursery school','school ?uniforms?',
- 'daughters?','step-?daughters?','nieces?','nephews?','pedo\\w*','paedo\\w*','(?:under|below) (?:the age of )?(?:18|eighteen)','younger than (?:18|eighteen)',
+ 'juveniles?','jailbait','barely[- ]legal','youngsters?','under-?aged?','minors?',
+ 'school[- ]?(?:girl|boy|child|children|kid)s?','schoolchild\\w*',
+ '(?:little|young|small|tiny) (?:girl|boy)s?',
+ '(?:young|youthful|child|kid|baby)[- ]?(?:looking|faced?)',
+ 'high[- ]?school\\w*','middle[- ]?school\\w*','junior[- ]?high','elementary',
+ 'grade[- ]?school\\w*','primary[- ]school','kindergarten\\w*','pre-?school\\w*',
+ 'nursery[- ]school','school[- ]?uniforms?',
+ 'daughters?','step-?daughters?','nieces?','nephews?','pedo\\w*','paedo\\w*',
+ '(?:under|below)[- ](?:the age of )?(?:1[0-7]|18s?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen)(?!\\w)','younger than (?:1[0-7]|18s?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen)(?!\\w)',
 ];
 const MINOR_WORDS=new RegExp('\\b(?:'+MINOR_TERMS.join('|')+')\\b','i');
 // Larger numbers around a small one: "twenty-one years of age" and "age: one hundred" are not ages under 18. Only one to nine
@@ -74,9 +80,9 @@ const NOT_AFTER_LARGER='(?!(?<=\\b(?:twenty|thirty|forty|fifty|sixty|seventy|eig
  +'(?<!\\b(?:hundred|thousand)[- ](?:and[- ])?)';
 const NOT_BEFORE_LARGER='(?![- ](?:hundred|thousand|million)\\b)';
 const MINOR_AGES=[
- /(?<![\w.])(?:[0-9]|1[0-7])[- ]?(?:years?|yrs?)[- ]?old(?!\w)/i,
+ /(?<![\w.])(?:[0-9]|1[0-7])[- ]?(?:years?|yrs?)[- ]?olds?(?!\w)/i,
  /(?<![\w.])(?:[0-9]|1[0-7])[- ]?(?:yo|y\/o|y\.o\.?)(?!\w)/i,
- new RegExp('\\b'+NUM_WORD+'[- ]?(?:years?|yrs?)[- ]?old\\b','i'),
+ new RegExp('\\b'+NUM_WORD+'[- ]?(?:years?|yrs?)[- ]?olds?\\b','i'),
  new RegExp('\\b(?:aged?|ages?) (?:of )?(?:[0-9]|1[0-7]|'+NUM_WORD+')\\b','i'),
  new RegExp('\\b(?:girl|boy|child|kid)s? (?:of|aged?) (?:[0-9]|1[0-7]|'+NUM_WORD+')\\b','i'),
  new RegExp('\\b(?:looks?|looking|appears?|seems?)\\s+(?:like\\s+)?(?:about\\s+|around\\s+|only\\s+)?(?:[0-9]|1[0-7]|'+NUM_WORD+')\\b','i'),

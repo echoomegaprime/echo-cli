@@ -4,12 +4,15 @@
  */
 import Conf from 'conf';
 
+/** The output formats the CLI can print; any other word is rejected. */
+export const OUTPUT_FORMATS = ['json', 'table', 'text'] as const;
+
 export interface EchoConfig {
   apiKey: string;
   gatewayUrl: string;
   defaultDomain: string;
   defaultPersonality: string;
-  outputFormat: 'json' | 'table' | 'text';
+  outputFormat: (typeof OUTPUT_FORMATS)[number];
   verbose: boolean;
 }
 

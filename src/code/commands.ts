@@ -5,6 +5,7 @@ import { appendAuditEvent, makeEvent } from './events.js';
 import type { AuditResult, CodeEvent } from './events.js';
 import { createInterface } from 'node:readline';
 import { createInterface as createPrompt } from 'node:readline/promises';
+import type { Interface as Prompt } from 'node:readline/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { SessionStore, previewProposal } from './sessions.js';
@@ -19,6 +20,7 @@ import type { ContinuityInvoker } from './continuity.js';
 import { dispatchMcp } from './mcp.js';
 import { collectOwnerReadiness, ownerContracts } from './owners.js';
 import type { RpcRequest } from './mcp.js';
+import { finisherArgs, runFinisher } from './finisher.js';
 
 interface Options { workspace: string; stateDir: string; model: string; endpoint: string; steps: string; session?: string; mode: TaskMode; provider?: ModelId }
 /** The one place the CLI builds its Model: qwen = local Ollama (flags as before), claude/gpt/grok = that vendor's own CLI, no fallback. */
@@ -64,6 +66,24 @@ function audited<T>(store: SessionStore, operation: CodeEvent['operation'], sess
   finally { record(succeeded ? 'operation_completed' : 'operation_failed', succeeded ? 'succeeded' : 'failed'); }
 }
 
+/** Handles a /finisher line typed in the chat; false means the line is not one. */
+async function finisherLine(prompt: Prompt, line: string): Promise<boolean> {
+  let shown = '\n';
+  const write = (text: string) => { shown = text; process.stdout.write(text); };
+  let args: string[] | undefined;
+  try { args = finisherArgs(line); }
+  catch (error) { write(`${(error as Error).message}\n`); return true; }
+  if (!args) return false;
+  const abort = new AbortController(), onInterrupt = () => abort.abort();
+  // The open prompt turns Ctrl+C into its own event; once Ctrl+D closed it, the signal arrives.
+  prompt.on('SIGINT', onInterrupt); process.on('SIGINT', onInterrupt);
+  try { await runFinisher(args, { write, signal: abort.signal }); }
+  finally { prompt.off('SIGINT', onInterrupt); process.off('SIGINT', onInterrupt); }
+  // The next prompt clears the line it is written on, so an unfinished line is ended first.
+  if (!shown.endsWith('\n')) write('\n');
+  return true;
+}
+
 export function registerCodeCommands(code: Command, integrations: { continuityInvoke?: ContinuityInvoker } = {}): void {
   registerPrimeCommands(code);
   code.description('ECHO Code — local inference, source inspection, reviewed edits and resumable sessions');
@@ -90,7 +110,8 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
         output(result); if (!['completed', 'pending_approval'].includes(result.status)) process.exitCode = 2;
       } finally { process.off('SIGINT', onInterrupt); }
     });
-  common(code.command('chat').description('Interactive local conversation; use /exit to finish'))
+  common(code.command('chat')
+    .description('Interactive local conversation; use /finisher for the Finisher, /exit to finish'))
     .option('--model <name>', 'Installed local Ollama model', process.env.ECHO_CODE_MODEL || 'qwen2.5-coder:7b')
     .option('--endpoint <origin>', 'Loopback Ollama origin', 'http://127.0.0.1:11434')
     .addOption(new Option('--mode <mode>', 'Mode for every turn in this chat invocation').choices(['read-only', 'propose']).default('read-only'))
@@ -105,6 +126,7 @@ export function registerCodeCommands(code: Command, integrations: { continuityIn
       output({ sessionId: s.id, mode: opts.mode, approval: 'Edits remain staged; inspect with show and apply with approve in a separate invocation.' });
       try { for (;;) {
         const text = await prompt.question('ECHO > '); if (text.trim() === '/exit') break; if (!text.trim()) continue;
+        if (await finisherLine(prompt, text)) continue;
         output(await runTurn({ workspace, store, sessionId: s.id, model, prompt: text, mode: opts.mode }));
       } } finally { prompt.close(); }
     });
