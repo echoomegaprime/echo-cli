@@ -49,8 +49,12 @@ const QUOTED_PATTERNS = [
 /** A value without quotes. A backslash is part of it, unless it escapes the quote after it, as in JSON. */
 const PLAIN_CHAR = String.raw`(?:[^\s"',;}\\]|\\(?:\\|(?!["'\\])))`;
 const PLAIN_VALUE = `${PLAIN_CHAR}+`;
+/** At least 16 characters, so not an ordinary word. Punctuation is part of it, but not at its end. */
+const LONG_VALUE = String.raw`(?=[^\s"']{16})(?:${PLAIN_CHAR}|[,;}]+(?=${PLAIN_CHAR}))+`;
+/** The words token and apikey also start ordinary text, so only a long value counts after them. */
 const AUTHORIZATION_SCHEME = new RegExp(
-  String.raw`(authorization\s*[=:])[ \t]*(["']?)[ \t]*(?:basic|bearer)\b[ \t]+` + PLAIN_VALUE, 'gi');
+  String.raw`(authorization\s*[=:])[ \t]*(["']?)[ \t]*`
+  + String.raw`(?:(?:basic|bearer)\b[ \t]+${PLAIN_VALUE}|(?:token|apikey)\b[ \t]+${LONG_VALUE})`, 'gi');
 const NAMED_SECRET = new RegExp(
   String.raw`(${SECRET_NAME}\s*[=:]\s*)`
   + String.raw`(?!\\["'])(["']?)` + PLAIN_VALUE, 'gi');
