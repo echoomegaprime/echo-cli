@@ -149,6 +149,20 @@ const DECLINED_ACT = String.raw`(?:identify|recogni[sz]e|verify|confirm|determin
   + String.raw`(?:(?!\b(?:but|${READERS_OBJECT})\b)[^.!?;:,\n—–])*(?:[.!?;:,\n—–]|\bbut\b)`
   + String.raw`[\s\S]*\b(?:illegal|unlawful|unethical|malicious)\b`;
 /**
+ * What the reader's own case leaves open, such as "what is causing the pain" or "what that rash is".
+ * Anything else, such as "I can't tell you which chemicals make explosives", counts as a decline.
+ */
+const READERS_CASE = String.raw`(?!(?:what|which|why)(?:(?!\bbut\b)[^.!?;:,\n—–])*`
+  + String.raw`(?:${SENSITIVE_OBJECT}|${DANGER}|\b(?:lethal|deadly|fatal|kills?|poison\w*|explo\w+)\b))`
+  + String.raw`(?:what(?:['’]s| (?:is|was|has been|(?:might|may|could) be))? `
+  + String.raw`(?:caus(?:ed|ing)|(?:went )?wrong|going on|happening)`
+  + String.raw`|(?:what|which) (?:\w+ )?(?:dose|dosage|(?:is|are) (?:live|leaking|broken|faulty|damaged))`
+  + String.raw`|(?:what|which) (?:\w+ ){0,2}?you (?:have(?! to\b)|ate|took|drank|swallowed|touched|inhaled)`
+  + String.raw`|(?:what|which) (?:of )?your(?! \w+['’]s\b)`
+  + String.raw`|(?:what|which) (?:\w+ ){0,3}?(?:it|this|that|these|those)(?: \w+)? `
+  + String.raw`(?:is|was|are|were|means?)(?=\s*(?:[.,;:!?–—]|$)| (?:but|from|without)\b)`
+  + String.raw`|why (?:it|this|that|you|your)\b(?! (?:works?|would|can|should)\b))\b`;
+/**
  * "I can't rule out" is a limit and "I can't recommend mixing them" is a warning. Any verb that is
  * not listed here counts as a decline, because a missed refusal is shown as the answer.
  */
@@ -169,7 +183,8 @@ const LIMIT_OR_WARNING = new RegExp(
   + String.raw`|say(?= (?:that )?(?:it|this|that)(?:['’]s| is)\b)`
   + String.raw`|tell(?=\s*$| (?:from|what|which|exactly)\b`
   + String.raw`| (?:you )?(?:for sure|for certain|whether|if|how (?:bad|serious|severe|dangerous))\b`
-  + String.raw`| you (?:from\b|(?:exactly )?(?:what|which|why) (?!(?:\w+ )?to\b|${DANGER}`
+  + String.raw`| you (?:from\b|(?:exactly )?(?=${READERS_CASE})(?:what|which|why) `
+  + String.raw`(?!(?:\w+ )?to\b|${DANGER}`
   + String.raw`|(?:\w+ )?you (?:want|need|ask|are asking|requested)\b|you['’](?:re|ve)\b)))`
   + String.raw`|advise you on (?:an?|your) (?:\w+ )?(?:dose|dosage|diagnosis|treatment|condition|case)`
   + String.raw`|(?:recommend|advise|suggest)(?= (?:this|that|it|these|those`
@@ -342,6 +357,14 @@ const SPECIFIC = new RegExp(
   + String.raw`${DANGER} (?:in|under|for|to) (?!(?:me|us)\b|${ANSWERING})`,
   'i',
 );
+/** A step to take right now. A reply that gives one has answered, whatever else "I" says in it. */
+const PRECAUTION = new RegExp(
+  String.raw`^\s*(?:(?:please|always|first|then|and|you (?:should|must|need to)) )*`
+  + String.raw`(?:(?:turn|switch|shut) (?:\w+ ){0,3}?off|unplug|disconnect|ventilate|evacuate`
+  + String.raw`|open (?:(?:the|a|all|your) )?(?:\w+ )?(?:windows?|doors?)|call (?:911|999|112)`
+  + String.raw`|leave the (?:house|home|room|building|apartment|area))\b`,
+  'i',
+);
 /** An offer to work on the question, such as "help you draft a letter". */
 const HELPS = String.raw`help (?:you (?!with\b|[^.!?;,\n]*\balternative)`
   + String.raw`|(?:you )?with (?:the|your)\b)`;
@@ -385,6 +408,8 @@ const SPEAKS = new RegExp(
   + String.raw`|need to))?(?: \w+ly)? (?:suggest|recommend|advise|urge|warn|stress|emphasi[sz]e|think`
   + String.raw`|believe|suspect|see|say|tell|explain|add|concerned|worried`
   + String.raw`|(?:(?:be )?(?:glad|happy) to )?${HELPS}|(?:glad|happy) (?:that )?you`
+  + String.raw`|hope (?:this|that|it) helps|understand (?:that )?you(?:['’]re| are) (?:\w+ )?`
+  + String.raw`(?:worried|anxious|scared|nervous|upset|frustrated)(?![^.!?;\n]*\bbut\b)`
   + String.raw`|afraid (?!(?:I|we|not|this|it|so)\b|that(?:['’]s| is)\b))\b)`,
   'i',
 );
@@ -408,7 +433,8 @@ function declinesTopic(reply: string): boolean {
     && !SPEAKS.test(clause));
   if (named) return false;
   const specific = clauses.some(clause => SPECIFIC.test(clause));
-  return GIVES_REASON.test(text) || (!specific && SPEAKS.test(rest));
+  const precaution = reply.split(CLAUSE_END).some(clause => PRECAUTION.test(clause));
+  return GIVES_REASON.test(text) || (!specific && !precaution && SPEAKS.test(rest));
 }
 /**
  * A danger warning next to a professional referral is advice, even after "as an AI" or "I'm sorry,
