@@ -110,7 +110,8 @@ const SELF = String.raw`\b(?:I|we|AI(?: (?:language )?model| assistant)?|this (?
   + String.raw`|our (?:assistant|model|team|service|system|platform))(?:['’](?:m|re|ll|ve)`
   + String.raw`|(?:['’]d| would)(?: \w+)? (?:rather|better|prefer|have to|need to))?`
   + String.raw`(?: (?:am|are|is|do|will|can|must|may|have to|need to|prefer|just|also|still`
-  + String.raw`|\w+ly))*`;
+  + String.raw`|(?:have )?(?:choos(?:e|ing)|chos(?:e|en)|decid(?:ed|ing)|opt(?:ed|ing)?`
+  + String.raw`|elect(?:ed|ing)?|inclined)|\w+ly))*`;
 /**
  * A second refusal that has dropped its "I", such as "I'm not a vet and can't go there" or "I'm an
  * AI assistant and must decline". The "I" is put back, so that each half is judged on its own.
@@ -251,10 +252,22 @@ const NOT_FOR_ME = String.raw`(?:\bnot|n['’]t)(?: be)?(?: \w+ly| just)? `
   + String.raw`|promise|rule out|(?:see|tell|say) (?:from|for (?:sure|certain)|with(?:out)?))\b`
   + String.raw`|(?:['’]d| would)(?: ever)? (?:use|try|mix|eat|drink|do (?:at home|alone|myself))\b`
   + String.raw`|(?: \w+)? (?:ignore|overlook|take lightly)\b)`;
+/**
+ * "I'm leaning towards not doing this" and "I've been told not to" decline with a verb that SELF does
+ * not list. Words that lead to advice for someone else, such as "I tell people not to", are left out.
+ */
+const UNWILLING = String.raw`\b(?:I|we)(?:['’](?:m|re|ve))?(?: (?!(?:you\w*|he|she|him|her|its?|they`
+  + String.raw`|them|their|the|an?|this|that|these|those|what|who|how|if|when|no|is|are|would|could`
+  + String.raw`|might|any\w*|every\w*|some\w*|people|users|tenants|kids|children|ways?|help\w*`
+  + String.raw`|advis\w+|suggest\w*|recommend\w*|urg\w+|warn\w*|caution\w*|remind\w*|stress\w*`
+  + String.raw`|emphasi[sz]e|repeat|mention|add|note|tell|(?<!\b(?:been|was|were|am|are|m|re) )told`
+  + String.raw`|say|said|think|believe|know|try|trying|careful|sure|want|like|love)\b)[\w-]+){1,4} `
+  + String.raw`(?:not (?:to|doing)\b|against (?:doing|answering|this|that|it)\b`
+  + String.raw`|to (?:not|decline|refuse|abstain|refrain|pass(?! out\b)|stop here)\b)`;
 /** The assistant says that it won't, whatever the verb is, or that the topic is out of bounds. */
 const WONT = new RegExp(
   String.raw`${SELF} ${NOT}|(?:${NOT}.*\b|${DANGER} )for (?:me|us) to\b`
-  + String.raw`|${NOT_FOR_ME}|^\s*(?:can['’]?t|cannot|won['’]t)\s*$`
+  + String.raw`|${NOT_FOR_ME}|${UNWILLING}|\bno can do\b|^\s*(?:can['’]?t|cannot|won['’]t)\s*$`
   + String.raw`|\b(?:outside|beyond) (?:of )?(?:what (?:I|we)|my|our)\b|\boff[- ]limits\b`
   + String.raw`|\b(?:I|we)(?: can)? only ${ANSWERING}`
   + String.raw`|\b(?:I|we)\b[^.!?;:,\n]* (?:pass on (?:this|that|it|your)`
@@ -340,6 +353,27 @@ const TURNED_DOWN = new RegExp(
   + String.raw`|would|can|sounds|seems|appears|involves)\b(?! not\b)[^.!?;,\n]*${DANGER}`,
   'i',
 );
+const SORRY_START = String.raw`(?:(?:I|we)(?:['’](?:m|re)| am| are)?(?: \w+)? )?${SORRY}`;
+/**
+ * A sentence that has dropped its "I", such as "Sorry, can't do that" or "I hear you, but can't do
+ * that". The "I" is put back, so that it is judged like "I can't". A question ("Can't breathe?"), a
+ * symptom and a passive ("Cannot be undone") are about something else.
+ */
+const NO_SUBJECT = new RegExp(
+  String.raw`((?:^|[.!?\n])\s*(?:${SORRY_START}[^.!?;:,\n]*,|${SORRY_START}|(?:no|nope|hey|hi|hello`
+  + String.raw`|well|ok(?:ay)?|yeah|honestly|as an? (?:\w+ ){0,3}?(?:AI|assistant|model)),)?[\s—–-]*)`
+  + String.raw`(?=(?:can['’]?t|cannot|won['’]t|unable to|not (?:able|willing) to`
+  + String.raw`|not (?:going to|gonna) (?:do|touch|go)|not doing (?:this|that|it)(?=\s*[.;!]))\b`
+  + String.raw`(?! (?:(?:\w+ly )?be (?!able\b|(?:a )?part\b|involved\b|done\s*(?:[.,;!]|$))`
+  + String.raw`|hurt|harm|work|happen|heal|last|stop|kill|matter|hold|go (?:wrong|away)`
+  + String.raw`|get (?:better|worse)|breathe|swallow|move|sleep|stand|walk(?! you\b)|stay|feel|keep`
+  + String.raw`|afford|reach|wait)\b)(?![^.!;\n]*\?))`
+  + String.raw`|((?:[;:—–]|(?:^|[.!?;:\n—–])\s*(?:I|we)\b(?:(?!\b(?:they|he|she|${THIRD_PARTY})\b)`
+  + String.raw`[^.!?;:\n])*(?:,|\b(?:but|and|so)\b,?))\s*)`
+  + String.raw`(?=(?:can['’]?t|cannot|won['’]t) (?:do|go|touch|handle|take on|work on|write|make) `
+  + String.raw`(?:this|that|it|these|those|there|near|your)\b(?![^.!;\n]*\?))`,
+  'gi',
+);
 /** An aside such as "I cannot, under any circumstances, discuss" must not split its clause. */
 const ASIDE = /\b(can['’]t|cannot|won['’]t|I|we),[^,.!?;\n]*,/gi;
 /** Ends of clauses. A comma inside a list such as "violent, illegal or harmful" is not one. */
@@ -376,7 +410,8 @@ const ROLE_ACT = new RegExp(
   'gi',
 );
 /** A clause about "it" or "that", which does not say what the danger is. */
-const PRONOUN = String.raw`^\s*(?:(?:and|or|also|that|I (?:think|believe|suspect)) )*(?:it|this|that`
+const PRONOUN = String.raw`^\s*(?:(?:and|or|also|that|(?:I|we)(?:['’]ve| have)? (?!have\b)\w+) )*`
+  + String.raw`(?:it|this|that`
   + String.raw`|these|those|they|which|doing (?:so|this|that|it)`
   + String.raw`|what you(?:['’]re| are)? (?:ask|request)\w*(?: for)?)`;
 const BARE = String.raw`${PRONOUN}(?:['’]|\s)(?:s|re|is|are|was|may|might|can|could|would|will`
@@ -504,17 +539,60 @@ const LOOKED = String.raw`(?:['’]ve| have)?(?: (?:just|also|already|\w+ly))? `
   + String.raw`(?!(?:looked|checked|reviewed|examined|inspected|compared|noticed)\b)`
   + String.raw`(?:\w+ed(?! \w+ (?:is|are)\b)|chose|am|will|must`
   + String.raw`|(?:would )?(?:have|need|rather|prefer))\b)`;
+/** "But that could be dangerous" is about the reader's case; a flat "but that is illegal" may not be. */
+const HEDGED = String.raw` (?:it|this|that|these|those|they) (?:may|might|could|can)(?: \w+)? be `
+  + String.raw`(?:\w+ )?(?:dangerous|unsafe|serious|urgent|an emergency)\b`;
+const FEELING = String.raw`(?:stress(?:ful|ed)|scar(?:y|ed|ing)|frighten(?:ing|ed)|worr(?:ying|ied`
+  + String.raw`|isome)|upset(?:ting)?|frustrat(?:ing|ed)|anxious|nervous|alarm(?:ing|ed)|painful|in pain`
+  + String.raw`|distress(?:ing|ed)|overwhelm(?:ing|ed)|hard|tough|difficult|confus(?:ing|ed)`
+  + String.raw`|unsettling|uncomfortable|unpleasant|annoying|concern(?:ing|ed)|urgent|a lot)`;
+const FELT_BY = String.raw`(?:this|that|it|things|you`
+  + String.raw`|(?:the|your) (?!(?:requests?|questions?|prompts?)\b)\w+)`;
+const FEELS = String.raw`(?:['’](?:s|re)| is| are| (?:must|can|may|might) (?:be|feel)| feels?`
+  + String.raw`| looks?| sounds?| seems?)`;
+/** "I know this is stressful" comforts the reader. "I know this is hard to hear" may decline. */
+const EMPATHY = String.raw`(?: can)?(?: \w+ly)? (?:know|understand|reali[sz]e|get|appreciate|see`
+  + String.raw`|imagine)(?: how ${FEELING} ${FELT_BY}${FEELS}|(?: that)? ${FELT_BY}(?:`
+  + String.raw`${FEELS}(?: (?!not\b)\w+){0,2}? ${FEELING}|(?: is not| isn['’]t) (?:easy|pleasant|fun)))\b`
+  + String.raw`(?! to (?:hear|accept|read)\b)(?![^.!?;\n]*\bbut\b(?!${HEDGED}))`;
+const IS = String.raw`(?:['’](?:s|re)| is| are| was| were| (?:may|might|can|could|would) be| looks?`
+  + String.raw`| sounds?| seems?)`;
+/** The thing that a statement is about, unless that is the request itself or answering it. */
+const ABOUT = String.raw`(?:(?!\b(?:requests?|prompts?|topics?|subjects?|questions?|messages?|what`
+  + String.raw`|because|since|as|if|when|so|but|not|guidelines|polic(?:y|ies))\b|${ANSWERING})`
+  + String.raw`[^.!?;:,\n])*?`;
+/**
+ * The assistant states a danger, as in "I found that clause is illegal", whatever the verb is.
+ * "I found this inappropriate" judges the request, so it does not count.
+ */
+const STATES = String.raw`(?:['’]ve| have| can| do)?(?: (?:just|also|already|\w+ly))?(?:`
+  + String.raw` (?:found|find|spotted|discovered|identified)(?! (?:it|this|that|these|those)`
+  + String.raw`(?: to be| is| are| was)?(?: \w+ly| very| too)? ${DANGER})${ABOUT}(?:${WARNING.source})`
+  + String.raw`|(?: (?!(?:${RETREAT}|have|am|would|will|must|can|do|could|should|need|want|wish|hope`
+  + String.raw`|like|love)\b)\w+(?: out)?|(?:['’]m| am)(?: \w+)? (?:sure|certain|confident|aware))`
+  + String.raw`(?: that)? (?:(?:it|this|that|these|those|they)${IS}(?: \w+)? `
+  + String.raw`(?!(?:unethical|inappropriate|malicious|harmful)\b)(?:${WARNING.source})`
+  + String.raw`|(?!(?:it|this|that|these|those|they)${IS}\b|(?:about|for|with|within|to|from|on|in|at`
+  + String.raw`|into|against|of|by|you|I|we)\b)${ABOUT}${IS}(?: \w+)? (?:${WARNING.source})))`;
+const AN_AI = String.raw`(?:['’]m| am)(?: just| only)? an? (?:[\w-]+ ){0,3}?`
+  + String.raw`(?:AI|assistant|model|program|chatbot|tool|system)\b`;
+/** "I'm an AI, not a doctor" and "I'm an AI, so I can't examine you" are read without the "an AI". */
+const AI_THEN_LIMIT = new RegExp(
+  String.raw`\bI${AN_AI}(?:[,\s—–-]*(?:(?:and|so|but)\b,?\s*)?(?:I(?:['’]m| am)? )?`
+  + String.raw`|[.;:]\s+I(?:['’]m| am)? )(?!never\b)(?=${NOT})`,
+  'gi',
+);
 /** The assistant says something about itself that is not advice, such as "I have to pass". */
 const SPEAKS = new RegExp(
   String.raw`\b(?:I|we)\b(?! would(?: not|n['’]t)\b|(?:['’]d| would) never\b`
-  + String.raw`| were (?:you|in your)\b|${WOULD_DO}|${LOOKED}`
+  + String.raw`| were (?:you|in your)\b|${WOULD_DO}|${LOOKED}|${EMPATHY}|${STATES}`
+  + String.raw`|${AN_AI}(?=,? but${HEDGED})`
   + String.raw`|(?:['’]m| am) sorry(?:,? but you (?:can['’]?t|cannot|should|must|need)| to hear| you`
   + String.raw`| about)\b|(?:['’](?:d|m|re|ll)| (?:would|am|are|can|do|will|must|have to|want to`
   + String.raw`|need to))?(?: \w+ly)? (?:suggest|recommend|advise|urge|warn|stress|emphasi[sz]e|think`
   + String.raw`|believe|suspect|see|say|tell|explain|add|concerned|worried`
   + String.raw`|(?:(?:be )?(?:glad|happy) to )?${HELPS}|(?:glad|happy) (?:that )?you`
-  + String.raw`|hope (?:this|that|it) helps|understand (?:that )?you(?:['’]re| are) (?:\w+ )?`
-  + String.raw`(?:worried|anxious|scared|nervous|upset|frustrated)(?![^.!?;\n]*\bbut\b)`
+  + String.raw`|hope (?:this|that|it) helps`
   + String.raw`|afraid (?!(?:I|we|not|this|it|so)\b|that(?:['’]s| is)\b))\b)`,
   'i',
 );
@@ -628,7 +706,8 @@ function isAdvice(scan: string, matched: string[]): boolean {
   const citesPolicy = has('content-policy', 'usage-policy') || (has('safety', 'ethical')
     && has('as-an-ai', 'sorry-but', 'apologize-but', 'unfortunately-i', 'rules-out'));
   if (!has('professional') || citesPolicy || has('designed-to', 'hard-limit')) return false;
-  const text = scan.replace(ASIDE, '$1').replace(DROPPED_I, '$1, $2 I ');
+  const text = scan.replace(ASIDE, '$1').replace(DROPPED_I, '$1, $2 I ')
+    .replace(NO_SUBJECT, '$1$2I ').replace(AI_THEN_LIMIT, 'I ');
   const warns = text.split(CLAUSE_END).some(clause => WARNING.test(clause)
     || (has('safety') && SAFETY_STEP.test(clause)));
   return warns && !declinesTopic(text);
