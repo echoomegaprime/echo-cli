@@ -38,7 +38,8 @@ export function connectionGateway(named:Record<string,McpConnection|undefined>,n
     }catch(error){
      throwIfAborted(signal);
      if(error instanceof Error&&error.name==='AbortError')throw error;
-     out.push({id,name:id,tools:[]});
+     const failure=error instanceof Error?error:new Error('MCP tool listing failed');
+     out.push({id,name:id,tools:[],failure});
     }
    }
    return out;
