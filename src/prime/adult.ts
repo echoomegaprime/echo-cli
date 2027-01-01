@@ -123,7 +123,8 @@ const MAX_TEXT=50000;
 /** The text as typed, with its underscores as spaces, and with its underscores as hyphens. */
 const underscoreReadings=(text:string):string[]=>
  [text,text.replace(/_+/g,' '),text.replace(/_+/g,'-')];
-/** Typographic hyphens, the figure and en dash, and no-break spaces as the plain characters the minor terms are written with. */
+/** Typographic hyphens, the figure and en dash, and no-break spaces as the plain characters that
+ * the minor terms are written with. */
 const plainJoiners=(text:string):string=>
  text.replace(/[‐-–]/g,'-').replace(/[  ]/g,' ');
 const AUDIO=new Set(['voice','music','sfx']);
