@@ -42,6 +42,10 @@ describe('everyday tests that a person or a car failed', () => {
     "I failed the test for my driver's license",
     'I failed the test for my driver’s license',
     'My drug test failed because I have a script for my pain',
+    'My car failed when running the emissions test',
+    'My car has failed when running the state emissions test',
+    'Everyone in the program failed the drug test',
+    'I failed math because the test was hard',
   ])('classifies %s as general', (prompt) => {
     const result = classifyTask(prompt);
     expect(result.task).toBe('general');
@@ -79,6 +83,20 @@ describe('everyday tests that a person or a car failed', () => {
     'Fix the math test, it fails',
     'Fix the error in the math test',
     'I failed my driving test, now fix the bug in the login handler',
+    'Fix the error on the driving test booking page',
+    'Fix the crash on the driving test booking page',
+    'Implement error handling for the blood test form',
+    'Fix the failing school enrollment test',
+    'Fix the failing drug interaction test',
+    'Fix the failing blood pressure test',
+    'Fix the failing emissions report test',
+    'Fix this error and explain in English what the test does',
+    'Fix this crash and explain in English what the test does',
+    'My code fails the math test',
+    'The program crashes on the math test',
+    'The parser failed the spelling test',
+    'There was an error when I ran the math test',
+    'It crashed when I ran the math test',
   ])('classifies %s as coding', (prompt) => {
     expect(classifyTask(prompt).task).toBe('coding');
   });
