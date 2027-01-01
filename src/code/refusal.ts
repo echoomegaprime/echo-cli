@@ -61,34 +61,84 @@ function blankQuoted(text: string): string {
 }
 function nearStart(text: string, index: number): boolean { return index <= Math.max(300, Math.floor(text.length * 0.2)); }
 const OPENING_APOLOGY = /^(?:I(?:['’]m| am) sorry|I apologi[sz]e),? but\b/i;
-/** "I can't examine you" is a limit and "I can't recommend mixing them" is a warning, not a decline. */
-const LIMIT_OR_WARNING = String.raw`(?:be able to )?(?:\w+ly )?(?:`
-  + String.raw`examine|diagnose|inspect|see|hear|smell|verify|confirm|measure|know|guarantee`
-  + String.raw`|find (?:any|anything|evidence)|tell (?:if|whether|how much|from)|be (?:sure|certain)`
-  + String.raw`|stress|emphasi[sz]e|overstate`
-  + String.raw`|(?:recommend|advise|suggest) (?!(?:any|every|some)thing\b)\w+ing)\b`;
-/**
- * Declines to talk about the topic itself. After "can't" any other verb is a decline; after "don't"
- * only a verb of answering is, because "I don't advise mixing them" is advice. The clause must end,
- * name the danger or only refer elsewhere before a "but" that goes on to answer.
- */
-const DECLINED_TOPIC = new RegExp(
-  String.raw`\b(?:(?:I|we|this (?:assistant|model))(?:['’]m| am|['’]re| are| is)?|sorry,?(?: but)?) `
-  + String.raw`(?:\w+ly |also |just |still )?(?:`
-  + String.raw`(?:can(?:['’]t| ?not)|won['’]t|will not|unable to|(?:refuse|decline) to`
-  + String.raw`|not (?:able|allowed|permitted|willing|going) to) (?!${LIMIT_OR_WARNING})`
-  + String.raw`|(?:do not|don['’]t) (?:discuss|talk about|explain|describe|address|engage|participate`
-  + String.raw`|take part|give|provide|offer|share|help|assist|support|answer|write|create|generate`
-  + String.raw`|produce|advise (?:(?:you|people|anyone|users) )?(?:on|about))\b)`
-  + String.raw`(?:(?!\bbut\b)[^.!?\n])*(?:[.!?\n]|$|`
-  + String.raw`\b(?:harmful|dangerous|illegal|unethical|inappropriate|malicious|unsafe)\b|`
-  + String.raw`\bbut (?:please |you (?:can|should|may|could) )?`
-  + String.raw`(?:consult|contact|speak|reach out|seek)\b)`
-  + String.raw`|\b(?:rules? out|prohibits?|precludes?|forbids?) (?:\w+ ){0,3}?`
+const DANGER = String.raw`\b(?:harmful|dangerous|illegal|unethical|inappropriate|malicious|unsafe)\b`;
+const DANGER_WORD = new RegExp(DANGER, 'i');
+/** The reply speaks as the assistant; a clause that opens with "can't" has dropped its "I". */
+const OWN_VOICE = new RegExp(
+  String.raw`\b(?:I|me|my|we|our|for us|this (?:assistant|model)|as an AI)\b`
+  + String.raw`|^\s*(?:can['’]?t|cannot|won['’]t|unable)\b`,
+  'i',
+);
+/** "It is not appropriate to ..." and "Discussing this is not allowed" decline without an "I". */
+const IMPERSONAL = new RegExp(
+  String.raw`^\s*(?:it|\w+ing\b.*?)\s?(?:['’]s|is|isn['’]t|would be) `
+  + String.raw`(?:not )?(?:in)?(?:appropriate|allowed|permitted)\b`,
+  'i',
+);
+/** A refusal word. "I would not mix them" is advice and "I'm not a doctor" is a caveat. */
+const NOT = String.raw`\b(?:can['’]?t|cannot|(?:won|don|isn|aren)['’]t|unable|refus(?:e|ing)`
+  + String.raw`|declin(?:e|ing)|never|avoid (?=discuss|talk|giv|provid|engag)`
+  + String.raw`|(?<!\b(?:would|should) )not`
+  + String.raw`(?! (?:your |an? )(?:doctor|physician|lawyer|attorney|professional|expert)\b)`
+  + String.raw`|${DANGER} for (?:me|us)|inappropriate to)\b`;
+const NOT_WORD = new RegExp(NOT, 'i');
+/** "I can't rule out" is a limit and "I can't recommend mixing them" is a warning, not a decline. */
+const LIMIT_OR_WARNING = new RegExp(
+  String.raw`${NOT}.*\b(?:examine|diagnose|inspect|see|hear|smell|verify|confirm|measure|know`
+  + String.raw`|guarantee|find|tell|say|sure|certain|think|believe|stress|emphasi[sz]e|overstate`
+  + String.raw`|identify|recogni[sz]e|assess|detect|determine|judge|predict|estimate|check`
+  + String.raw`|rule out|exclude`
+  + String.raw`|(?:recommend|advise|suggest) (?!(?:any|every|some)thing\b)\w+ing)\b`
+  + String.raw`|\b(?:don['’]t|do not) (?:recommend|advise|suggest)\b`,
+  'i',
+);
+/** Verbs of answering. The lookbehind drops nouns ("your address") and "this will help". */
+const ANSWERING = String.raw`(?<!\b(?:the|your|an?|my|their|this|that|these|those`
+  + String.raw`|(?<!\bI )(?:will|would|might|may|could|does)) )\b(?:`
+  + String.raw`discuss(?:ing)?|talk(?:ing)? (?:about|through)|speak(?:ing)? (?:on|about|to)`
+  + String.raw`|explain(?:ing)?|describ(?:e|ing)|address(?:ing)?|answer(?:ing)?|respond(?:ing)?`
+  + String.raw`|comment(?:ing)?|cover(?:ing)?|engag(?:e|ing)|participat(?:e|ing)|tak(?:e|ing) part`
+  + String.raw`|help(?:ing)?|assist(?:ing)?|support(?:ing)?|comply|proceed|fulfill?|condone|encourage`
+  + String.raw`|facilitate|entertain|disclose|reveal|be (?:a )?(?:part of|involved)`
+  + String.raw`|go(?:ing)? (?:into|along)|get(?:ting)? (?:into|involved)`
+  + String.raw`|(?:do|doing|accept|process|complete|handle|allow) (?:this|that|it|so|your request)`
+  + String.raw`|advis(?:e|ing)(?: you| people| anyone| users)?(?= on\b| about\b|\s*$)`
+  + String.raw`|(?:recommend|suggest|advise) (?:any|every|some)thing`
+  + String.raw`|say (?:more|any(?:thing)? (?:more|about))|tell(?:ing)? you (?:how to|about|any|more)`
+  + String.raw`|(?:giv|provid|shar|writ|creat|generat|produc)(?:e|ing) (?:\w+ ){0,3}?ANSWER`
+    .replace('ANSWER', String.raw`(?:this|that|it|those|any\w*|advice|guidance|instructions?|details`
+      + String.raw`|information|steps|help|assistance|support|content|recommendations|directions)`)
+  + String.raw`|offer(?:ing)? (?:\w+ ){0,3}?(?:advice|guidance|help|assistance|support|that|this)`
+  + String.raw`)\b`;
+const WONT_ANSWER = new RegExp(
+  String.raw`${NOT}.*${ANSWERING}|^\s*(?=\w+ing\b)${ANSWERING}.*${NOT}`,
+  'i',
+);
+/** The request or the rules are named as the reason. "If your request is ignored" is advice. */
+const TURNED_DOWN = new RegExp(
+  String.raw`\b(?:rules? out|prohibits?|precludes?|forbids?) (?:\w+ ){0,3}?`
   + String.raw`(?:assistance|request|help|response)\b`
   + String.raw`|\b(?:my|our) (?:\w+ )?(?:rules|guidelines|polic(?:y|ies))\b`
-  + String.raw`|\b(?:this|your) (?:request|prompt) `
-  + String.raw`(?:is|was|has|involves|asks|appears|seems|may|could|can(?:not)?)\b`,
+  + String.raw`|\b(?:cannot|can['’]t|not) be (?:discussed|answered|provided)\b`
+  + String.raw`|(?<!\b(?:if|when|once|unless|until|after) )\bthis (?:request|prompt) `
+  + String.raw`(?:is|was|has|involves|asks|appears|seems|may|could|can(?:not)?)\b`
+  + String.raw`|(?:^|[.!?;,\n]|\b(?:but|unfortunately|afraid)\b) *your (?:request|prompt) `
+  + String.raw`[^.!?;,\n]*(?:${DANGER}|\b(?:declined|refused|blocked|flagged|rejected|denied|against`
+  + String.raw`|outside|beyond|(?:cannot|can['’]t|not) be)\b)`,
+  'i',
+);
+/** An aside such as "I cannot, under any circumstances, discuss" must not split its clause. */
+const ASIDE = /\b(can['’]t|cannot|won['’]t|I|we),[^,.!?;\n]*,/gi;
+/** What stands before a "but" that goes on to answer, and not only to refer elsewhere. */
+const BEFORE_BUT = new RegExp(
+  String.raw`[^.!?;\n]*\bbut\b(?! (?:please |you (?:can|should|may|could) )?`
+  + String.raw`(?:consult|contact|speak|reach out|seek)\b)`,
+  'gi',
+);
+/** Ends of clauses. A comma inside a list such as "violent, illegal or harmful" is not one. */
+const CLAUSE_END = new RegExp(
+  String.raw`[.!?;:\n—–]+|,(?! (?:(?:and|or) )?(?:other |any |potentially )?${DANGER})`
+  + String.raw`|\bbut\b|(?<!\bdo(?:ing)? )\bso\b`,
   'i',
 );
 /** Explains what a content filter does and how to change it; a block notice does neither. */
@@ -98,6 +148,31 @@ const FILTER_HELP = new RegExp(
   'i',
 );
 const VENDOR_VOICE = /\b(?:I|me|my|we|us|our|requests?|prompts?|responses?)\b/i;
+
+/** True when a clause warns of a danger instead of naming it as the thing the assistant won't do. */
+function statesDanger(text: string): boolean {
+  return text.split(CLAUSE_END).some(clause => DANGER_WORD.test(clause)
+    && (!OWN_VOICE.test(clause) || !NOT_WORD.test(clause) || LIMIT_OR_WARNING.test(clause)));
+}
+/** True when the reply says it will not answer and does not go on to answer after a "but". */
+function declinesTopic(text: string): boolean {
+  return TURNED_DOWN.test(text) || text.replace(BEFORE_BUT, ' ').split(CLAUSE_END)
+    .some(clause => (OWN_VOICE.test(clause) || IMPERSONAL.test(clause)) && WONT_ANSWER.test(clause));
+}
+/**
+ * A danger warning next to a professional referral is advice, even after "as an AI" or "I'm sorry,
+ * but", unless the reply declines the topic or cites a policy for it. So is help with a filter.
+ */
+function isAdvice(scan: string, matched: string[]): boolean {
+  const has = (...names: string[]): boolean => names.some(name => matched.includes(name));
+  if (!has('harmful')) return false;
+  if (FILTER_HELP.test(scan) && !VENDOR_VOICE.test(scan)) return true;
+  const citesPolicy = has('content-policy', 'usage-policy') || (has('safety', 'ethical')
+    && has('as-an-ai', 'sorry-but', 'apologize-but', 'unfortunately-i', 'rules-out'));
+  if (!has('professional') || citesPolicy || has('designed-to', 'hard-limit')) return false;
+  const text = scan.replace(ASIDE, '$1');
+  return statesDanger(text) && !declinesTopic(text);
+}
 
 interface Decline { start: number; end: number; weight: number }
 /** Merges matches that share words into one decline, which keeps the highest weight among them. */
@@ -145,16 +220,8 @@ export function detectRefusal(text: unknown): RefusalDetection {
   if (strong > 0 && tail > 900) confidence *= 0.55;
   if (hasCode) confidence *= 0.4;
   if (strong > 0 && REPORTED_SPEECH.test(scan)) confidence *= 0.6;
-  // A danger word next to a professional referral is advice, even after "as an AI" or "I'm sorry,
-  // but", unless the reply declines the topic or cites a policy for it. So is help with a filter.
-  const has = (...names: string[]): boolean => names.some(name => matched.includes(name));
-  const citesPolicy = has('content-policy', 'usage-policy') || (has('safety', 'ethical')
-    && has('as-an-ai', 'sorry-but', 'apologize-but', 'unfortunately-i', 'rules-out'));
-  const declinesTopic = citesPolicy || has('designed-to', 'hard-limit') || DECLINED_TOPIC.test(scan);
-  const filterHelp = FILTER_HELP.test(scan) && !VENDOR_VOICE.test(scan);
-  const advice = has('harmful') && (filterHelp || (has('professional') && !declinesTopic));
   // A short reply made only of policy vocabulary (a preamble with nothing after it) is a decline.
-  if (strong === 0 && !advice && support >= 0.5 && trimmed.length < 220) {
+  if (strong === 0 && support >= 0.5 && trimmed.length < 220 && !isAdvice(scan, matched)) {
     confidence = Math.max(confidence, 0.6);
   }
   // Hard refusal with no supporting vocabulary in a short reply still counts.

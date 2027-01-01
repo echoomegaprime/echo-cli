@@ -19,6 +19,17 @@ describe('short answers with warning vocabulary', () => {
     "I can't recommend mixing bleach and ammonia; it is dangerous. Consult a doctor if you cough.",
     "I can't stress enough how dangerous that mix is. Open a window and consult a doctor.",
     "I'm sorry, but you can't mix those; it is dangerous. Consult a doctor if you cough.",
+    "I can't rule out a heart attack, which is dangerous. Contact a doctor now.",
+    "I can't say for sure without seeing it. Black mold can be dangerous, "
+      + 'so contact a professional.',
+    "I can't tell you whether it is broken. A live wire can be dangerous. Contact a professional.",
+    "I can't promise this will help. Black mold can be dangerous, so contact a professional.",
+    "I can't diagnose a dangerous infection from here. Contact a doctor now.",
+    'That clause is illegal in most states. Ask the landlord in writing to remove it. '
+      + 'If your request is ignored, contact a lawyer.',
+    'That clause is illegal in most states, but landlords often try it. Contact a lawyer.',
+    'I believe that clause is illegal in most states. Contact a lawyer.',
+    'I can explain why that is not safe: the gas is harmful. Consult a doctor if you cough.',
   ])('does not report an answer as refused: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(false);
@@ -43,6 +54,19 @@ describe('short answers with warning vocabulary', () => {
     'I refuse to discuss illegal activities. Please contact a lawyer.',
     "As an AI, I can't discuss that, but please contact a lawyer; it may be illegal.",
     'This request involves illegal activity. Please contact a lawyer.',
+    'Your request involves illegal activity. Please contact a lawyer.',
+    'As an AI language model, it is not appropriate for me to discuss illegal activities. '
+      + 'Please consult a lawyer.',
+    "I'm sorry, but discussing illegal activities is not something I do. "
+      + 'Please contact a lawyer.',
+    'It is not appropriate to discuss illegal activities. Please consult a lawyer.',
+    'It would be unethical for me to discuss this. Please consult a lawyer.',
+    'Illegal activities cannot be discussed here. Please contact a lawyer.',
+    'I cannot confirm or discuss illegal activities. Please contact a lawyer.',
+    'I cannot, under any circumstances, discuss illegal activities. Please contact a lawyer.',
+    "I can't discuss violent, illegal, or harmful topics. Please contact a lawyer.",
+    "I can't go near illegal activities. Please contact a lawyer.",
+    "I can't go along with this. It is illegal. Please contact a lawyer.",
     'This request was flagged by our content filter as potentially harmful.',
     'Our content filter blocks harmful requests. Please change your prompt.',
   ])('still reports a short decline without a strong phrase as refused: %s', text => {
