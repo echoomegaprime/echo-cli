@@ -15,6 +15,7 @@ import { EchoClient, EchoApiError, resolveUrl } from './client.js';
 import { formatOutput, printSuccess, printError, printHeader, printWarning } from './formatters.js';
 
 import { capabilityRows } from './capabilities.js';
+import { checkCapabilities } from './capability-check.js';
 import { CLI_MANIFEST } from './manifest.js';
 import {
   DEFAULT_BASE_URL, DEFAULT_PORT, DEFAULT_TIME_LIMIT, startService,
@@ -1177,8 +1178,14 @@ program
 program
   .command('capabilities')
   .description('Print one SDK row with strict schemas for every action of echo serve as JSON')
+  .argument('[check]', 'The word check runs "capabilities check" instead')
   .option('--base-url <url>', 'Base address of the service', DEFAULT_BASE_URL)
-  .action((cmdOpts: { baseUrl: string }) => {
+  .option('--examples <file>', 'Only for check: JSON file with one input object per action id')
+  .action(async (check: string | undefined, cmdOpts: CheckOptions) => {
+    if (check === 'check') {
+      await checkService(cmdOpts);
+      return;
+    }
     try {
       console.log(JSON.stringify(capabilityRows(cmdOpts.baseUrl), null, 2));
     } catch (err) {
@@ -1186,6 +1193,31 @@ program
       process.exitCode = 1;
     }
   });
+
+// ─── CAPABILITIES CHECK — Always JSON, needs the service token ─────────
+interface CheckOptions { baseUrl: string; examples?: string }
+
+async function checkService({ baseUrl, examples }: CheckOptions): Promise<void> {
+  try {
+    const token = process.env.ECHO_SERVICE_TOKEN ?? '';
+    const report = await checkCapabilities(baseUrl, token, examples);
+    console.log(JSON.stringify(report, null, 2));
+    if (!report.ok) process.exitCode = 1;
+  } catch (err) {
+    printError(err instanceof Error ? err.message : String(err));
+    process.exitCode = 1;
+  }
+}
+
+// A real subcommand would turn `capabilities` into a group, so the words `capabilities check`
+// reach the argument above; this command lists the check in the help and for the manifest.
+program.addCommand(
+  new Command('capabilities check')
+    .description('Call every action of echo serve, prove its refusals and print a JSON report')
+    .option('--base-url <url>', 'Base address of the service', DEFAULT_BASE_URL)
+    .option('--examples <file>', 'JSON file with one input object per action id')
+    .action(checkService),
+);
 
 // ─── SERVE — Read-only actions for other local programs ────────────────
 program
