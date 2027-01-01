@@ -428,7 +428,13 @@ export class EchoClient {
     const timer = setTimeout(() => controller.abort(), timeout);
 
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    const fetchOpts: RequestInit = { method, headers, signal: controller.signal };
+    const fetchOpts: RequestInit = {
+      method,
+      headers,
+      // A followed redirect would resend the body and accept another origin's answer.
+      redirect: 'manual',
+      signal: controller.signal,
+    };
     if (body && method !== 'GET') fetchOpts.body = JSON.stringify(body);
 
     try {
