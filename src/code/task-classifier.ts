@@ -115,6 +115,8 @@ const SUBSTANCE = 'alcohol|caffeine|cannabis|cocaine|drug|heroin|medication|nico
 const CODE_DEPENDENCY = String.raw`(?<!\b(?:(?:${SUBSTANCE})s?|chemical|co|crown|emotional`
   + String.raw`|gambling|physical|psychological|substance)[\s-]+)\bdependency\b`
   + String.raw`(?!\s+on\s+(?:(?:my|prescription|sleeping|strong)\s+){0,2}(?:${SUBSTANCE})s?\b)`;
+/** Rust terms that are everyday words too: "lifetime membership", "a dog crate", "a family trait". */
+const RUST_TERM = 'ownership|lifetimes?|crates?|traits?';
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -154,9 +156,19 @@ const RULES: Record<TaskClass, Rule[]> = {
       new RegExp(CODE_DEPENDENCY, 'i'),
       /\b(?:bash|python)\s+(?:code|commands?|functions?|(?:for\s+)?loops?|projects?|scripts?)\b/i,
       /\bRust\b/,
-      new RegExp(String.raw`\b(?:rust|borrow checker|ownership|lifetimes?|crate|trait)s?\b.{0,30}`
-        + String.raw`\b(?:code|program|function|loop|language|ownership|borrow|compile|write`
-        + String.raw`|explain)\b`, 'i'),
+      /\bborrow checker\b/i,
+      new RegExp(String.raw`\brust\b.{0,30}\b(?:code|program|function|loop|language|ownership`
+        + String.raw`|borrow|compile|write|explain)\b`, 'i'),
+      // ownership, lifetime, crate and trait need programming context, not just "program" or "write".
+      new RegExp(String.raw`\b(?:${RUST_TERM})\b.{0,30}`
+        + String.raw`\b(?:in\s+(?:my|this)\s+code|programming\s+languages?)\b`, 'i'),
+      // "The crate is covered in rust" is about metal.
+      new RegExp(String.raw`\b(?:${RUST_TERM})\b.{0,30}\b(?:code|compile|function|language|loop`
+        + String.raw`|program|write)\b.{0,30}(?<!\bcovered\s+)\bin\s+rust\b`, 'i'),
+      new RegExp(/\b(?:ownership|lifetimes?)\s+(?:moves?|works?)\s+in\s+a\s+/.source
+        + /(?:function|loop)\b(?!\s+(?:of|hall|room)\b)/.source, 'i'),
+      /\bcrates?\s+(?:[\w'’]+\s+){0,2}compile\b(?=\s*(?:[.!?,;:]|$)|\s+(?:on|with)\b)/i,
+      /\bcrates?\s+to\s+(?:my|this)\s+code\b/i,
       /\b(?:golang|kotlin|powershell|sql|regex|json|yaml|dockerfile)\b/i,
       /\b(?:docker-compose|kubernetes|vue|svelte|node\.?js|npm|pnpm|pip)\b/i,
       // cargo is also freight ("cargo ship", "cargo pants"): it needs a command or a package.
