@@ -1,8 +1,23 @@
 import { Workspace } from './workspace.js';
 const tools = [
-  { name: 'echo_code_list', description: 'List visible entries in a bounded workspace directory', inputSchema: { type: 'object', properties: { path: { type: 'string' } }, additionalProperties: false } },
+  {
+    name: 'echo_code_list',
+    description: 'List up to 150 visible entries in a workspace directory; '
+      + 'when more exist, a last object gives their number as visibleEntriesLeftOut',
+    inputSchema: {
+      type: 'object', properties: { path: { type: 'string' } }, additionalProperties: false,
+    },
+  },
   { name: 'echo_code_read', description: 'Read bounded UTF-8 source with credential redaction', inputSchema: { type: 'object', required: ['path'], properties: { path: { type: 'string' } }, additionalProperties: false } },
-  { name: 'echo_code_search', description: 'Literal source search, up to 40 matches across 500 entries', inputSchema: { type: 'object', required: ['query'], properties: { query: { type: 'string' } }, additionalProperties: false } },
+  {
+    name: 'echo_code_search',
+    description: 'Literal source search, up to 40 matches across 500 entries and six folder levels; '
+      + 'when a limit stopped it, a last object has searchIncomplete set to true',
+    inputSchema: {
+      type: 'object', required: ['query'], properties: { query: { type: 'string' } },
+      additionalProperties: false,
+    },
+  },
 ];
 export interface RpcRequest { jsonrpc?: string; id?: string | number | null; method: string; params?: Record<string, unknown> }
 export async function dispatchMcp(request: RpcRequest, ws: Workspace, state: { initialized: boolean }): Promise<unknown> {
@@ -24,9 +39,15 @@ export async function dispatchMcp(request: RpcRequest, ws: Workspace, state: { i
       const params = request.params ?? {}, args = (params.arguments ?? {}) as Record<string, unknown>;
       let value: unknown;
       switch (params.name) {
-        case 'echo_code_list': value = ws.list(args.path === undefined ? '.' : args.path as string); break;
+        case 'echo_code_list': {
+          const { names, leftOut } = ws.listing(args.path as string | undefined);
+          value = leftOut ? [...names, { visibleEntriesLeftOut: leftOut }] : names; break;
+        }
         case 'echo_code_read': value = ws.read(args.path as string); break;
-        case 'echo_code_search': value = ws.search(args.query as string); break;
+        case 'echo_code_search': {
+          const { hits, incomplete } = ws.searchResult(args.query as string);
+          value = incomplete ? [...hits, { searchIncomplete: true }] : hits; break;
+        }
         default: throw new Error('Unknown read-only tool');
       }
       return result({ content: [{ type: 'text', text: JSON.stringify(value) }] });
