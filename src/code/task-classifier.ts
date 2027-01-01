@@ -61,6 +61,41 @@ const VARIABLE_VERB = 'add|assign|change|convert|create|declare|define|delete|ex
 /** Near these words lint is fluff, not a code check. */
 const LAUNDRY = String.raw`\b(?:clothes|couch|dryer|jacket|laundry|pants|shirt|sweater|towels?`
   + String.raw`|vent|washer)\b`;
+/** Media that can be given along with a question. */
+const MEDIA_NOUN = 'image|photo|picture|screenshot|diagram|chart|figure|scan|pdf|slide ?deck'
+  + '|slides|presentation|video|audio recording|transcript';
+const TIME_NOUN = 'morning|afternoon|evening|night|day|week|weekend|month|quarter|semester|season'
+  + '|year|decade|summer|autumn|winter|holiday|christmas|easter|halloween|thanksgiving'
+  + '|(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|april|june|july|august'
+  + '|september|october|november|december'
+  // May is also a verb ("this may be wrong"): the sentence must go on as after a date.
+  + String.raw`|may(?=\s*(?:[.!?,;:)]|$)|\s+(?:about|after|around|because|before|but|by|during`
+  + String.raw`|from|if|is|near|since|so|until|when|where|while|will|with|without)\b`
+  + String.raw`|\s+(?:and|or)\s+(?!(?:may|might)\b)`
+  + String.raw`|\s+(?:at|for|in|on|to)\s+(?!(?:average|example|fact|first|least|part|some|times)\b))`;
+/** "This long weekend", "this school year", "this Mother's Day", "this three-day weekend". */
+const TIME_WORD = 'coming|next|past|upcoming|long|short|whole|entire|busy|new|hot|cold|rainy|snowy'
+  + String.raw`|holiday|school|fiscal|financial|academic|memorial|labou?r|[a-z]+['’]s|\w+-day`;
+const PLACE_NOUN = 'airport|area|arena|beach|bridge|building|cafe|campus|castle|cathedral|cemetery'
+  + '|church|city|club|country|county|farm|forest|gallery|garden|gym|hospital|hotel|house|island'
+  + '|lake|library|mall|mosque|museum|neighbou?rhood|office|park|place|region|restaurant|room'
+  + '|school|shop|stadium|state|station|store|street|studio|temple|theat(?:er|re)|town|trail'
+  + '|venue|village|zoo';
+/** After these words "this fall" is a verb or a drop and "this spring" a thing, not a season. */
+const NOT_SEASON = String.raw`\b(?:can|could|does|might|should|will|would)(?:n?['’]t)?`
+  + String.raw`|\b(?:cause[ds]?|explain|what['’]s)|\b(?:in|from)\s+the\s+(?:${MEDIA_NOUN})\s*,`
+  // "Is this fall normal" asks about the drop; "my presentation is this fall" gives a date.
+  + String.raw`|(?:^|[.!?,;:]|\b(?:and|but|or|so|what|when|where|why|how(?:\s+\w+)?))\s*`
+  + String.raw`(?:is|was|did)(?:n['’]t)?`;
+/** "What is this place" and "the photo of this house" can be about what a given photo shows. */
+const SHOWN_PLACE = String.raw`\b(?:what(?:['’]s|\s+is|\s+was)|where\s+(?:is|was)|identify|name`
+  + String.raw`|recogni[sz]e|(?:the|i\s+(?:have|took)\s+an?)\s+(?:${MEDIA_NOUN})\s+of)`;
+/** "This weekend" and "in this town" do not point at given media. */
+const UNDATED_THIS = String.raw`this(?!\s+(?:(?:${TIME_WORD})\s+){0,2}(?:${TIME_NOUN})\b)`
+  + String.raw`(?!(?<!(?:${NOT_SEASON})\s+this)\s+(?:(?:${TIME_WORD})\s+){0,2}`
+  + String.raw`(?:fall|march|spring)\b)`;
+const GIVEN_THIS = UNDATED_THIS + String.raw`(?!(?<!${SHOWN_PLACE}\s+this)\s+`
+  + String.raw`(?:(?:beautiful|big|little|local|new|old|small)\s+)?(?:${PLACE_NOUN})\b)`;
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -266,7 +301,23 @@ const RULES: Record<TaskClass, Rule[]> = {
       /\bcompare (?:these|the two|both|those) (?:\w+ )?(?:papers?|transcripts?)\b/i,
       /\btranslate (?:this|the) (?:document|pdf|transcript|chapter)\b/i,
     ] },
-    { name: 'multimodal', weight: 3, re: /\b(?:image|photo|picture|screenshot|diagram|chart|figure|scan|pdf|slide ?deck|slides|presentation|video|audio recording|transcript)\b.{0,40}\b(?:attached|below|here|this|enclosed|uploaded)\b|\b(?:attached|uploaded|enclosed|here is|here['’]s|see|pasted)\b.{0,30}\b(?:image|photo|picture|screenshot|diagram|chart|pdf|scan|slides|video|recording|transcript|document|file)\b|\b(?:what(?:['’]s| is) in (?:this|the) (?:image|photo|picture|screenshot)|describe (?:this|the) (?:image|photo|picture|screenshot|diagram)|(?:read|ocr|transcribe|scan) (?:this|the|these) (?:image|photo|screenshot|scan|page)s?|this (?:screenshot|image|photo|pdf|scan|diagram))\b|\bocr\b/i },
+    { name: 'multimodal', weight: 3, re: [
+      new RegExp(String.raw`\b(?:${MEDIA_NOUN})\b.{0,40}`
+        + String.raw`\b(?:attached|below|here|enclosed|uploaded|${GIVEN_THIS})\b`, 'i'),
+      // "In the photo, does this building look safe": the opening words give the photo.
+      new RegExp(/(?:^|[.!?,]\s*)(?:in|from|based on|look(?:ing)? at|i (?:have|took))\s+/.source
+        + /(?:an?|my|the)\s+(?:image|photo|picture|screenshot|diagram|chart|figure|video)/.source
+        + String.raw`\s*[,.;:].{0,40}\b${UNDATED_THIS}\b`, 'i'),
+      // "What does this chart say about sales this month": the first "this" gives the chart.
+      new RegExp(String.raw`\bthis\s+(?:${MEDIA_NOUN})\b(?!\s+games?\b).{0,40}\bthis\b`, 'i'),
+      new RegExp(/\b(?:attached|uploaded|enclosed|here is|here['’]s|see|pasted)\b.{0,30}/.source
+        + String.raw`\b(?:image|photo|picture|screenshot|diagram|chart|pdf|scan|slides|video`
+        + String.raw`|recording|transcript|document|file)\b`, 'i'),
+      /\bwhat(?:['’]s| is) in (?:this|the) (?:image|photo|picture|screenshot)\b/i,
+      /\bdescribe (?:this|the) (?:image|photo|picture|screenshot|diagram)\b/i,
+      /\b(?:read|ocr|transcribe|scan) (?:this|the|these) (?:image|photo|screenshot|scan|page)s?\b/i,
+      /\bthis (?:screenshot|image|photo|pdf|scan|diagram)\b|\bocr\b/i,
+    ] },
     { name: 'bulk input', weight: 2, re: /\b(?:thousands? of|hundreds? of|\d{3,} (?:lines|pages|rows|entries|messages|emails)|pasted below|document dump)\b/i },
   ],
   research: [
