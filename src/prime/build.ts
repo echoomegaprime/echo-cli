@@ -566,6 +566,14 @@ function metaCharset(data:Buffer):string|undefined {
  return undefined;
 }
 
+const quoted=/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/.source;
+const pattern=/\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/.source;
+const slash=/(?:"\/"|'\/'|`\/`)/.source;
+/** A text replacement with a lone slash as one of two arguments; location.replace takes only one. */
+const textReplace=new RegExp('(\\.replace(?:All)?\\s*\\(\\s*(?:'
+ +slash+'\\s*,(?!\\s*\\))(?:\\s*(?:'+quoted+'))?|'
+ +'(?:'+quoted+'|'+pattern+')\\s*,\\s*'+slash+'))');
+
 /** Fixed loopback destination, GET only, no request credentials, redirects or upstream cookies. */
 export async function proxyPreview(port:number,path:string,base:string,signal?:AbortSignal) {
  if(!Number.isInteger(port)||port<1024||port>65535)throw new BuildError(400,'Invalid preview port');
@@ -594,14 +602,17 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
  if(['text/html','text/css','text/javascript','application/javascript','image/svg+xml'].includes(type)) {
   let text=charset?new TextDecoder(charset).decode(data):data.toString('utf8');
   const rewrite=(value:string)=>value.startsWith(base)?value:base+value.replace(/^\//,'');
-  const rewriteText=(value:string)=>value.replace(/(["'`])\/(?!\/)([^"'`\s<>]*)\1/g,(_all,q,tail,offset,source)=>{
+  // Splitting on the one capture puts the text replacements, which stay as they are, at odd places.
+  const rewriteText=(value:string)=>value.split(textReplace).map((part,index)=>index%2===1?part:part
+   .replace(/(["'`])\/(?!\/)([^"'`\s<>]*)\1/g,(_all,q,tail,offset,source)=>{
    const value='/'+tail,prefix=source.slice(0,offset);
    const textCall=/\.(?:split|join|endsWith|startsWith|lastIndexOf)\s*\(\s*$/;
    if(value==='/'&&(textCall.test(prefix)||/\+\s*$/.test(prefix)))return q+value+q;
    return q+rewrite(value)+q;
   })
    .replace(/url\(\s*\/(?!\/)([^)\s]*)\s*\)/g,(_all,tail)=>'url('+rewrite('/'+tail)+')')
-   .replace(new RegExp('http://(?:127\\.0\\.0\\.1|localhost|0\\.0\\.0\\.0):'+port+'/', 'g'),base);
+   .replace(new RegExp('http://(?:127\\.0\\.0\\.1|localhost|0\\.0\\.0\\.0):'+port+'/', 'g'),base)
+  ).join('');
   const rewriteSrcset=(value:string)=>value.replace(/([^\s,](?:\S*[^\s,])?)(,+|[^,]*)/g,
    (_all,address,rest)=>(/^\/(?!\/)/.test(address)?rewrite(address):address)+rest);
   // Comments and scripts are matched first so that code is never read as an image tag.
