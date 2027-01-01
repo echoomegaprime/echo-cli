@@ -190,6 +190,8 @@ export class BuildRunner {
  readonly config: BuildConfig;
  private entries=new Map<string,Entry>(); private active=0; private closed=false; private initialized=false;
  private ports:number[]; private reserved=new Set<number>(); private state=''; private root='';
+ /** Last commit made by a repository attempt of this runner, by build id. */
+ private committed=new Map<string,string>();
  private probeCache?: {at:number; value:Promise<ReturnType<BuildRunner['probeOne']> extends Promise<infer T>?T[]:never>};
  constructor(config:BuildConfig,private options:BuildRunnerOptions={}) {
   this.config=parseBuildConfig(config);const first=Number(new URL(this.config.previewBase!).port);
@@ -301,31 +303,40 @@ export class BuildRunner {
  private start(e:Entry,command:BuildCommand,signal?:AbortSignal,rawOutput=false):{child:ChildProcess;done:Promise<ProcessResult>} {
   if(signal?.aborted)throw new BuildError(409,'Build interrupted');this.safe(e.build.workspace,true);
   const child=(this.options.launch??spawnBuild)(command,e.build.workspace,{...this.env(e),...command.projectEnv});e.children.add(child);
-  let output='';
-  const stream=(name:string,stream:NodeJS.ReadableStream|null)=>{
+  let output='',logOutput='';
+  const stream=(name:string,stream:NodeJS.ReadableStream|null,captureOutput:boolean)=>{
    let pending='',discard=false,privateKey=false;const decoder=new StringDecoder('utf8');
    const emit=(line:string)=>{
     if(/-----BEGIN .*PRIVATE KEY-----/.test(line))privateKey=true;
     const hidden=privateKey;if(/-----END .*PRIVATE KEY-----/.test(line))privateKey=false;
-    const clean=hidden?'[REDACTED PRIVATE KEY]':line.length>BUILD_LIMITS.lineChars?'[oversized log line omitted]':redactBuild(line);
-    if(output.length<64000)output+=(clean+'\n').slice(0,64000-output.length);
+    const clean=hidden?'[REDACTED PRIVATE KEY]':discard||line.length>BUILD_LIMITS.lineChars
+     ?'[oversized log line omitted]':redactBuild(line);
+    if(logOutput.length<64000)logOutput+=(clean+'\n').slice(0,64000-logOutput.length);
     this.event(e,name,clean);
    };
    stream?.on('data',(chunk:Buffer)=>{
-    if(rawOutput){
-     if(output.length<1024*1024)output+=(decoder.write(chunk)).slice(0,1024*1024-output.length);
-     return;
+    const text=decoder.write(chunk);
+    if(captureOutput&&output.length<1024*1024)output+=text.slice(0,1024*1024-output.length);
+    if(rawOutput&&captureOutput)return;
+    pending+=text;let newline:number;
+    while((newline=pending.indexOf('\n'))>=0){
+     const line=pending.slice(0,newline);pending=pending.slice(newline+1);
+     emit(line);discard=false;
     }
-    pending+=decoder.write(chunk);let newline:number;
-    while((newline=pending.indexOf('\n'))>=0){const line=pending.slice(0,newline);pending=pending.slice(newline+1);if(!discard)emit(line);discard=false;}
-    if(pending.length>BUILD_LIMITS.lineChars){if(/-----BEGIN .*PRIVATE KEY-----/.test(pending))privateKey=true;pending='';discard=true;}
+    if(pending.length>BUILD_LIMITS.lineChars){
+     if(/-----BEGIN .*PRIVATE KEY-----/.test(pending))privateKey=true;
+     // Keep a short tail, never logged, so a key marker split between chunks is still recognised.
+     pending=pending.slice(-50);discard=true;
+    }
    });
    stream?.on('end',()=>{
-    if(rawOutput){if(output.length<1024*1024)output+=decoder.end().slice(0,1024*1024-output.length);return;}
-    pending+=decoder.end();if(discard)emit('[oversized log line omitted]');else if(pending)emit(pending);
+    const text=decoder.end();
+    if(captureOutput&&output.length<1024*1024)output+=text.slice(0,1024*1024-output.length);
+    if(rawOutput&&captureOutput)return;
+    pending+=text;if(discard)emit('[oversized log line omitted]');else if(pending)emit(pending);
    });
   };
-  stream('stdout',child.stdout);stream('stderr',child.stderr);
+  stream('stdout',child.stdout,true);stream('stderr',child.stderr,false);
   const done=new Promise<ProcessResult>((resolve,reject)=>{
    const abort=()=>{void killTree(child).catch(()=>trace('kill_failed',{buildId:e.build.build_id}));reject(new BuildError(409,'Build interrupted or wall budget exceeded'));};
    if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
@@ -485,11 +496,17 @@ export class BuildRunner {
    catch(error) { if(!(error instanceof BuildError)||error.status!==502)throw error; }
    const history=head?await this.command(e,{cmd:'git',args:['log','--format=format:','--name-only','-z']},signal,true):'';
    if(history.split('\0').filter(Boolean).some(protectedName))throw new BuildError(400,'Protected files exist in repository history; repository creation refused');
-   if(!stagedNames.length)throw new BuildError(409,'Review and stage explicit app paths in this workspace before creating its repository');
+   // A failed attempt leaves its reviewed files committed; retry that commit while it is still HEAD.
+   if(!stagedNames.length&&head!==this.committed.get(e.build.build_id))
+    throw new BuildError(409,'Review and stage explicit app paths in this workspace before '
+     +'creating its repository');
    const branch=(await this.command(e,{cmd:'git',args:['branch','--show-current']},signal)).trim();
    if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(branch))throw new BuildError(400,'Invalid repository branch');
-   await this.command(e,{cmd:'git',args:['-c','user.name=ECHO OMEGA PRIME','-c','user.email=bobbymcwilliams@echo-op.com','commit','-m','Initial Echo Build']},signal);
+   if(stagedNames.length)
+    await this.command(e,{cmd:'git',args:['-c','user.name=ECHO OMEGA PRIME',
+     '-c','user.email=bobbymcwilliams@echo-op.com','commit','-m','Initial Echo Build']},signal);
    const sha=(await this.command(e,{cmd:'git',args:['rev-parse','HEAD']},signal)).trim();
+   this.committed.set(e.build.build_id,sha);
    await this.command(e,{cmd:'gh',args:['repo','create',full,'--private','--source','.','--push']},signal);
    const visibility=(await this.command(e,{cmd:'gh',args:['api','repos/'+full,'--jq','.private']},signal)).trim();
    const remote=(await this.command(e,{cmd:'gh',args:['api','repos/'+full+'/commits/'+encodeURIComponent(branch),'--jq','.sha']},signal)).trim();
@@ -504,27 +521,49 @@ export class BuildRunner {
  }
 }
 
-/** Yields the real tags of a page with their unquoted values; text, comments and code are passed. */
+/** Yields the real tags of a page with their attributes; text, comments and code are passed. */
 function *htmlTags(html:string) {
  const markup=/<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<[!?/][^>]*|<([a-z][^\s/>]*)/gi;
  const attribute=
-  /[\s/]*(?:>|([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"[^"]*"|'[^']*'|["'][\s\S]*|([^\s>]+)))?)/y;
+  /[\s/]*(?:>|([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|["'][\s\S]*|([^\s>]+)))?)/y;
  for(let found=markup.exec(html);found;found=markup.exec(html)) {
   if(!found[1])continue;
   const name=found[1].toLowerCase(),unquoted:{name:string;value:string;start:number}[]=[];
+  const attributes=new Map<string,string>();
   attribute.lastIndex=markup.lastIndex;
   let part=attribute.exec(html);
-  for(;part?.[1];part=attribute.exec(html))if(part[2])
-   unquoted.push({name:part[1].toLowerCase(),value:part[2],start:attribute.lastIndex-part[2].length});
+  for(;part?.[1];part=attribute.exec(html)) {
+   const key=part[1].toLowerCase(),value=part[2]??part[3]??part[4]??'';
+   if(!attributes.has(key))attributes.set(key,value); // A browser keeps the first of a repeated name.
+   if(part[4])unquoted.push({name:key,value,start:attribute.lastIndex-value.length});
+  }
   if(!part)return; // The page ends inside this tag, so a browser drops it.
   markup.lastIndex=attribute.lastIndex;
-  yield {name,index:found.index,unquoted};
+  yield {name,index:found.index,unquoted,attributes};
   if(/^(?:script|style|textarea|title|xmp|iframe|noembed|noframes)$/.test(name)) {
    const close=new RegExp('</'+name+'(?=[\\s/>])','gi');close.lastIndex=markup.lastIndex;
    const end=close.exec(html);if(!end)return;
    markup.lastIndex=end.index;
   }
  }
+}
+
+/** The first known character set that an HTML page names in its own meta tags. */
+function metaCharset(data:Buffer):string|undefined {
+ for(const {name,attributes} of htmlTags(data.toString('latin1'))) {
+  if(name!=='meta')continue;
+  const typed=attributes.get('http-equiv')?.trim().toLowerCase()==='content-type';
+  const content=typed?attributes.get('content')??'':'';
+  const label=attributes.get('charset')??/charset\s*=["'\s]*([^"';\s]+)/i.exec(content)?.[1];
+  if(!label)continue;
+  try {
+   const encoding=new TextDecoder(label).encoding;
+   // A UTF-8 byte-order mark wins, and a tag readable as single bytes cannot be UTF-16.
+   const utf8=data.toString('hex',0,3)==='efbbbf'||encoding.startsWith('utf-16');
+   return utf8?'utf-8':encoding;
+  }catch{/* An unrecognised label is passed; a later tag may name a known one. */}
+ }
+ return undefined;
 }
 
 /** Fixed loopback destination, GET only, no request credentials, redirects or upstream cookies. */
@@ -551,12 +590,14 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
  let charset:string|undefined;
  try{if(label)charset=new TextDecoder(label).encoding;}
  catch{/* An unrecognised label is dropped; rewritten text is then read as UTF-8. */}
+ if(!label&&type==='text/html')charset=metaCharset(data);
  if(['text/html','text/css','text/javascript','application/javascript','image/svg+xml'].includes(type)) {
   let text=charset?new TextDecoder(charset).decode(data):data.toString('utf8');
   const rewrite=(value:string)=>value.startsWith(base)?value:base+value.replace(/^\//,'');
   const rewriteText=(value:string)=>value.replace(/(["'`])\/(?!\/)([^"'`\s<>]*)\1/g,(_all,q,tail,offset,source)=>{
    const value='/'+tail,prefix=source.slice(0,offset);
-   if(value==='/'&&(/(?:\.split|\.join)\s*\(\s*$/.test(prefix)||/\+\s*$/.test(prefix)))return q+value+q;
+   const textCall=/\.(?:split|join|endsWith|startsWith|lastIndexOf)\s*\(\s*$/;
+   if(value==='/'&&(textCall.test(prefix)||/\+\s*$/.test(prefix)))return q+value+q;
    return q+rewrite(value)+q;
   })
    .replace(/url\(\s*\/(?!\/)([^)\s]*)\s*\)/g,(_all,tail)=>'url('+rewrite('/'+tail)+')')
@@ -595,7 +636,7 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
    text=text.slice(0,insertion)+'<base href="'+base+'">'+text.slice(insertion);
   }
   // Rewritten text is always sent as UTF-8, whatever character set the app declared.
-  data=Buffer.from(text);if(label)charset='utf-8';
+  data=Buffer.from(text);if(label||charset)charset='utf-8';
   if(data.length>BUILD_LIMITS.previewBytes)
    throw new BuildError(502,'Rewritten preview exceeds 5 MiB');
  }

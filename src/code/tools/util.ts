@@ -9,8 +9,10 @@ export const str = (value: unknown, max = 2000): string => typeof value === 'str
 export const redactedStr = (value: unknown, max = 2000): string => typeof value === 'string' ? clip(redact(value), max) : typeof value === 'number' ? String(value) : '';
 export function clip(text: string, max: number): string {
   if (text.length <= max) return text;
-  const over = text.length - max;
-  return `${text.slice(0, max)}…[truncated ${over} chars]`;
+  let kept = text.slice(0, max);
+  // A character of two units that lies across the cut is left out whole, never split in half.
+  if ((text.codePointAt(kept.length - 1) ?? 0) > 0xffff) kept = kept.slice(0, -1);
+  return `${kept}…[truncated ${text.length - kept.length} chars]`;
 }
 export const stamp = (now: () => number) => new Date(now()).toISOString();
 /** A credential-shaped argument key is refused before any tool runs; credential values are never model inputs. */
@@ -76,7 +78,7 @@ export const argsKey = (tool: string, args: ToolArgs): string => {
 const VERBATIM = /^(?:url|source|link|href|doc_id|id|path|request_id|sha256|fetched_at|retrieved_at|provider|date)$/i;
 const NAMED_SECRET_KEY = new RegExp(
   String.raw`(?:password|passphrase|secret|authorization|(?:api|private)[_-]?key`
-  + String.raw`|(?:access|refresh)[_-]?token)$`, 'i');
+  + String.raw`|secret[_-]?(?:access[_-]?)?key|(?:access|refresh)[_-]?token)$`, 'i');
 /** Objects with more fields than this may lose fields when the result is over budget. */
 const WIDE = 60;
 /** Field limits tried for wide objects, once shorter strings and lists are not enough. */

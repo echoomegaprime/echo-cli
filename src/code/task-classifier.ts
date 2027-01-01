@@ -14,6 +14,33 @@ export interface TaskClassification { task: TaskClass; confidence: number; reaso
 /** A rule with several patterns counts once, however many of them match. */
 interface Rule { name: string; weight: number; re: RegExp | RegExp[] }
 const CODE_FENCE = /```[\s\S]*?```/g;
+/** "Who's" and "Where's" are read as "Who is" and "Where is", so every rule scores them alike. */
+const WHO_WHERE_IS = /\b(who|where)['’]s\b/gi;
+/**
+ * "Figure out" and "figure it out" are the verb, not a figure in a document. It is read as a word
+ * of the same length, so distances in the rules stay. "The figure out of date here" is the noun.
+ */
+const FIGURE_OUT = /\bfigure(?=\s+(?:(?:it|this|that)\s+)?out\b(?!\s+of\b))/gi;
+const CODE_EXT = 'ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|cs|cpp|cc|c|h|hpp|rb|php|sh|ps1'
+  + '|sql|css|scss|html|vue|svelte|toml|yaml|yml';
+const CODE_FILE = String.raw`[\w.-]+\.(?:${CODE_EXT})\b`;
+const OWN_OPERATION = 'deploy(?:ment)?|build|gate|tunnel|services?|nodes?|jobs?|runs?|backups?'
+  + '|sync|migration|restart|cutover|release|rollout|canary';
+/** A league draft is an event and a book store or club is a place or a group, not a text. */
+const DRAFT_TEXT = String.raw`(?<!\b(?:nfl|nba|wnba|nhl|mlb|mls|afl|military)\s+)drafts?`
+  + String.raw`(?![\s-]+(?:lottery|beers?|picks?(?!\s+up\b))\b)`;
+const BOOK_TEXT = String.raw`books?(?![\s-]+(?:stores?|shops?|clubs?|signings?)\b)`;
+const TEXT_NOUN = 'documents?|docs?|pdfs?|papers?|reports?|transcripts?|contracts?|spreadsheets?'
+  + '|chapters?|articles?|essays?|manuscripts?|theses|thesis|whitepapers?|rfcs?'
+  + '|spec(?:ification)?s?|log files?|datasets?|invoices?|receipts?|statements?|attachments?'
+  + `|slide ?decks?|${DRAFT_TEXT}|${BOOK_TEXT}`;
+/** "How are our backups looking this morning": the time word is about our own systems, not the web. */
+const FLEET_TODAY = new RegExp(
+  /\bhow(?: (?:is|are)|['’]s) (?:the |our |my )?/.source
+    + /(?:fleet|cluster|nodes?|gate|tunnel|services?|backups?)\b/.source
+    // "The services sector" is a market question.
+    + /(?! (?:sector|industry|markets?|stocks?)\b)/.source
+    + /(?:[^.?!\n]|\.(?=\w)){0,200}\b(?:today|right now|tonight|this morning)\b/.source, 'i');
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -118,7 +145,12 @@ const RULES: Record<TaskClass, Rule[]> = {
       // The Go language: capital G, and not the verb opening a sentence ("Go home").
       /\bGo\b(?<!(?:^|[.!?\n"'“‘])[\s*-]*Go)/,
     ] },
-    { name: 'code path', weight: 2, re: /(?:^|[\s"'(`])(?:[\w.-]+\/)*[\w.-]+\.(?:ts|tsx|js|jsx|mjs|cjs|py|rs|go|java|kt|swift|cs|cpp|cc|c|h|hpp|rb|php|sh|ps1|sql|css|scss|html|vue|svelte|toml|yaml|yml)\b/ },
+    { name: 'code path', weight: 2, re: [
+      new RegExp(/(?:^|[\s"'(`])(?:[\w.-]+\/)*/.source + CODE_FILE),
+      // A full path starts at /, ~ or a drive. A folder named next.js does not make notes.txt code.
+      new RegExp(/(?:^|[\s"'(`])(?:\/|(?:~|[A-Za-z]:)[\\/])(?:[\w.-]+[\\/])*/.source
+        + CODE_FILE + /(?![\w-]*[\\/.]\w)/.source),
+    ] },
     { name: 'error message', weight: 1.5, re: /\b(?:error|failing|fails|failed|broken|crash(?:es|ed|ing)?)\b.{0,40}\b(?:test|build|compile|import|module|function|script|deploy|ci)\b/i },
     // Grok draft (wrap.sh, 2026-11-04): "fix/debug/refactor/implement ... function/class/bug/error/test", and inline code (an assignment or a call).
     { name: 'fix target', weight: 2.5, re: /\b(?:fix|debug|refactor|implement|patch)\b.{0,48}\b(?:function|class|bug|error|test|build|module|handler|endpoint)s?\b/i },
@@ -137,7 +169,10 @@ const RULES: Record<TaskClass, Rule[]> = {
     ] },
   ],
   long_context: [
-    { name: 'document', weight: 3, re: /\b(?:this|the|these|those|both|two|attached|following|whole|entire|full|long|\d+[- ]page)\s+(?:[\w-]+\s+){0,2}(?:documents?|docs?|pdfs?|papers?|reports?|transcripts?|contracts?|spreadsheets?|books?|chapters?|articles?|essays?|manuscripts?|theses|thesis|whitepapers?|rfcs?|spec(?:ification)?s?|log files?|datasets?|invoices?|receipts?|statements?|drafts?|attachments?|slide ?decks?)\b/i },
+    { name: 'document', weight: 3, re: new RegExp(
+      /\b(?:this|the|these|those|both|two|attached|following|whole|entire|full|long)/.source
+        .replace('|long', String.raw`|long|\d+[- ]page`)
+        + String.raw`\s+(?:[\w-]+\s+){0,2}(?:${TEXT_NOUN})\b`, 'i') },
     { name: 'summarise', weight: 2, re: [
       /\b(?:summari[sz]e|summary of|condense|tl;?dr|chapter by chapter|differing clauses)\b/i,
       // digest is an everyday verb too ("easy to digest"): it needs a text to shorten.
@@ -150,7 +185,7 @@ const RULES: Record<TaskClass, Rule[]> = {
       /\bcompare (?:these|the two|both|those) (?:\w+ )?(?:papers?|transcripts?)\b/i,
       /\btranslate (?:this|the) (?:document|pdf|transcript|chapter)\b/i,
     ] },
-    { name: 'multimodal', weight: 3, re: /\b(?:image|photo|picture|screenshot|diagram|chart|figure|scan|pdf|slide ?deck|slides|presentation|video|audio recording|transcript)\b.{0,40}\b(?:attached|below|here|this|enclosed|uploaded)\b|\b(?:attached|uploaded|enclosed|here is|here's|see|pasted)\b.{0,30}\b(?:image|photo|picture|screenshot|diagram|chart|pdf|scan|slides|video|recording|transcript|document|file)\b|\b(?:what(?:'s| is) in (?:this|the) (?:image|photo|picture|screenshot)|describe (?:this|the) (?:image|photo|picture|screenshot|diagram)|(?:read|ocr|transcribe|scan) (?:this|the|these) (?:image|photo|screenshot|scan|page)s?|this (?:screenshot|image|photo|pdf|scan|diagram))\b|\bocr\b/i },
+    { name: 'multimodal', weight: 3, re: /\b(?:image|photo|picture|screenshot|diagram|chart|figure|scan|pdf|slide ?deck|slides|presentation|video|audio recording|transcript)\b.{0,40}\b(?:attached|below|here|this|enclosed|uploaded)\b|\b(?:attached|uploaded|enclosed|here is|here['’]s|see|pasted)\b.{0,30}\b(?:image|photo|picture|screenshot|diagram|chart|pdf|scan|slides|video|recording|transcript|document|file)\b|\b(?:what(?:['’]s| is) in (?:this|the) (?:image|photo|picture|screenshot)|describe (?:this|the) (?:image|photo|picture|screenshot|diagram)|(?:read|ocr|transcribe|scan) (?:this|the|these) (?:image|photo|screenshot|scan|page)s?|this (?:screenshot|image|photo|pdf|scan|diagram))\b|\bocr\b/i },
     { name: 'bulk input', weight: 2, re: /\b(?:thousands? of|hundreds? of|\d{3,} (?:lines|pages|rows|entries|messages|emails)|pasted below|document dump)\b/i },
   ],
   research: [
@@ -164,11 +199,18 @@ const RULES: Record<TaskClass, Rule[]> = {
     // A node name alone is a weak cue (2.5): "debug the build on QUENCH" is coding, "price of a GPU for HAMMER" is research; "how is FORGE doing" adds the status cue below.
     { name: 'fleet', weight: 2.5, re: /\b(?:quench|forge|anvil|temper|hammer|crucible)\b/i },
     { name: 'echo-internal', weight: 3, re: /\b(?:sitrep|situation report|status report|fleet status|node status|cluster health|esh\b|sdk cap(?:abilit(?:y|ies))?|echo\.[a-z]+\.[a-z_.]+|crystal memory|crystal_|continuity fabric|\becf\b|arcanum|knowledge forge|echo prime|echo omega|throne room|personality forge|steward|sol gate|sovereign key|build queue|prompts\.(?:add|claim))\b/i },
-    { name: 'status question', weight: 2, re: /\b(?:how(?: (?:is|are)|['’]s) (?:the |our |my )?(?:fleet|cluster|nodes?|gate|tunnel|services?|backups?|disk|gpu|memory|quench|forge|anvil|temper|hammer|crucible|everything|things)\b.{0,24}\b(?:doing|looking|today|right now|holding|going|tonight|this morning)|what(?:'s| is) (?:running|down|up|broken|pending|queued)|is (?:\w+ )?(?:up|down|online|offline|alive|healthy)\b|anything (?:on fire|broken|pending|urgent)|what happened overnight|where (?:are we|do we stand) (?:on|with))\b/i },
+    { name: 'status question', weight: 2, re: /\b(?:how(?: (?:is|are)|['’]s) (?:the |our |my )?(?:fleet|cluster|nodes?|gate|tunnel|services?|backups?|disk|gpu|memory|quench|forge|anvil|temper|hammer|crucible|everything|things)\b.{0,24}\b(?:doing|looking|today|right now|holding|going|tonight|this morning)|what(?:['’]s| is) (?:running|down|up|broken|pending|queued)|is (?:\w+ )?(?:up|down|online|offline|alive|healthy)\b|anything (?:on fire|broken|pending|urgent)|what happened overnight|where (?:are we|do we stand) (?:on|with))\b/i },
     // Operations on our own systems ("what happened to the deploy on ANVIL") are fleet questions, not web news.
-    { name: 'own operation', weight: 3, re: /\b(?:what happened (?:to|with|on|during)|status of|how did) (?:the |our |my |last night's |this morning's )?(?:deploy(?:ment)?|build|gate|tunnel|services?|nodes?|jobs?|runs?|backups?|sync|migration|restart|cutover|release|rollout|canary)\b/i },
-    { name: 'personal', weight: 3, re: /\b(?:my (?:mom|mother|dad|father|wife|husband|son|daughter|kids?|children|family|friend|brother|sister|birthday|anniversary|health|doctor|therapist|medication|diagnosis|mortgage|rent|salary|paycheck|taxes|bank|savings|debt|budget|spending|schedule|calendar|appointment|feelings?|mood|sleep|diet|weight|workout))\b|\b(?:i(?:'m| am) (?:tired|exhausted|stressed|anxious|worried|sad|angry|frustrated|happy|excited|burnt out|overwhelmed|sick|unwell)|remind me|don'?t let me forget|i feel|i'm feeling|love you|miss you|proud of|how are you|good (?:morning|night|evening)|thank you|thanks echo|hey echo|(?:did|do|have) i spen[dt]|i spent|groceries|my (?:health )?appointment)\b/i },
-    { name: 'conversation', weight: 1, re: /\b(?:what do you think|your opinion|tell me about yourself|who are you|can you|should i|let's talk|chat|advice|recommend|suggest|plan (?:my|our|the) (?:day|week|trip|evening)|brainstorm|idea)\b/i },
+    { name: 'own operation', weight: 3, re: new RegExp(
+      /\b(?:what happened (?:to|with|on|during)|status of|how did) /.source
+        + /(?:the |our |my |last night['’]s |this morning['’]s )?/.source
+        + String.raw`(?:${OWN_OPERATION})\b`, 'i') },
+    { name: 'personal', weight: 3, re: /\b(?:my (?:mom|mother|dad|father|wife|husband|son|daughter|kids?|children|family|friend|brother|sister|birthday|anniversary|health|doctor|therapist|medication|diagnosis|mortgage|rent|salary|paycheck|taxes|bank|savings|debt|budget|spending|schedule|calendar|appointment|feelings?|mood|sleep|diet|weight|workout))\b|\b(?:i(?:['’]m| am) (?:tired|exhausted|stressed|anxious|worried|sad|angry|frustrated|happy|excited|burnt out|overwhelmed|sick|unwell)|remind me|don['’]?t let me forget|i feel|i['’]m feeling|love you|miss you|proud of|how are you|good (?:morning|night|evening)|thank you|thanks echo|hey echo|(?:did|do|have) i spen[dt]|i spent|groceries|my (?:health )?appointment)\b/i },
+    { name: 'conversation', weight: 1, re: [
+      /\b(?:what do you think|your opinion|tell me about yourself|who are you|can you)\b/i,
+      /\b(?:should i|let['’]s talk|chat|advice|recommend|suggest|brainstorm|idea)\b/i,
+      /\bplan (?:my|our|the) (?:day|week|trip|evening)\b/i,
+    ] },
   ],
 };
 
@@ -176,7 +218,8 @@ const RULES: Record<TaskClass, Rule[]> = {
 export function classifyTask(prompt: unknown): TaskClassification {
   const text = typeof prompt === 'string' ? prompt : '';
   const fenced = CODE_FENCE.test(text); CODE_FENCE.lastIndex = 0;
-  const scan = text.replace(CODE_FENCE, ' ```code``` ');
+  const scan = text.replace(CODE_FENCE, ' ```code``` ').replace(WHO_WHERE_IS, '$1 is')
+    .replace(FIGURE_OUT, 'fathom');
   const scores: Record<TaskClass, number> = { coding: 0, long_context: 0, research: 0, general: 0 };
   const reasons: string[] = [];
   for (const task of TASK_CLASSES) {
@@ -189,6 +232,10 @@ export function classifyTask(prompt: unknown): TaskClassification {
   if (fenced) scores.coding += 1;
   // Very long input is long-context on its own, unless it is code (a pasted file belongs to coding).
   if (text.length > 6000) { scores.long_context += fenced || scores.coding >= 3 ? 0.5 : 3; reasons.push(`long_context: ${text.length} characters`); }
+  // Raised only to the level that wins over web cues below, and never against a clear coding request.
+  if (scores.general < 3 && scores.coding < 3 && FLEET_TODAY.test(scan)) {
+    scores.general = 3; reasons.push('general: fleet today');
+  }
   // Echo-internal and personal cues win over web cues: "latest FORGE gate status" is a fleet question, not news.
   if (scores.general >= 3 && scores.research > 0 && !/\b(?:news|headlines?|stock|price|weather|election|release notes?)\b/i.test(scan)) { scores.research = Math.min(scores.research, scores.general - 1); }
   const order: TaskClass[] = ['general', 'coding', 'long_context', 'research']; // tie-break: the private local model wins ties

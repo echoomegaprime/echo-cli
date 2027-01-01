@@ -62,6 +62,9 @@ echo deploy [path] [--dry-run]
 
 Run `echo --help` or `echo <command> --help` for the full command tree.
 
+Other programs on the same computer can use the read-only actions through `echo serve`. See
+[the manifest and local service](docs/service.md) for its token, routes, errors and actions.
+
 ## Output formats
 
 `--format json|table|text` (default `text`). Set a persistent default with

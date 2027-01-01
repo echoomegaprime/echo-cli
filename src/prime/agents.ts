@@ -30,6 +30,7 @@ export const ADK_CAPABILITY_ID=/^echo\.[a-z0-9_.]+$/;
 const ADK_SKILL=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 const ADK_LANE_WORD=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 const SHA256=/^[0-9a-f]{64}$/;
+const REDACTION_PLACEHOLDER=/\[REDACTED(?: PRIVATE KEY)?\]/;
 export const ADK_DEFINITION_LIMITS={capabilities:64,skills:32,instruction:12000,maxSteps:24} as const;
 /** Highest `max_steps` any Prime-created definition may carry (the service's own cap is 64). Callers opt in per call, e.g. video agents at shots×3+6. */
 export const ADK_MAX_STEPS_CEILING=60;
@@ -233,6 +234,7 @@ export class AdkClient {
  /** `PUT /agents/{name}`: replaces the definition. The body name must be the path name; the service answers the full definition. */
  async updateAgent(name:unknown,input:unknown,signal?:AbortSignal,options:AdkDefinitionOptions={}){
   const agent=requireAgentName(name),definition=parseAgentDefinition(input,this.config.defaultBudget,options);
+  if(definition.instruction!==undefined&&REDACTION_PLACEHOLDER.test(definition.instruction))throw new AdkError(400,'Agent instruction contains a redaction placeholder; edit the complete instruction before saving');
   if(definition.name!==agent)throw new AdkError(400,'Invalid agent definition: the name must match the agent being replaced');
   const reply=await this.request('PUT','/agents/'+encodeURIComponent(agent),this.timeouts.mutate,agentWireBody(definition),signal);
   if(reply.name!==agent)throw new AdkError(502,'Echo ADK answered for a different agent');

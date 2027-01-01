@@ -23,7 +23,8 @@ const SCROLL_EXPR={down:'window.scrollBy(0,600)',up:'window.scrollBy(0,-600)',pa
 export type ScrollStep=keyof typeof SCROLL_EXPR;
 /** Fixed probe run before raw typing. It follows focus through frames and open shadow roots to the field that really
  *  has it, then answers 'none' when that is not editable, 'secret' when it is credential-bearing (mirrors the
- *  extension's secret heuristic) and 'ok' otherwise. A frame that cannot be read counts as 'secret'. */
+ *  extension's secret heuristic, plus the standard autocomplete values for codes and cards) and 'ok' otherwise.
+ *  A frame that cannot be read counts as 'secret'. */
 const FOCUS_GUARD_EXPR=`(()=>{
  let d=document,e=document.activeElement;
  while(e){
@@ -44,7 +45,9 @@ const FOCUS_GUARD_EXPR=`(()=>{
  const h=[e.name,e.id,a('autocomplete'),a('aria-label'),e.placeholder]
   .map(v=>String(v||'')).join(' ').toLowerCase();
  const secret=/pass|pwd|secret|otp|cvv|card|ssn|token|security.?code/;
- return t==='password'||secret.test(h)?'secret':'ok';
+ const code=/(^|\\s)(one-time-code|cc-csc|cc-number)(\\s|$)/;
+ const marked=code.test(String(a('autocomplete')).toLowerCase());
+ return t==='password'||marked||secret.test(h)?'secret':'ok';
 })()`;
 const DATA_URL=/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/;
 const debug=debuglog('echo-prime');

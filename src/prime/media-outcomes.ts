@@ -16,6 +16,16 @@ import {redact} from '../code/workspace.js';
 const debug=debuglog('echo-prime');
 export type OutcomeCategory='ok'|'billing'|'auth'|'unsupported'|'schema'|'transient'|'refused'|'unknown';
 export const OUTCOME_LABEL:Record<OutcomeCategory,string>={ok:'succeeded',billing:'billing refusal',auth:'sign-in or permission refusal',unsupported:'the gate cannot run it',schema:'the gate refused the request shape',transient:'provider or gate error',refused:'refused',unknown:'outcome unknown'};
+/** The parts of one request a provider may refuse a value of while the tool itself runs. */
+const VALUE=/(?:aspect[\s_-]?ratio|size|resolution|dimensions?|duration|format)/.source;
+const VALUE_LEAD=/(?:value|parameter)[^;\n]{0,60}?/.source;
+const VALUE_WORDS='(?:(?:the|requested|image|video|audio|output)[\\s_-]{0,3}'
+ +'|\\d[\\w:.]{0,15}[\\s\'"`]{1,3}){0,4}';
+/** "Unsupported aspect ratio 21:9" or "duration 45 is unsupported", not "duration 45: unsupported model". */
+const VALUE_REFUSED=new RegExp(
+ 'unsupported[\\s_:\'"`-]{0,3}(?:'+VALUE_LEAD+'|'+VALUE_WORDS+')'+VALUE
+ +'|(?:\\b|_|image|video|output)'+VALUE+'[^,;\\n]{0,40}?\\bunsupported'
+ +'\\s*(?:$|[^\\w\\s]|(?:by|for|in|on|with|value)\\b)','i');
 /** Reads a failure text into a category. Order matters: a 402 inside an auth-looking sentence is still billing. */
 export function classifyOutcome(state:string,detail:string):{category:OutcomeCategory;callKind?:string}{
  if(state==='returned'||state==='submitted'||state==='ok')return {category:'ok'};
@@ -24,7 +34,9 @@ export function classifyOutcome(state:string,detail:string):{category:OutcomeCat
  if(kind)return {category:'unsupported',callKind:kind[1].toLowerCase()};
  if(/\bHTTP 402\b|\b402\b.*(?:credit|payment)|insufficient (?:credits|funds|balance)|never purchased credits|payment required|exceeded your current quota|out of credits|billing (?:is )?(?:not enabled|disabled|required)|quota exhausted/i.test(text))return {category:'billing'};
  if(/\bHTTP 40[13]\b|unauthori[sz]ed|forbidden|invalid (?:api )?key|api key (?:is )?(?:invalid|missing|revoked)|failed to authenticate|oauth|not signed in|sign-?in (?:expired|required)|token (?:expired|revoked)|scope required|scope_forbidden|permission denied|elevenlabs_key_unavailable/i.test(text))return {category:'auth'};
- if(/unsupported|not implemented|\bHTTP 501\b|no handler for/i.test(text))return {category:'unsupported'};
+ if(/not implemented|\bHTTP 501\b|no handler for/i.test(text))return {category:'unsupported'};
+ // One refused request value says nothing about the tool: it goes on to the categories below.
+ if(/unsupported/i.test(text)&&!VALUE_REFUSED.test(text))return {category:'unsupported'};
  if(/input_schema_validation_failed|is a required property|additional properties are not allowed/i.test(text))return {category:'schema'};
  if(state==='uncertain')return {category:'unknown'};
  if(/\bHTTP 5\d\d\b|SDK gate HTTP|timed out|timeout|unreachable|unavailable|temporarily|busy|overloaded|rate limit|\b429\b|connection/i.test(text))return {category:'transient'};

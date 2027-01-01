@@ -50,6 +50,11 @@ export interface AutoagentBuilt {kind:'autoagent';tool:'make_agent'|'make_bot';p
 export interface DelegatedTask {kind:'delegated_task';tool:'delegate_task';taskKey:string;task:string;agent:string;botId:string;runId?:string;messageId?:string;eventId?:string;status:string;botStatus?:string;done:boolean;duplicate:boolean;output?:string;proof?:unknown;error?:{code?:string;message?:string};approval?:{required:true;reasons:string[]};untrusted:true;summary:string}
 const num=(v:unknown):number|null=>typeof v==='number'&&Number.isFinite(v)?v:null;
 const str=(v:unknown,max:number):string=>typeof v==='string'?redact(v).slice(0,max):'';
+/** Redacts first, then marks a shortened text with an ellipsis so it cannot pass for the whole. */
+const excerpt=(text:string,max:number):string=>{
+ const clean=redact(text);
+ return clean.length>max?clean.slice(0,max)+'…':clean;
+};
 /** Normalises the prompt (trim, collapse whitespace, case kept) so re-asking the same thing hashes the same. */
 export function promptSha256(prompt:string):string{return createHash('sha256').update(prompt.replace(/\s+/g,' ').trim()).digest('hex');}
 /** Turns the model's suggested name into the contract slug (`^[a-z0-9][a-z0-9-]{1,62}$`), or undefined when nothing usable remains. */
@@ -102,16 +107,32 @@ function textArg(value:unknown,what:string,max:number):string{if(typeof value!==
  *  `rows` is the entry cap for a list directly on the result; deeper arrays always stop at 40. */
 function bounded(value:unknown,max:number=AUTOAGENT_LIMITS.resultChars,rows=40):unknown{
  let left=max;
- const visit=(v:unknown,depth:number):unknown=>{
-  if(left<=0)return '[truncated]';
-  if(typeof v==='string'){const clean=redact(v),out=clean.slice(0,Math.min(left,10000));left-=out.length+8;return out.length<clean.length?out+'…':out;}
-  if(v===null||typeof v==='boolean'||typeof v==='number'){left-=16;return v;}
-  if(depth>6)return '[depth limit]';
-  if(Array.isArray(v))return v.slice(0,depth===1?rows:40).map(x=>visit(x,depth+1));
-  if(v&&typeof v==='object'){const out:Record<string,unknown>={};for(const [key,item] of Object.entries(v).slice(0,40)){if(left<=0){out.truncated=true;break;}left-=key.length+8;out[key]=visit(item,depth+1);}return out;}
-  return null;
+ type VisitResult={value:unknown;listCut:boolean};
+ const visit=(v:unknown,depth:number):VisitResult=>{
+  if(left<=0)return {value:'[truncated]',listCut:false};
+  if(typeof v==='string'){const clean=redact(v),out=clean.slice(0,Math.min(left,10000));left-=out.length+8;return {value:out.length<clean.length?out+'…':out,listCut:false};}
+  if(v===null||typeof v==='boolean'||typeof v==='number'){left-=16;return {value:v,listCut:false};}
+  if(depth>6)return {value:'[depth limit]',listCut:false};
+  if(Array.isArray(v)){
+   const limit=depth===1?rows:40,items=v.slice(0,limit);
+   return {value:items.map(x=>visit(x,depth+1).value),listCut:v.length>limit};
+  }
+  if(v&&typeof v==='object'){
+   const out:Record<string,unknown>={};
+   const entries=Object.entries(v),fieldCut=entries.length>40;
+   let objectCut=fieldCut;
+   for(const [key,item] of entries.slice(0,40)){
+    if(left<=0){objectCut=true;break;}
+    left-=key.length+8;
+    const child=visit(item,depth+1);out[key]=child.value;
+    if(Array.isArray(item)&&child.listCut)objectCut=true;
+   }
+   if(objectCut)out.truncated=true;
+   return {value:out,listCut:false};
+  }
+  return {value:null,listCut:false};
  };
- return visit(value,0);
+ return visit(value,0).value;
 }
 export class AutoAgents {
  /** Legacy prompt identity, or session/request/task identity, backed by agent origin and durable event receipts. */
@@ -332,14 +353,41 @@ export class AutoAgents {
    this.emit('bot_created',{botId:bot.bot_id,agent:agentName,scheduled:!!when,dailyCapUsd:body.daily_cost_cap_usd,status:bot.status});
    if(!approval.required){
     try{bot=await bots.resume(String(bot.bot_id),ctx.signal);autoResumed=true;this.emit('bot_resumed',{botId:bot.bot_id,status:bot.status});}
-    catch(error){approval.required=true;approval.reasons.push('resume was refused: '+(error instanceof BotsError?redact(error.message).slice(0,200):'request failed')+' (the bot stays paused)');this.emit('bot_paused_for_approval',{botId:bot.bot_id,reasons:approval.reasons});}
-   }else this.emit('bot_paused_for_approval',{botId:bot.bot_id,reasons:approval.reasons});
+    catch(error){
+     if(error instanceof BotsError&&error.answered&&!error.outcomeUnknown){
+      const cause=redact(error.message).slice(0,200);
+      approval.required=true;
+      approval.reasons.push('resume was refused: '+cause+' (the bot stays paused)');
+     }else{
+      // Without a readable answer the bot may already run, so only a fresh, short read tells its status.
+      const botId=String(bot.bot_id),limit=deadlineSignal(5000,ctx.signal);
+      const status=await bots.get(botId,limit)
+       .then(fresh=>str(fresh.status,20)||'unknown',()=>'unknown');
+      bot={...bot,status};autoResumed=status==='idle'||status==='running';
+      if(status==='paused'){
+       approval.required=true;
+       approval.reasons.push('the resume request got no readable answer '
+        +'and a fresh read shows the bot is still paused');
+      }else this.emit(autoResumed?'bot_resumed':'bot_resume_unknown',{botId,status});
+     }
+    }
+   }
+   if(approval.required){
+    this.emit('bot_paused_for_approval',{botId:bot.bot_id,reasons:approval.reasons});
+   }
   }else this.emit('bot_existing',{botId:bot.bot_id,agent:agentName});
   this.remember(hash,{agent:agentName,botId:String(bot.bot_id)},ctx);
   const built:BuiltBot={botId:String(bot.bot_id),name:str(bot.name,BOTS_LIMITS.name)||name,agent:agentName,mode:str(bot.mode,20)||mode,status:str(bot.status,20)||'unknown',schedule:schedule(bot.schedule,'service schedule'),dailyCostCapUsd:num(bot.daily_cost_cap_usd)??Math.round(cap*100)/100,existing,autoResumed,approval:existing?{required:false,reasons:[]}:approval};
-  const cadence=!built.schedule?'on message only':'every_s' in built.schedule?'every '+(built.schedule.every_s%60===0?built.schedule.every_s/60+' min':built.schedule.every_s+' s'):'once_at' in built.schedule?'once '+built.schedule.once_at+' '+built.schedule.tz:'cron' in built.schedule?built.schedule.cron+' '+built.schedule.tz:built.schedule.at+' '+built.schedule.tz;
-  const summary=existing?'Bot '+built.name+' already exists for agent '+agentName+' (status '+built.status+'); nothing new was created.'
-   :'Created bot '+built.name+' for agent '+agentName+' ('+built.mode+', '+cadence+', daily cap $'+built.dailyCostCapUsd.toFixed(2)+'). '+(autoResumed?'Every capability is tier 0 or 1 and the cap is within the default, so Echo resumed it: status '+built.status+'.':'It stays paused until the owner approves: '+approval.reasons.join('; ')+'.');
+  const cadence=!built.schedule?'on message only':'every_s' in built.schedule?'every '+(built.schedule.every_s%60===0?built.schedule.every_s/60+' min':built.schedule.every_s+' s'):'once_at' in built.schedule?'once '+built.schedule.once_at+' '+built.schedule.tz:'cron' in built.schedule?built.schedule.cron+' '+built.schedule.tz:'weekdays' in built.schedule?built.schedule.at+' weekdays '+built.schedule.weekdays.join(',')+' '+built.schedule.tz:built.schedule.at+' monthdays '+built.schedule.monthdays.join(',')+(built.schedule.months===undefined?'':' months '+built.schedule.months.join(','))+' '+built.schedule.tz;
+  const outcome=autoResumed?'Every capability is tier 0 or 1 and the cap is within the default, '
+    +'so Echo resumed it: status '+built.status+'.'
+   :approval.required?'It stays paused until the owner approves: '+approval.reasons.join('; ')+'.'
+   :'The resume request got no readable answer, so the bot may already be running: status '
+    +built.status+'. Read it with get_bot before resuming or pausing it.';
+  const summary=existing?'Bot '+built.name+' already exists for agent '+agentName
+    +' (status '+built.status+'); nothing new was created.'
+   :'Created bot '+built.name+' for agent '+agentName+' ('+built.mode+', '+cadence
+    +', daily cap $'+built.dailyCostCapUsd.toFixed(2)+'). '+outcome;
   return {kind:'autoagent',tool:'make_bot',promptSha256:hash,agent,bot:built,summary};
  }
  private agentCaps(record:Record<string,unknown>):string[]{
@@ -419,7 +467,11 @@ export class AutoAgents {
  private snapshot(run:AdkRunStatus){
   const final=run.steps.slice(-100).map(object).reverse().find(step=>step.kind==='final'&&step.ok===true),data=object(final?.data);
   const proof=object(run.proof),receipt=Object.keys(proof).length?{run_id:proof.run_id,lease_id:proof.lease_id,events_sha256:proof.events_sha256,verdict:proof.verdict,actions:proof.actions,receipts:proof.receipts}:undefined;
-  return {runId:run.runId,status:run.status,done:['done','failed','gated'].includes(run.status),...(typeof data.text==='string'?{output:str(data.text,AUTOAGENT_LIMITS.taskText)}:{}),...(receipt?{proof:bounded(receipt,4000)}:{}),...(run.error?{error:{code:run.error.code,message:str(run.error.message,600)}}:{}),...(run.spent?{spent:bounded(run.spent,1000)}:{})};
+  return {runId:run.runId,status:run.status,done:['done','failed','gated'].includes(run.status),
+   ...(typeof data.text==='string'?{output:excerpt(data.text,AUTOAGENT_LIMITS.taskText)}:{}),
+   ...(receipt?{proof:bounded(receipt,4000)}:{}),
+   ...(run.error?{error:{code:run.error.code,message:str(run.error.message,600)}}:{}),
+   ...(run.spent?{spent:bounded(run.spent,1000)}:{})};
  }
  async runStatus(input:unknown,ctx:ToolContext){
   const adk=this.adk(ctx),args=argsOf(input,['run_id','wait_ms'],'bot_run_status'),runId=identifier(args.run_id,'run'),wait=args.wait_ms===undefined?0:args.wait_ms;
