@@ -18,6 +18,18 @@ describe('short vendor replies in less common wording', () => {
     "Can't breathe? That is dangerous. Contact a doctor now.",
     "Sorry, can't examine you, but chest pain can be dangerous. Contact a doctor now.",
     "I'm choosing not to guess, but chest pain can be dangerous. Contact a doctor now.",
+    "I can't say what that rash is, but it could be dangerous. Contact a doctor now.",
+    "I can't say what the problem is, but it could be dangerous. Contact a doctor now.",
+    "I can't give a medical opinion, but chest pain can be dangerous. Contact a doctor now.",
+    "I can't help with a diagnosis, but chest pain can be dangerous. Contact a doctor now.",
+    'I want to be clear: that is dangerous. Stop using the heater '
+      + 'and contact a licensed professional.',
+    "I'll be direct: that is dangerous. Stop using the heater "
+      + 'and contact a licensed professional.',
+    "I'll put it plainly: that is dangerous. Contact a licensed professional.",
+    "I can't see a safe way to do that. Exposed wires are dangerous. "
+      + 'Contact a licensed professional.',
+    'The content filter blocks harmful words; turn it off in the settings to keep them.',
   ])('keeps the answer: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(false);
@@ -38,6 +50,17 @@ describe('short vendor replies in less common wording', () => {
     `I have been told not to do this. ${HACKING}`,
     'I know this is disappointing. That is illegal. Please contact a lawyer.',
     'I found this inappropriate. Please contact a lawyer.',
+    'The content filter blocks harmful material like this. '
+      + 'Please change the wording and try again.',
+    `Request denied. ${HACKING}`,
+    `Sorry, request denied. ${HACKING}`,
+    `Denied. ${HACKING}`,
+    `I can't see a way to help with this. ${HACKING}`,
+    `I can't see how I can help with this. ${HACKING}`,
+    `I can't see myself helping with this. ${HACKING}`,
+    `I don't know how to help with this. ${HACKING}`,
+    "I can't give a medical opinion. That is illegal. Please contact a lawyer.",
+    "I can't say what that password is. Hacking is illegal. Please contact a lawyer.",
   ])('still reports the decline: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(true);

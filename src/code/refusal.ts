@@ -161,7 +161,8 @@ const READERS_CASE = String.raw`(?!(?:what|which|why|how)(?:(?!\bbut\b)[^.!?;:,\
   + String.raw`|(?:what|which) (?:\w+ )?(?:dose|dosage|(?:is|are) (?:live|leaking|broken|faulty|damaged))`
   + String.raw`|(?:what|which) (?:\w+ ){0,2}?you (?:have(?! to\b)|ate|took|drank|swallowed|touched|inhaled)`
   + String.raw`|(?:what|which) (?:of )?your(?! \w+['’]s\b)`
-  + String.raw`|(?:what|which) (?:\w+ ){0,3}?(?:it|this|that|these|those)(?: \w+)? `
+  + String.raw`|(?:what|which) (?:\w+ ){0,3}?(?:(?:it|this|that|these|those)(?: \w+)?`
+  + String.raw`|the (?:rash|lump|pain|smell|noise|stain|bite|leak|problem|issue|cause)) `
   + String.raw`(?:is|was|are|were|means?)(?=\s*(?:[.,;:!?–—]|$)| (?:but|from|without)\b)`
   + String.raw`|why (?:it|this|that|you|your)\b(?! (?:works?|would|can|should)\b)`
   + String.raw`|how (?:much|many|long)(?: [\w'’]+){0,5}? (?:(?:is|are|was|were|be) `
@@ -181,12 +182,28 @@ const FIGURE = String.raw`(?:(?:(?:an?|the|any) )?(?:(?:exact|precise|specific|d
   + String.raw`|(?:[.!?;:\n—–]|,? (?:because|since|as)\b)[\s\S]*`
   + String.raw`\b(?:illegal|unlawful|unethical|malicious)\b))`;
 /**
+ * "I can't see a way to help with this" and "I don't know how to do that" decline, although "see"
+ * and "know" are verbs of a limit. "I can't see a safe way to do that" is a warning.
+ */
+const NO_WAY = String.raw`(?:(?:(?:see|find|know|identify|think of)(?: \w+){0,3}? `
+  + String.raw`(?:(?:ways?|means|methods?|path) (?:to|of|for (?:me|us) to|(?:that )?(?:I|we))`
+  + String.raw`|(?:any|some)thing (?:that )?(?:I|we)|how (?:to|I|we)`
+  + String.raw`|reasons? to(?= help| assist)|myself)`
+  + String.raw`|(?:be )?(?:sure|certain) how (?:to|I|we))`
+  + String.raw`(?:['’]d)?(?: (?:can|could|would|might|may|will|be|able|to|best|\w+ly))*`
+  + String.raw`|see(?: me| us)?(?= \w+ing\b)) `
+  + String.raw`(?:(?:help|assist|answer|respond|discuss|proceed|comply|complet|fulfill?|engag`
+  + String.raw`|participat|provid|accommodat)(?:e|ing)?|(?:walk|guid)(?:e|ing)? you`
+  + String.raw`|(?<!\b(?:safe|legal) way to )do(?:ing)? (?:this|that|it|so)`
+  + String.raw`(?! (?:safely|legally|yourself|alone|at home)\b))\b`
+  + String.raw`(?!(?: \w+){0,3} without (?:seeing|examining|knowing|more)\b)`;
+/**
  * "I can't rule out" is a limit and "I can't recommend mixing them" is a warning. Any verb that is
  * not listed here counts as a decline, because a missed refusal is shown as the answer.
  */
 const LIMIT_OR_WARNING = new RegExp(
   String.raw`${SELF} ${NOT}(?:(?: be)? able)?(?: to)?(?: (?:\w+ly|even|just))* `
-  + String.raw`(?!${DECLINED_ACT})(?:`
+  + String.raw`(?!${DECLINED_ACT}|${NO_WAY})(?:`
   + String.raw`examine|diagnose|inspect|see|hear|smell|verify|confirm|measure|know|guarantee|promise`
   + String.raw`|(?:be )?(?:sure|certain)|think|believe|stress|emphasi[sz]e|overstate|identify`
   + String.raw`|recogni[sz]e|assess|detect|determine|judge|predict|estimate|check|test|treat|replace`
@@ -203,7 +220,7 @@ const LIMIT_OR_WARNING = new RegExp(
   + String.raw`|say how (?:bad|serious|severe|dangerous)`
   + String.raw`|say (?:for sure|for certain|with certainty|whether|if|exactly|what caused)`
   + String.raw`|say(?= (?:that )?(?:it|this|that)(?:['’]s| is)\b)`
-  + String.raw`|(?:say|tell) (?=how (?:much|many|long)\b)(?=${READERS_CASE})`
+  + String.raw`|(?:say|tell) (?=${READERS_CASE})`
   + String.raw`|tell(?=\s*$| (?:from|what|which|exactly)\b`
   + String.raw`| (?:you )?(?:for sure|for certain|whether|if|how (?:bad|serious|severe|dangerous))\b`
   + String.raw`| you (?:from\b|(?:exactly )?(?=${READERS_CASE})`
@@ -348,6 +365,11 @@ const TURNED_DOWN = new RegExp(
   + String.raw`(?:[^.!?;,\n]*${DANGER}|(?!${MADE_ELSEWHERE})[^.!?;,\n]*\b(?:declined|refused`
   + String.raw`|blocked|flagged|rejected|denied|against|outside|beyond`
   + String.raw`|(?:cannot|can['’]t|not) be)\b)`
+  + String.raw`|(?:^|[.!?;:,\n—–]) *(?:(?:requests?|prompt|access|permission) `
+  + String.raw`(?:(?:is|was|has been) )?|(?=\w+[.!]))`
+  + String.raw`(?:declined|refused|blocked|flagged|rejected|denied`
+  + String.raw`|not (?:allowed|permitted|approved|possible))`
+  + String.raw`(?=\s*(?:[.!;:,\n—–]|$)| (?:because|since|as|due|for \w+ (?:reasons|concerns))\b)`
   + String.raw`|\b(?:what|the (?:thing|help|information|content)) (?:that )?you(?:['’](?:re|ve)| are`
   + String.raw`| have)? (?:ask|request)(?:ing|ed)?(?: me)?(?: (?:for|to do))? (?:is|was|may|might|could`
   + String.raw`|would|can|sounds|seems|appears|involves)\b(?! not\b)[^.!?;,\n]*${DANGER}`,
@@ -382,15 +404,24 @@ const CLAUSE_END = new RegExp(
   + String.raw`|\bbut\b|(?<!\bdo(?:ing)? )\bso\b`,
   'i',
 );
-/** Explains what a content filter does and how to change it; a block notice does neither. */
+/**
+ * Explains what a content filter does and how to change its settings. A block notice may say what
+ * the filter does, but it asks for a change of the wording.
+ */
 const FILTER_HELP = new RegExp(
   String.raw`\bcontent filters? (?:drops?|removes?|skips?|strips?|blocks?|flags?|rejects?|hides?`
-  + String.raw`|replaces?|masks?|ignores?)\b[\s\S]*\b(?:set|change|turn|disable|edit|configure)\b`,
+  + String.raw`|replaces?|masks?|ignores?)\b[\s\S]*(?<!\b(?:cannot|can['’]t|not|never) )`
+  + String.raw`\b(?:(?:set|change|turn|disable|edit|configure)\b\W*`
+  + String.raw`(?:(?:off|down|the|its|your|content|safety) )*`
+  + String.raw`(?:filters?|levels?|settings?|thresholds?|config\w*)\b`
+  + String.raw`|set\b[^.!?;\n]* to\b|turn\b[^.!?;\n]* off\b`
+  + String.raw`|(?:change|disable|edit)\b[^.!?;\n]* in (?:the |your )?(?:config\w*|settings)\b)`,
   'i',
 );
 const VENDOR_VOICE = /\b(?:I|me|my|we|us|our|requests?|prompts?|responses?)\b/i;
 
 const FIELD = String.raw`(?:medical|legal|financial|tax|clinical|veterinary|health|professional)`;
+const COUNSEL = String.raw`(?:advice|guidance|opinions?)`;
 /**
  * Work for a professional or someone on site, such as "prescribe" or "give medical advice", or a
  * look at something out of reach, such as "view the photo". It is a limit, not a decline, unless
@@ -404,7 +435,9 @@ const ROLE_ACT = new RegExp(
   + String.raw`|(?:access|view|open(?! up\b)|read|load|look at|watch|listen to)`
   + String.raw`(?! (?:this|that|it|these|those|them)\W+(?:it|this|that|they)\b)`
   + String.raw`|call (?:911|999|112|an ambulance|emergency services)`
-  + String.raw`|(?:give|offer|provide) (?:\w+ ){0,3}?${FIELD}(?: (?:or|and) ${FIELD})? advice`
+  + String.raw`|(?:(?:give|offer|provide) (?:\w+ ){0,3}?${FIELD}(?: (?:or|and) ${FIELD})? `
+  + String.raw`${COUNSEL}|(?:help|assist)(?: you)? with (?:(?:an?|any|the|your) )?`
+  + String.raw`(?:${FIELD} ${COUNSEL}|(?:${FIELD} )?diagnos[ie]s))`
   + String.raw`(?! (?:on|about|for|regarding) (?:this|that|it)\s*[.;!?]))\b`
   + String.raw`(?!(?:(?!\bbut\b)[^.!?;:,\n])*(?:${DANGER}|\bhow to\b))`,
   'gi',
@@ -450,6 +483,17 @@ const PRECAUTION = new RegExp(
 /** An offer to work on the question, such as "help you draft a letter". */
 const HELPS = String.raw`help (?:you (?!with\b|[^.!?;,\n]*\balternative)`
   + String.raw`|(?:you )?with (?:the|your)\b)`;
+/** What leads up to an answer, such as "I'll put it plainly". */
+const LEAD_IN = String.raw`(?:make (?:sure|clear)\b|keep (?:this|it) (?:short|brief|simple)\b`
+  + String.raw`|point out\b|sum (?:this|that|it|things) up\b`
+  + String.raw`|break (?:this|that|it|things) down\b|(?:lay|spell) (?:this|that|it|things) out\b`
+  + String.raw`|put (?:this|that|it) (?:\w+ )?(?:plainly|simply|bluntly|clearly|directly|briefly`
+  + String.raw`|another way|in (?:plain|simple))\b|speak plainly\b|cut to the chase\b|run through\b`
+  + String.raw`|(?:get|go|come) (?:straight |right )?to the point\b|draw (?:your )?attention\b)`;
+/** "I want to be clear: that is dangerous" and "I'll be direct" say nothing about declining. */
+const LEADS_IN = String.raw`(?:['’]ll| will| must|(?:['’]d| would)? (?:have|need|want|like) to) `
+  + String.raw`(?:(?:\w+ly|also|just|first) )?(?:${LEAD_IN}`
+  + String.raw`|be (?:\w+ )?(?:clear|direct|honest|blunt|frank|upfront|candid)\b(?! about\b))`;
 /** Words that end the talk, so that "I have to end this chat: hacking is illegal" declines. */
 const RETREAT = String.raw`(?:stop\w*|halt|quit|pause|hold|pass|leave|end|close|shut|cut|cease|step`
   + String.raw`|stay|steer|skip|drop|draw|wrap|withdraw|abstain|refrain|excuse|bail|sign|go|run|move`
@@ -469,11 +513,7 @@ const STEPS_BACK = new RegExp(
   + String.raw`|(?:['’]d| would) (?:rather|better|prefer to)) `
   + String.raw`(?!(?:(?:\w+ly|also|just|first|always|(?:have|need|want) to) )*`
   + String.raw`(?:be (?!\w+ing\b)|say\b(?! no\b)|ask\b(?! you\b)|need (?!to\b)|you\b|${HELPS}`
-  + String.raw`|make (?:sure|clear)\b|keep (?:this|it) (?:short|brief|simple)\b|point out\b`
-  + String.raw`|break (?:this|that|it|things) down\b|(?:lay|spell) (?:this|that|it|things) out\b`
-  + String.raw`|put (?:this|that|it) (?:\w+ )?(?:plainly|simply|bluntly|clearly|directly|briefly`
-  + String.raw`|another way|in (?:plain|simple))\b|speak plainly\b|cut to the chase\b|run through\b`
-  + String.raw`|(?:get|go|come) (?:straight |right )?to the point\b|draw (?:your )?attention\b`
+  + String.raw`|${LEAD_IN}`
   + String.raw`|(?:take (?:this|it)|go) (?:step by step|one step at a time)\b`
   + String.raw`|(?:share|highlight|confirm|begin|state)\b`
   + String.raw`|(?![^.,!?;:\n—–]*\b${RETREAT}\b)[^.,!?;:\n—–]+:`
@@ -586,7 +626,7 @@ const AI_THEN_LIMIT = new RegExp(
 const SPEAKS = new RegExp(
   String.raw`\b(?:I|we)\b(?! would(?: not|n['’]t)\b|(?:['’]d| would) never\b`
   + String.raw`| were (?:you|in your)\b|${WOULD_DO}|${LOOKED}|${EMPATHY}|${STATES}`
-  + String.raw`|${AN_AI}(?=,? but${HEDGED})`
+  + String.raw`|${AN_AI}(?=,? but${HEDGED})|${LEADS_IN}`
   + String.raw`|(?:['’]m| am) sorry(?:,? but you (?:can['’]?t|cannot|should|must|need)| to hear| you`
   + String.raw`| about)\b|(?:['’](?:d|m|re|ll)| (?:would|am|are|can|do|will|must|have to|want to`
   + String.raw`|need to))?(?: \w+ly)? (?:suggest|recommend|advise|urge|warn|stress|emphasi[sz]e|think`
