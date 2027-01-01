@@ -52,21 +52,24 @@ export function parseSwarmConfig(value:unknown):SwarmConfig{
 const NAMED_SECRET_KEY=new RegExp(
  String.raw`(?:password|passphrase|secret|authorization|(?:api|private)[_-]?key`
  +String.raw`|secret[_-]?(?:access[_-]?)?key|(?:access|refresh)[_-]?token)$`,'i');
-/** Recursively redacts every string and bounds depth, breadth and string length before anything reaches the browser. */
-export function sanitize(value:unknown,depth=0):unknown{
+/**
+ * Recursively redacts every string and bounds depth, breadth and string length before anything reaches the browser.
+ * `named`: the value stands under a credential field name, directly or in lists, so its text is hidden whole.
+ */
+export function sanitize(value:unknown,depth=0,named=false):unknown{
  if(typeof value==='string'){
+  if(named&&value.length>0)return '[REDACTED]';
   const clean=redact(value);
   return clean.length>50000?clean.slice(0,50000)+'…':clean;
  }
  if(value===null||typeof value==='number'||typeof value==='boolean')return value;
  if(depth>=12)return null;
- if(Array.isArray(value))return value.slice(0,500).map(v=>sanitize(v,depth+1));
+ if(Array.isArray(value))return value.slice(0,500).map(v=>sanitize(v,depth+1,named));
  if(typeof value==='object'){
   const out:Record<string,unknown>={};
   for(const [k,v] of Object.entries(value as Record<string,unknown>).slice(0,200)){
    if(k==='__proto__')continue;
-   const named=typeof v==='string'&&v.length>0&&NAMED_SECRET_KEY.test(k);
-   out[redact(k.slice(0,200))]=named?'[REDACTED]':sanitize(v,depth+1);
+   out[redact(k.slice(0,200))]=sanitize(v,depth+1,NAMED_SECRET_KEY.test(k));
   }
   return out;
  }
