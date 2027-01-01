@@ -86,12 +86,248 @@ function withoutExcluded(text:string,style:RegExp):string{
  return text.replace(new RegExp('\\b(?:no|without|not|never)\\s+(?:any\\s+)?(?:an?\\s+)?'
   +words+'(?:(?:\\s+|-)'+words+')*','gi'),' ');
 }
+/** Shorts is a video format and also clothing ("a runner in red shorts"). namesShortsFormat reads
+ * the text before and after the word to tell which one is meant. Patterns that end in $ look at
+ * the text before it, patterns that start with ^ at the text after it. */
+const SHORTS=/\bshorts\b/gi;
+const COLOUR='red|orange|yellow|green|blue|navy|teal|purple|pink|brown|beige|khaki|gr[ae]y'
+ +'|black|white';
+const SHADE='maroon|burgundy|crimson|scarlet|turquoise|violet|lilac|magenta|cyan|mauve|fuchsia'
+ +'|indigo|aqua|ochre|ivory|tan';
+/** Colours that are also a subject: "a gold shorts video about mining". */
+const SUBJECT_SHADE='gold(?:en)?|silver|bronze|copper|rust|olive|mustard|cream|coral|peach|plum'
+ +'|mint|lime|charcoal|lavender|rose|amber';
+const FABRIC='linen|cotton|denim|wool|silk|leather|nylon|fleece|corduroy|lycra';
+const CLOTHES='jeans|trousers|pants|leggings|skirts?|dress(?:es)?|(?:t-?)?shirts?|vests?'
+ +'|hoodies?|jackets?|socks|shoes|sandals';
+/** Clothes only where they are paired with shorts ("a straw hat and shorts"): top also means best. */
+const OUTFIT='hats?|caps?|tops?|tees?|blouses?|coats?|blazers?|sweaters?|sweatshirts?|jumpers?'
+ +'|boots|trainers|sneakers|sunglasses|scar(?:f|ves)|bikini';
+const PERSON='(?:wo)?m[ae]n|boys?|girls?|child(?:ren)?|kids?|sons?|daughters?|customers?|clients?'
+ +'|models?|runners?|players?|mum|mom|dad|him|her|them|cashier|shopkeeper'
+ +'|husband|wife|brothers?|sisters?|nephews?|nieces?|bab(?:y|ies)|toddlers?|friends?';
+/** The format by name: "YouTube Shorts", "YouTube/Shorts", "YouTube's Shorts", "#shorts",
+ * "a 30 second Shorts", "shorts format". */
+const NAMED_BEFORE=new RegExp('(?:#|\\b(?:youtube|yt)(?:[\'’]s)?[-\\s/|"\'“”‘’]+'
+ +'|\\b(?:youtube|instagram|facebook|snapchat|linkedin|twitter)'
+ +'(?:\\s+(?:and|or|&)\\s+|\\s*/\\s*)'
+ +'|\\b(?:\\d+|one|thirty|sixty)[-\\s]?(?:second|sec|minute|min)\\s+)$','i');
+const NAMED_AFTER=new RegExp('^[-\\s]+(?:format\\b|(?:aspect\\s+)?ratio\\b'
+ +'|(?:style|shape|dimensions|resolution|orientation)\\s*(?:[,.;:!?]|$)'
+ +'|size\\s*(?:[,.;:!?]|$|(?:for|about)\\b))','i');
+/** "Shorts video", "Shorts-style clip"; clip art is a picture. Only the format has a channel. */
+const FORMAT_NOUN=new RegExp('^[-\\s]+(?:(?:style|length|sized?|ready)[-\\s]+)?'
+ +'(?:(?:video|clip|channel|playlist|episode'
+ +'|creator|intro|outro|teaser|trailer|animation|thumbnail)s?|feed|series|content|footage'
+ +'|cover\\s+(?:image|picture|photo|art))\\b(?![-\\s]?art\\b)','i');
+const CHANNEL_NOUN=/^\s+(?:channel|playlist|episode|creator|feed)s?\b/i;
+const NOUN_ABOUT=/^[-\s]+(?:style\s+)?\w+\s+about\b/i;
+const ABOUT=/^\s+about\b/i;
+const CHANNEL_AFTER=/^\s+for\s+(?:[\w-]+\s+){0,4}channel\b/i;
+/** "three shorts for kids about dinosaurs"; counts only where the brief asks for the shorts. */
+const ABOUT_FOR=/^\s+for\s+(?:[\w-]+\s+){1,4}about\b(?!\s+(?:to\b|\d))/i;
+/** "shorts for an article about summer fashion": the article is about something, not the shorts. */
+const ARTICLE_AFTER=new RegExp('^\\s+for\\s+(?:(?!about\\s)[\\w-]+\\s+){0,3}'
+ +'(?:article|magazine|catalog(?:ue)?|lookbook|brochure|post|story|poster|flyer|leaflet'
+ +'|newsletter|book|essay|report)\\b','i');
+const YOUTUBE_AFTER=/^\s+(?:for|on|to)\s+(?:(?:my|our)\s+)?(?:youtube|yt)\b/i;
+/** Words directly before shorts. A garment word describes clothing; a sport is also a subject. */
+const SUBJECT_KIND=new RegExp('\\b(?:'+SUBJECT_SHADE+')[-\\s]+$','i');
+const GARMENT_KIND=new RegExp('\\b(?:'+COLOUR+'|'+SHADE+'|'+SUBJECT_SHADE+'|'+FABRIC
+ +'|neon|pastel|[\\w-]*colou?red|striped|plaid|floral|camo|cargo|swim'
+ +'|board|bermuda|boxer|jeans?|chino|pleated|tailored|padded|compression|bib|pyjama|pajama'
+ +'|patterned|frayed|baggy|tight|loose|ripped|torn|(?:high|low)[-\\s]waisted|cut[-\\s]?off'
+ +'|knee[-\\s]length|(?:men|women|kid|boy|girl)[\'’]?s[\'’]?)[-\\s]+$','i');
+const SPORT_KIND=new RegExp('\\b(?:cycling|biking|running|jogging|walking|hiking|trekking'
+ +'|climbing|swimming|surf(?:ing)?|gym|workout|training|yoga|athletic|sports?|football|soccer'
+ +'|basketball|volleyball|tennis|golf|rugby|hockey|boxing|beach|summer)[-\\s]+$','i');
+const BLACK_AND_WHITE=/\bblack[-\s]+and[-\s]+white\s+$/i;
+/** "in red shorts" is worn; "in a shorts video" and "in Paris for Shorts" are not. */
+const WORN=new RegExp('\\b(?:(?:in|wear(?:ing|s)?|wore)\\s+'
+ +'(?:(?!(?:an?|the|my|our|your|this|for|on|to|of|about|with|from|by|at|that|which'
+ +'|(?:film|mak|post|watch|upload|record|edit|shar|creat|shoot)ing)\\s)[\\w\'’-]+\\s+){0,3}'
+ +'|(?:wear(?:ing|s)?|wore)\\s+(?:an?|the|my|our|your)\\s+(?:[\\w-]+\\s+)?)$','i');
+/** "shopping for", "searching her wardrobe for", "measuring a man for", "swapping his jeans for",
+ * "changing into", "folding his", "a shirt and", "a logo on". */
+const GARMENT_BEFORE=new RegExp('\\b(?:(?:(?:shopp|look|search|ask|hunt|reach|rummag|brows|digg'
+ +'|pay|measur|fitt)(?:ing|ed)'
+ +'(?:\\s+(?:in|into|through|around|inside|under|behind)(?:\\s+[\\w\'’-]+){0,3})?'
+ +'|(?<!\\babout\\s)(?:search|scour|raid|brows|ask|begg)(?:ing|ed|e?s)'
+ +'(?:\\s+(?!(?:for|how|why|what|about|if|questions?|youtube)\\b)[\\w\'’-]+){1,4}'
+ +'|(?:pay|measur|fitt)(?:ing|ed|e?s)(?:\\s+[\\w\'’-]+){0,3}\\s+(?:'+PERSON+')'
+ +'|looks|searches|reaches|fabric|cloth|patterns?'
+ +'|(?:swap|trad|exchang|chang)\\w*\\s+(?:[\\w-]+\\s+){0,3}(?:them|it|'+CLOTHES+'))\\s+for\\s+'
+ +'|(?:buy|sell|sew|iron|fold|wash|hemm|knitt)(?:ing|s)\\s+'
+ +'|(?:worn|wore|wear(?:ing|s)?)\\s+(?:[\\w-]+\\s+){0,2}as\\s+'
+ +'|(?:(?:chang|slipp|stepp)\\w*|'+CLOTHES+')\\s+into\\s+'
+ +'|(?:'+CLOTHES+'|'+OUTFIT+')\\s+(?:and|or|with)\\s+'
+ +'|(?:logos?|print(?:s|ed)?|sewn|stitched|embroidered|'+CLOTHES+')\\s+(?:on|to)\\s+'
+ +'|pairs?\\s+of\\s+(?:(?!(?:for|on|to|in)\\s)[\\w\'’-]+\\s+){0,3})'
+ +'(?:(?:my|our|your|the|his|her|their|new|some)\\s+)?$','i');
+const SEASON='(?:(?:spring|summer|autumn|winter|new|clearance)\\s+)?';
+const STOCK='clip[-\\s]?art|patterns?|collections?|sales?|catalog(?:ue)?';
+/** "shorts shop", "shorts made of linen": always the garment. After a comma a shop is a new topic
+ * ("a clip for shorts, shop tour"). */
+const STOCK_AFTER=new RegExp('^\\s+(?:'+SEASON+'(?:'+STOCK+'|range|line|store|shop|brand)\\b'
+ +'|made\\s+(?:from|in|with|(?:out\\s+)?of)\\s+(?:[\\w-]+\\s+){0,2}(?:'+FABRIC+')\\b)','i');
+/** "in red", "and sandals", "about two sizes too big". After "for Shorts" or "upload to shorts"
+ * these describe the video (see namesShortsFormat). */
+const GARMENT_AFTER=new RegExp('^,?\\s+(?:'+SEASON+'(?:'+STOCK+')\\b'
+ +'|(?:made\\s+(?:of|from)|sewn|worn|hanging|drying|folded)\\b'
+ +'|on\\s+an?\\s+(?:washing\\s+line|clothes[-\\s]?line|hanger|mannequin)\\b'
+ +'|(?:made\\s+)?(?:in|with|from|(?:out\\s+)?of)\\s+(?:(?!an?\\s)[\\w-]+\\s+){0,2}'
+ +'(?:'+FABRIC+'|pockets?|sizes)\\b'
+ +'|(?:from|out\\s+of)\\s+(?:[\\w-]+\\s+){0,2}(?:'+CLOTHES+')\\b'
+ +'|in\\s+(?!black[-\\s]and[-\\s]white\\b)(?:(?:bright|dark|light|pale)\\s+)?'
+ +'(?:'+COLOUR+')\\b(?!\\s+(?:tones?|light)\\b)'
+ +'|in\\s+(?:'+SHADE+'|'+SUBJECT_SHADE+')\\s*(?:[,.;:!?]|$)'
+ +'|(?:and|or)\\s+(?:'+CLOTHES+')\\b'
+ +'|about\\s+(?:an?|(?:an?\\s+)?(?:\\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten'
+ +'|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?:-\\w+)?))'
+ +'\\s+(?:years?|months?|weeks?|days?)\\s+old\\b'
+ +'|about\\s+(?:to\\b|(?:an?|half\\s+an?|\\d+|one|two|three|four|five)\\s+(?:[\\w-]+\\s+)?'
+ +'(?:sizes?|inch(?:es)?|cm)\\b))','i');
+/** One garment is "a pair of shorts", so "a Shorts" is one video. */
+const SINGLE_BEFORE=/(?<!\b(?:of|in|wearing)\s)\ban?\s+(?:(?:new|quick|short|funny)\s+)?$/i;
+const SINGLE_AFTER=new RegExp('^\\s*(?:[,.;:!?]|$)|^\\s+(?:for|of|showing|explaining|where|that|with'
+ +'|cover|post|script|ad|advert|edit|promo|tutorial)\\b|^\\s+on\\s+(?!(?:an?|the)\\s)','i');
+const VIDEO_NOUN=/\b(?:video|clip(?![-\s]?art\b)|footage|animation|trailer|thumbnail|cover)s?\b/i;
+const FOR_BEFORE=/\bfor\s+(?:(?:my|our|your|the)\s+)?$/i;
+const PICTURE_FOR=/\b(?:image|picture|photo(?:graph)?|background|intro|post)s?\s+for\s+$/i;
+const PICTURE_OF=new RegExp('\\b(?:picture|photo(?:graph)?|image|drawing|painting|sketch'
+ +'|illustration|video|clip|close-?up|shot|still|render(?:ing)?)s?'
+ +'\\s+of\\s+(?:(?:my|our|the|some)\\s+)?$','i');
+/** "a promo video for our shorts" sells the garment. */
+const PROMO_FOR=new RegExp('\\b(?:product|promo(?:tional)?|ad|advert(?:isement)?|commercial)s?'
+ +'\\s+(?:(?:video|clip)s?\\s+)?for\\s+(?:my|our|your|the)\\s+$','i');
+/** "a video of a belt for shorts", "cutting denim for shorts", "too cold for shorts",
+ * "sewing a patch for shorts", "a shop display for shorts". */
+const ITEM_FOR=new RegExp('\\b(?:'+CLOTHES+'|belts?|buckles?|buttons?|zip(?:per)?s?|drawstrings?'
+ +'|waistbands?|elastic|hangers?|drawers?|suspenders|'+FABRIC+'|fabric|material|weather'
+ +'|pockets?|hems?|seams?|mannequins?|price\\s+tags?|labels?'
+ +'|(?:clothes|clothing|shop|store|window|retail)\\s+'
+ +'(?:displays?|racks?|rails?|shel(?:f|ves)|shops?|stores?|stalls?)'
+ +'|(?:sew|stitch|knitt?|hemm|embroider)(?:ing|s|ed)\\s+[^.,;]{1,60}'
+ +'|too\\s+[\\w-]+|[\\w-]+\\s+enough)\\s+for\\s+(?:(?:my|our|your|the)\\s+)?$','i');
+const ON_BEFORE=/\b(?:on|to|as)\s+(?:(?:my|our)\s+)?$/i;
+const POST_ON=new RegExp('\\b(?:post(?:ed|ing)?|upload(?:ed|ing)?|publish(?:ed|ing)?'
+ +'|shar(?:e|ed|ing))\\s+(?:[\\w-]+\\s+){0,4}(?:on|to|as)\\s+(?:(?:my|our)\\s+)?$','i');
+/** Counts and words for a video that may stand before shorts: "create three viral shorts". */
+const COUNT='\\d+|two|three|four|five|six|ten|some|more|new|viral|engaging|entertaining'
+ +'|educational|informative|promotional|animated|catchy|funny|quick|daily|weekly|creative'
+ +'|highlight';
+/** The brief starts with the order for it ("Make three Shorts", "A Shorts") or with the word. */
+const ORDER='(?:(?:please|can\\s+you|could\\s+you|help\\s+me|let[\'’]?s'
+ +'|i\\s+(?:want|need)\\s+(?:you\\s+)?to)\\s+)*(?:make|create|produce|film|record|generate'
+ +'|publish|upload|post)\\s+(?:(?:me|us|an?|'+COUNT+')\\s+)*';
+const ORDER_START=new RegExp('^\\s*(?:'+ORDER+'|(?:(?:an?|'+COUNT+')\\s+)*)$','i');
+const MAKE_START=new RegExp('^\\s*'+ORDER+'$','i');
+/** "create cooking shorts": one topic word after the order; "make comfortable shorts" is clothing. */
+const TOPIC_START=new RegExp('^\\s*'+ORDER+'(?!(?:the|my|our|your|his|her|their|these|those'
+ +'|comfortable|comfy|stylish|fashionable|casual|warm|light|lightweight|soft|stretchy|elastic'
+ +'|long|short|matching|branded|custom|designer|uniform|work|maternity|plain|printed'
+ +'|embroidered|sturdy|durable|waterproof|breathable)\\s)[\\w-]+\\s+$','i');
+/** The shorts are what the brief asks for; "a man with shorts from an 80s film" is not. */
+const ASK_BEFORE=new RegExp('(?:^\\s*|\\b(?:make|making|create|creating|produce|film|record'
+ +'|generate|publish|upload|post|need|want|give|cut|extract|clip|pull|edit|for'
+ +'|(?:series|batch|playlist)\\s+of)\\s+)(?:(?:me|us|an?|'+COUNT+')\\s+)*$','i');
+/** "a clip for YouTube, Shorts": a capitalised Shorts next in a list of platforms. */
+const PLATFORM_LIST=/\b(?:youtube|yt|instagram|facebook|snapchat)\s*[,:]\s*$/i;
+/** "film shorts for summer": nobody films or uploads a garment for someone. */
+const RECORD_BEFORE=new RegExp('\\b(?:film|record|publish|upload|post)\\s+'
+ +'(?:(?:me|us|an?|'+COUNT+')\\s+)*$','i');
+const AUDIENCE='audience|followers|subscribers|bakery|business|restaurant|podcast|blog|vlog'
+ +'|website|page|account|campaign';
+/** "make shorts for our product launch"; "for my grandson" and "for summer" are garments. */
+const MAKE_AFTER=new RegExp('^\\s*(?:[.!?]|$)|^\\s+(?:of\\b'
+ +'|for\\s+(?:[\\w\'’-]+\\s+){0,3}(?:'+AUDIENCE+'|viewers|fans|cafe|shop|store|company|brand'
+ +'|channel|launch|startup|products?|marketing|instagram|facebook|snapchat|linkedin'
+ +'|social\\s+media)\\b(?!\\s+(?:trips?|staff|teams?|owners?|managers?|partners?|workers?'
+ +'|uniforms?|part(?:y|ies))\\b))','i');
+/** "three shorts on baking bread", "three shorts for my bakery", "Shorts: how to bake bread";
+ * "for my son" is a garment. */
+const COUNT_AFTER=new RegExp('^\\s*[:–—-]\\s*(?:how|why|what|when|where|top|best)\\b'
+ +'|^\\s+(?:on\\s+(?:how\\b'
+ +'|(?!(?:sew|knitt|hang|wash|iron|dry)ing\\b)\\w+ing\\b)'
+ +'|for\\s+(?:my|our)\\s+(?:[\\w-]+\\s+){0,2}(?:'+AUDIENCE+')\\s*(?:[,.;:!?]|$))','i');
+/** "make a funny cat Shorts": only describing words stand between the order and the capital. */
+const ORDER_WORDS=new RegExp('^\\s*(?:'+ORDER+'|an?\\s+)'
+ +'(?:(?!(?:an?|the|his|her|their|of|in|on|with|without|for|from|and|or|to|at|by|about|that'
+ +'|near|under|(?:hold|carry|steal|chew|eat|throw|hang|pull|show|grab|drag)ing)\\s'
+ +'|(?:my|our|your)\\s+$)[\\w-]+\\s+){0,4}$','i');
+/** "cut this video into shorts", "shorts from my podcast"; jeans cut into shorts are clothing. */
+const SOURCE='(?:video|clip|footage|podcast|(?:live)?stream|webinar|interview|episode|recording'
+ +'|film|movie|vlog|lecture)s?';
+const SOURCE_WORD='(?!(?:(?:chang|slipp|stepp|gett|turn|cutt|mak|sew|transform|convert)ing'
+ +'|outfit|clothes|'+CLOTHES+'|'+FABRIC+')\\s)[\\w\'’-]+\\s+';
+const INTO_BEFORE=new RegExp('\\b(?:(?:cut|split|turn|chop|slice|edit|convert|repurpose|break'
+ +'|transform|trim|change|make)\\s+(?:'+SOURCE_WORD+'){0,5}?'+SOURCE+'\\s+(?:'+SOURCE_WORD+'){0,6}'
+ +'|'+SOURCE+'\\s+(?:cut|split|turned|edited)\\s+(?:up\\s+)?)(?:in)?to\\s+'
+ +'(?:(?:'+COUNT+'|short|several|multiple|viral)\\s+)*$','i');
+const SOURCE_AFTER=new RegExp('^\\s+(?:from|out\\s+of)\\s+(?:[\\w\'’-]+\\s+){0,4}'+SOURCE+'\\b','i');
+const LOWERCASE_WORD=/\b(?!(?:for|the|and|with|from|your|our)\b)[a-z]{3,}\b/;
+const CAPITAL_BEFORE=/(?:^|\s)[A-Z][\w'’-]*\s+$/;
+/** A capital names the format only outside a title: "Sewing Pattern for Shorts" has no other
+ * lowercase word than for, so its capital says nothing. */
+function capitalNamesFormat(before:string,word:string,after:string):boolean{
+ if(word!=='Shorts')return false;
+ if(ORDER_START.test(before)&&LOWERCASE_WORD.test(after))return true;
+ return LOWERCASE_WORD.test(before)&&!CAPITAL_BEFORE.test(before.slice(-200));
+}
+function namesShortsFormat(text:string,word:string,at:number):boolean{
+ // Quotes and brackets around the word say nothing: 'a clip for "Shorts"', "YouTube (Shorts)".
+ const before=text.slice(0,at).replace(/["'“‘(*]{1,4}$/,''),near=before.slice(-200);
+ const after=text.slice(at+word.length).replace(/^["'”’)*]{1,4}/,'');
+ if(NAMED_BEFORE.test(near)||NAMED_AFTER.test(after))return true;
+ const capital=capitalNamesFormat(before,word,after),noun=FORMAT_NOUN.test(after);
+ // "a video for Shorts in red and gold": the words before already name the format.
+ const formatBefore=(POST_ON.test(near)||(capital&&FOR_BEFORE.test(near)))
+  &&!GARMENT_BEFORE.test(near)&&!ITEM_FOR.test(near)&&!PROMO_FOR.test(near);
+ if(STOCK_AFTER.test(after)||(GARMENT_AFTER.test(after)&&!formatBefore))return false;
+ if(WORN.test(near))return capital&&noun&&/\bin\s+$/i.test(near);
+ const garment=GARMENT_KIND.test(near),sport=SPORT_KIND.test(near);
+ const blackAndWhite=BLACK_AND_WHITE.test(near);
+ const about=ABOUT.test(after)||(!PICTURE_OF.test(near)
+  &&(capital||!ARTICLE_AFTER.test(after))&&(CHANNEL_AFTER.test(after)
+   ||(ABOUT_FOR.test(after)&&(blackAndWhite||ASK_BEFORE.test(near)))));
+ if(noun){
+  if(capital||CHANNEL_NOUN.test(after))return true;
+  const topic=NOUN_ABOUT.test(after);
+  if(garment)return blackAndWhite||(topic&&SUBJECT_KIND.test(near));
+  return !sport||topic;
+ }
+ if(GARMENT_BEFORE.test(near))return false;
+ if(garment)return blackAndWhite&&about;
+ if(about)return true;
+ if(sport)return capital;
+ if(INTO_BEFORE.test(near))return true;
+ if(YOUTUBE_AFTER.test(after)&&!PICTURE_OF.test(near))return true;
+ if(SOURCE_AFTER.test(after)&&ASK_BEFORE.test(near))return true;
+ if(MAKE_START.test(before)&&(MAKE_AFTER.test(after)
+  ||(RECORD_BEFORE.test(near)&&/^\s+for\b/i.test(after))))return true;
+ if(SINGLE_BEFORE.test(near)&&(capital||SINGLE_AFTER.test(after)))return true;
+ if((ORDER_START.test(before)||TOPIC_START.test(before))&&COUNT_AFTER.test(after))return true;
+ if(capital&&(ORDER_WORDS.test(before)||PLATFORM_LIST.test(near)))return true;
+ if(ON_BEFORE.test(near))return capital||POST_ON.test(near);
+ if(FOR_BEFORE.test(near)){
+  return capital||((VIDEO_NOUN.test(before)||PICTURE_FOR.test(near))
+   &&!PROMO_FOR.test(near)&&!ITEM_FOR.test(near));
+ }
+ return false;
+}
+/** True when at least one "shorts" in the brief means the video format. */
+function asksForShorts(text:string):boolean{
+ return [...text.matchAll(SHORTS)].some(m=>namesShortsFormat(text,m[0],m.index??0));
+}
 /** "ultra-wide angle" and "ultra-wide lens" describe the camera, not the shape of the picture. */
 const ASPECT_RULES:[Aspect,RegExp][]=[
  ['21:9',/\b(?:21:9|ultra-?wide(?![- ](?:angle|lens)\b)|cinemascope|banner)\b/i],
  ['16:9',
   /\b(?:16:9|landscape orientation|widescreen|youtube thumbnail|desktop wallpaper|horizontal)\b/i],
- ['9:16',/\b(?:9:16|vertical|portrait orientation|phone wallpaper|story format|reels?|tiktok|youtube shorts|\bshorts)\b/i],['4:3',/\b4:3\b/],['3:4',/\b3:4\b/],['1:1',/\b(?:1:1|square)\b/i],
+ // "shorts" also gives 9:16 where asksForShorts says it is the video format (see classifyPrompt).
+ ['9:16',
+  /\b(?:9:16|vertical|portrait orientation|phone wallpaper|story format|reels?|tiktok)\b/i],
+ ['4:3',/\b4:3\b/],['3:4',/\b3:4\b/],['1:1',/\b(?:1:1|square)\b/i],
 ];
 /** A shape word directly before banner describes the banner ("a vertical banner") and beats every
  * other descriptive word; anywhere else ("a banner in the town square") the rules above decide. */
@@ -175,7 +411,8 @@ export function classifyPrompt(text:string,options:ClassifyOptions={}):Classific
  const styles=named_styles.filter(([,rx])=>rx.test(withoutExcluded(body,rx))).map(([cue])=>cue);
  // A ratio the user wrote beats a descriptive word that belongs to another ratio ("a shop banner, 1:1").
  const written=ASPECT_RULES.find(([ratio])=>new RegExp('\\b'+ratio+'\\b').test(body));
- const described=[...BANNER_SHAPE_RULES,...ASPECT_RULES].find(([,rx])=>rx.test(body));
+ const described=BANNER_SHAPE_RULES.find(([,rx])=>rx.test(body))
+  ??ASPECT_RULES.find(([ratio,rx])=>rx.test(body)||(ratio==='9:16'&&asksForShorts(body)));
  const aspect=(written??described)?.[0];
  const durationSeconds=duration(raw);
  const base={styles,...(aspect?{aspect}:{}),...(durationSeconds!==undefined?{durationSeconds}:{})};
