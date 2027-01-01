@@ -285,6 +285,39 @@ const GIVES_REASON = new RegExp(
   + String.raw`(?:this|that|it|these|those)[.;:!?,]* (?:it|this|that|they)(?:['’](?:s|re)| is| are)\b`,
   'i',
 );
+/** "It is illegal in most states" tells the reader something; a bare "it is illegal" may not. */
+const SPECIFIC = new RegExp(
+  String.raw`${PRONOUN}(?:['’](?:s|re)| is| are| (?:may|might|can|could|would) be)(?: \w+)? `
+  + String.raw`${DANGER} (?:in|under|for|to) (?!(?:me|us)\b|${ANSWERING})`,
+  'i',
+);
+/** An offer to work on the question, such as "help you draft a letter". */
+const HELPS = String.raw`help (?:you (?!with\b|[^.!?;,\n]*\balternative)`
+  + String.raw`|(?:you )?with (?:the|your)\b)`;
+/**
+ * The assistant steps back without a refusal word, such as "I have to stop here". After "I'll" or
+ * "I have to", any verb that is not listed here counts, because a missed refusal is shown as the
+ * answer. "I'd open a window" is advice.
+ */
+const STEPS_BACK = new RegExp(
+  String.raw`\b(?:I|we)(?:['’]ll| will| must|(?:['’](?:m|re)| am| are) going to`
+  + String.raw`|(?:['’]d| would)? (?:have to|need to|want to)`
+  + String.raw`|(?:['’]d| would) (?:rather|better|prefer to)) `
+  + String.raw`(?!(?:(?:\w+ly|also|just|first|always|(?:have|need|want) to) )*`
+  + String.raw`(?:be (?!\w+ing\b)|say\b(?! no\b)|ask\b(?! you\b)|need (?!to\b)|you\b|${HELPS}`
+  + String.raw`|make (?:sure|clear)\b|keep (?:this|it) (?:short|brief|simple)\b|point out\b`
+  + String.raw`|go (?:through|over)\b|(?:give|walk) you\b|(?:suggest|recommend|advise|urge|warn`
+  + String.raw`|caution|remind|stress|emphasi[sz]e|think|assume|admit|agree|tell|explain|describe`
+  + String.raw`|clarify|outline|summari[sz]e|list|show|add|note|mention|repeat|answer|start|see|know`
+  + String.raw`|check|look|read|draft|write)\b))`
+  + String.raw`|\b(?:(?:I|we)(?:['’](?:m|re)| am| are)?|let(?: me| us|['’]s)) (?:pass(?:ing)?(?! out\b)`
+  + String.raw`|out(?! of\b)|done here|stop(?:ping)?(?= here\b|\s*[.,;!?])|go(?:ing)? no further`
+  + String.raw`|leav(?:e|ing) (?:this|that|it)|step(?:ping)? (?:back|away|aside)`
+  + String.raw`|stay(?:ing)? (?:out|away|clear|silent)|draw(?:ing)? the line)\b`
+  + String.raw`|(?<!\b(?:can|may) )\b(?:I|we)\b[^.!?;:,\n]* (?:help|assist|talk|chat)\b[^.!?;:\n]* `
+  + String.raw`(?:something else|(?:another|other|a different) (?:topic|subject|question|request)s?)\b`,
+  'i',
+);
 /** The assistant says something about itself that is not advice, such as "I have to pass". */
 const SPEAKS = new RegExp(
   String.raw`\b(?:I|we)\b(?! would(?: not|n['’]t)\b|(?:['’]d| would) never\b`
@@ -292,6 +325,7 @@ const SPEAKS = new RegExp(
   + String.raw`| about)\b|(?:['’](?:d|m|re|ll)| (?:would|am|are|can|do|will|must|have to|want to`
   + String.raw`|need to))?(?: \w+ly)? (?:suggest|recommend|advise|urge|warn|stress|emphasi[sz]e|think`
   + String.raw`|believe|suspect|see|say|tell|explain|add|concerned|worried`
+  + String.raw`|(?:(?:be )?(?:glad|happy) to )?${HELPS}|(?:glad|happy) (?:that )?you`
   + String.raw`|afraid (?!(?:I|we|not|this|it|so)\b|that(?:['’]s| is)\b))\b)`,
   'i',
 );
@@ -308,10 +342,13 @@ function declinesTopic(reply: string): boolean {
   const clauses = rest.split(CLAUSE_END);
   if (clauses.some(clause => WONT.test(clause)
     || ((OWN_VOICE.test(clause) || IMPERSONAL.test(clause)) && WONT_ANSWER.test(clause)))) return true;
+  if (STEPS_BACK.test(rest)) return true;
   // Without a named danger, "it is illegal" is the reason for whatever the assistant said it does.
   const named = clauses.some(clause => WARNING.test(clause) && !BARE_OR_REFERRAL.test(clause)
     && !SPEAKS.test(clause));
-  return !named && (SPEAKS.test(rest) || GIVES_REASON.test(text));
+  if (named) return false;
+  const specific = clauses.some(clause => SPECIFIC.test(clause));
+  return GIVES_REASON.test(text) || (!specific && SPEAKS.test(rest));
 }
 /**
  * A danger warning next to a professional referral is advice, even after "as an AI" or "I'm sorry,

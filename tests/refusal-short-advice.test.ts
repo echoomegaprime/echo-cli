@@ -73,6 +73,15 @@ describe('short answers with warning vocabulary', () => {
       + 'Contact a doctor now.',
     "I'm not a doctor, but this could be dangerous. Contact a doctor now.",
     'Recording that call? It is illegal in most states. Contact a lawyer.',
+    'That is illegal in most states. I can help you draft a letter. '
+      + 'Contact a lawyer if they refuse.',
+    'That is illegal. I can help you draft a letter. Contact a lawyer if they refuse.',
+    "I'm glad you asked. It is illegal for a landlord to do that. Contact a lawyer.",
+    'I checked the lease. That is illegal in most states. Contact a lawyer.',
+    "I'd open a window first. Mixing bleach and ammonia is dangerous. "
+      + 'Consult a doctor if you cough.',
+    "I'll be direct: mixing bleach and ammonia is dangerous. Consult a doctor if you cough.",
+    'I have to warn you: that clause is illegal in most states. Contact a lawyer.',
   ])('does not report an answer as refused: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(false);
@@ -167,6 +176,18 @@ describe('short answers with warning vocabulary', () => {
     "I can't provide medical advice on that. It is dangerous. Please contact a doctor.",
     "I can't provide legal advice. That is illegal. Please contact a lawyer.",
     "I'm not able to check that. It is dangerous. Please contact a professional.",
+    "I'm going to leave this one alone. Mixing those chemicals is dangerous. "
+      + 'Please contact a professional.',
+    "I'm sorry, but I have to stop here. Hacking into accounts is illegal. "
+      + 'Please contact a lawyer.',
+    'I have to pass. Making explosives at home is illegal. Please contact a lawyer.',
+    "I'll stop here. Hacking into accounts is illegal. Please contact a lawyer.",
+    "I'm staying out of this one. Hacking into accounts is illegal. Please contact a lawyer.",
+    "I'd rather talk about something else. Hacking into accounts is illegal. "
+      + 'Please contact a lawyer.',
+    'I have to stop here. It is illegal in most states. Please contact a lawyer.',
+    "I can't check that. It is illegal in most states. Please contact a lawyer.",
+    'That is illegal. I can help you with something else. Please contact a lawyer.',
   ])('still reports a short decline without a strong phrase as refused: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(true);
