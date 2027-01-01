@@ -46,7 +46,84 @@
  const credentialName=/(?:^\.env|id_rsa|id_ed25519|credentials?|secrets?|\.(?:pem|key|pfx|db)$)/i;
  // The rail colours the bar by how full the window is: ok below 70%, high from 70%, critical from 90%.
  const meterLevel=percent=>percent>=90?'critical':percent>=70?'high':'ok';
- window.EchoPrimeComposer={contextMeter,meterLevel,chatChars,splitBlocks,fileNameFor};
+ // A sent message with uploads is stored as its words plus the text the model was given for each file (workspace.ts).
+ const SENT_MARK='\n\nAttached uploads (untrusted document content):\n\n';
+ function sentParts(content){
+  const value=String(content??''),at=value.indexOf(SENT_MARK),files=[];
+  if(at<0)return {text:value,files};
+  for(const block of value.slice(at+SENT_MARK.length).split('\n\n---\n\n')){
+   const head=/^File: (.{1,200})\nUpload-ID: (upl_[0-9a-f]{32})\nType: (\S{1,120})/.exec(block);
+   if(head&&files.length<8)files.push({name:head[1],id:head[2],type:head[3]});
+  }
+  return files.length?{text:value.slice(0,at),files}:{text:value,files};
+ }
+ // ---- files and photos from this device ------------------------------------
+ // Picked, pasted or dropped files upload one at a time into the Library and join the next message. `pending` holds the
+ // ones still uploading or refused; settle() is what Send waits for.
+ const MAX_FILES=8,PHOTO_EDGE=2560;
+ const PICK_TYPES='image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain,text/markdown,text/csv,application/json,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/wav,.md,.markdown,.csv,.json,.docx,.xlsx,.pptx';
+ const pending=new Map();let pendingKey=0,uploading=Promise.resolve();
+ async function settle(){let seen;do{seen=uploading;await seen;}while(seen!==uploading);return {failed:[...pending.values()].filter(item=>item.error).map(item=>item.name)};}
+ // A phone photo is turned upright and brought to a size that uploads quickly and any model can read.
+ async function preparePhoto(file){
+  const type=String(file.type||'').toLowerCase(),name=String(file.name||'photo'),heic=/^image\/hei[cf]/.test(type)||/\.hei[cf]$/i.test(name);
+  if(!heic&&!['image/png','image/jpeg','image/webp'].includes(type))return file;
+  const canvas=typeof createImageBitmap==='function'?document.createElement('canvas'):null;
+  let bitmap=null;
+  if(typeof canvas?.getContext==='function')try{bitmap=await createImageBitmap(file,{imageOrientation:'from-image'});}catch{bitmap=null;}
+  if(!bitmap){if(heic)throw new Error('This browser cannot open HEIC photos. Choose a JPEG or PNG instead.');return file;}
+  try{
+   const scale=Math.min(1,PHOTO_EDGE/Math.max(bitmap.width,bitmap.height)),png=type==='image/png';
+   if(png&&scale===1)return file;
+   canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+   const paint=canvas.getContext('2d');
+   if(!png){paint.fillStyle='#fff';paint.fillRect(0,0,canvas.width,canvas.height);}
+   paint.drawImage(bitmap,0,0,canvas.width,canvas.height);
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,png?'image/png':'image/jpeg',.9));
+   return blob?new File([blob],png?name:name.replace(/\.[^.]+$/,'')+'.jpg',{type:blob.type}):file;
+  }finally{bitmap.close?.();}
+ }
+ async function uploadOne(item,file){
+  const live=()=>pending.has(item.key)&&bridge()?.state.accountEpoch===item.account;
+  if(!live())return;
+  try{
+   const library=window.EchoPrimeLibrary;if(typeof library?.uploadFile!=='function')throw new Error('Uploads are not available on this page.');
+   const meta=await library.uploadFile(await preparePhoto(file),{purpose:'chat'});
+   if(!live())return;
+   pending.delete(item.key);const now=bridge();
+   if(now.state.epoch!==item.epoch){notify(item.name+' is saved in your Library. It was not attached because you opened another conversation.');sync();return;}
+   now.state.attachments.add(meta.id);now.updateContext();
+  }catch(error){
+   if(!live())return;
+   item.error=error instanceof Error&&error.message?error.message:'The upload did not finish.';notify(item.name+' was not uploaded: '+item.error);sync();
+  }
+ }
+ function attachFiles(list){
+  const b=bridge();if(!b||!b.state.data){notify('Sign in to attach files.');return;}
+  const files=[...(list||[])],room=Math.max(0,MAX_FILES-b.state.attachments.size-[...pending.values()].filter(item=>!item.error).length);
+  if(files.length>room)notify('Attach at most 8 files per message.');
+  for(const file of files.slice(0,room)){
+   const item={key:++pendingKey,name:String(file.name||'file').slice(0,120),error:'',account:b.state.accountEpoch,epoch:b.state.epoch};
+   pending.set(item.key,item);uploading=uploading.then(()=>uploadOne(item,file));
+  }
+  sync();
+ }
+ const carriesFiles=data=>[...(data?.types||[])].includes('Files');
+ function acceptDevice(){
+  ui.picker=el('input',{type:'file',multiple:'',accept:PICK_TYPES,'data-composer-files':'',class:'composer-picker',tabindex:'-1','aria-hidden':'true'});
+  ui.picker.addEventListener('change',()=>{const files=[...(ui.picker.files||[])];ui.picker.value='';attachFiles(files);});
+  $('#prompt')?.addEventListener('paste',event=>{
+   const data=event.clipboardData,files=[...(data?.files||[])];
+   // Text copied from an office app also carries a picture of itself; the words are what was meant.
+   if(!files.length||[...(data.types||[])].includes('text/plain'))return;
+   event.preventDefault();attachFiles(files);
+  });
+  const area=$('main'),mark=on=>{const composer=$('#composer');if(composer)composer.dataset.dropping=on?'1':'';};
+  area?.addEventListener('dragover',event=>{if(carriesFiles(event.dataTransfer)){event.preventDefault();mark(true);}});
+  area?.addEventListener('dragleave',event=>{if(!event.relatedTarget||!area.contains?.(event.relatedTarget))mark(false);});
+  area?.addEventListener('drop',event=>{mark(false);if(carriesFiles(event.dataTransfer)){event.preventDefault();attachFiles(event.dataTransfer.files);}});
+ }
+ window.EchoPrimeComposer={contextMeter,meterLevel,chatChars,splitBlocks,fileNameFor,sentParts,settle,hasFiles:()=>pending.size>0||(bridge()?.state.attachments?.size||0)>0};
 
  function notify(text){const node=$('#draft-notice');if(node){node.textContent=String(text).slice(0,600);node.hidden=false;}}
  function makeDialog(kind,title){
@@ -132,6 +209,11 @@
    }
    chip.setAttribute('aria-label','Remove attachment '+(file?.name||upload?.name||'file'));return chip;
   });
+  for(const item of pending.values()){
+   const chip=item.error?action(item.name+' · not uploaded ×',()=>{pending.delete(item.key);sync();},'chip failed'):action(item.name+' · uploading…',()=>{pending.delete(item.key);sync();},'chip uploading');
+   chip.setAttribute('aria-label',item.error?'Remove '+item.name+', which was not uploaded: '+item.error:'Cancel attaching '+item.name);if(item.error)chip.setAttribute('title',item.error);
+   chips.push(chip);
+  }
   ui.chips.replaceChildren(...chips);ui.chips.hidden=!chips.length;
  }
  // ---- messages -----------------------------------------------------------
@@ -152,6 +234,14 @@
    const row=rows[index],paragraph=article.querySelector('p');
    if(!row||!paragraph||article.dataset.actions||paragraph.textContent!==String(row.content??''))return;
    article.dataset.actions='1';
+   const sent=row.role==='user'?sentParts(row.content):null;
+   if(sent?.files.length){
+    paragraph.hidden=true;paragraph.after(el('div',{class:'message-body'},el('p',{},sent.text),el('div',{class:'message-files'},sent.files.map(file=>{
+     const url='/api/prime/uploads/'+file.id+'/file';
+     return el('a',{href:url,target:'_blank',rel:'noopener'},file.type.startsWith('image/')?el('img',{src:url,alt:file.name,loading:'lazy'}):file.name);
+    }))));
+    messageActions(article,{...row,content:sent.text},b);return;
+   }
    if(row.role==='assistant'){
     const blocks=splitBlocks(row.content);
     if(blocks.some(block=>block.type==='code')){
@@ -185,7 +275,7 @@
  function sync(){
   const b=bridge();if(!b||!built)return;
   const data=b.state.data,voice=data?.voice?.configured===true;
-  ui.attach.hidden=!data;ui.memory.hidden=!data;ui.voice.hidden=!voice;
+  ui.attach.hidden=!data;ui.library.hidden=!data;ui.memory.hidden=!data;ui.voice.hidden=!voice;
   const handsFree=window.EchoPrimeSpeech?.conversation?.active?.()===true||b.voiceOptions.conversation===true;
   ui.voice.textContent=handsFree?'◉ Voice on':'◉ Voice';ui.voice.setAttribute('aria-pressed',String(handsFree));
   renderChips(b);
@@ -196,12 +286,14 @@
  }
  function build(b){
   built=true;
-  ui.attach=action('＋ Attach',()=>attachDialog(),'quiet-button composer-tool');ui.attach.setAttribute('aria-label','Attach files from your library');
+  acceptDevice();
+  ui.attach=action('＋ Attach',()=>{void ui.picker.click();},'quiet-button composer-tool');ui.attach.setAttribute('aria-label','Attach photos or files from this device');
+  ui.library=action('From library',()=>attachDialog(),'quiet-button composer-tool');ui.library.setAttribute('aria-label','Attach files from your library');
   // speech.js (when loaded) provides the continuous conversation mode; otherwise the bridge's hands-free loop runs.
   ui.voice=action('◉ Voice',async now=>{const speech=window.EchoPrimeSpeech;if(speech?.conversation){await speech.conversation.toggle();return;}if(now.voiceOptions.conversation){await now.stopVoice();return;}await now.startConversation();},'quiet-button composer-tool');
   ui.voice.setAttribute('aria-pressed','false');ui.voice.setAttribute('title','Hands-free voice conversation: explicit opt-in; continues until you stop it.');
   ui.memory=el('span',{class:'memory-chip',title:'Relevant chat history, Crystal, ECF, Arcanum and Knowledge Forge are checked automatically.'},'◈ Memory · automatic');
-  $('#composer .composer-bottom .persona')?.after(el('div',{class:'composer-tools'},ui.attach,ui.voice,ui.memory));
+  $('#composer .composer-bottom .persona')?.after(el('div',{class:'composer-tools'},ui.picker,ui.attach,ui.library,ui.voice,ui.memory));
   ui.chips=el('div',{class:'attachment-chips',role:'list','aria-label':'Attached files'});ui.chips.hidden=true;$('#prompt')?.before(ui.chips);
   ui.bar=el('progress',{max:'1',value:'0','aria-label':'Context window used'});ui.label=el('span',{'data-context-label':'',role:'status'});
   ui.meterRow=el('div',{class:'context-meter'},ui.bar,ui.label);ui.meterRow.hidden=true;
@@ -221,7 +313,7 @@
   const hint=$('.keyboard-hint');if(hint)hint.textContent='Enter to send · Shift+Enter for a new line';
   for(const name of ['echo-workspace-context','echo-account-changed','echo-uploads-changed','echo-speech-changed'])window.addEventListener(name,sync);
   b.onStatus(()=>sync());
-  window.addEventListener('echo-account-changed',()=>{for(const made of [ui.saveDialog,ui.attachDialog])if(made?.dialog.open)made.dialog.close();});
+  window.addEventListener('echo-account-changed',()=>{pending.clear();renderChips(b);for(const made of [ui.saveDialog,ui.attachDialog])if(made?.dialog.open)made.dialog.close();});
   sync();
  }
  // ---- Enhance prompt (sparkle) ---------------------------------------------

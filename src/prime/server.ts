@@ -157,7 +157,7 @@ export async function startPrimeServer(hub:PrimeHub,uiDirectory:string,port=8767
       send(200,{configured:true,artifacts:await uploadStore.listArtifacts(uid,{kind:q.get('kind')??undefined,source:q.get('source')??undefined,q:q.get('q')??undefined})});return;
      }
      if(!uploadStore){send(503,{error:'Uploads are not enabled: add an `uploads` section to the Prime config'});return;}
-     if(path==='/api/prime/uploads'&&req.method==='POST'){send(201,await uploadStore.handleUpload(req,uid));return;}
+     if(path==='/api/prime/uploads'&&req.method==='POST'){const meta=await uploadStore.handleUpload(req,uid);if(req.headers['x-upload-purpose']==='chat')uploadStore.prepareForChat(uid,meta);send(201,meta);return;}
      const uploadMeta=/^\/api\/prime\/uploads\/([^/]+)$/.exec(path);
      if(uploadMeta&&req.method==='GET'&&uploadMeta[1]!=='list'){
       const id=decodeURIComponent(uploadMeta[1]);if(!UPLOAD_ID_RE.test(id)){send(400,{error:'Invalid upload id'});return;}

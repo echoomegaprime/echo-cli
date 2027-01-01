@@ -240,6 +240,7 @@
    };
    body=bytes;
   }
+  if(opts.purpose==='chat')headers={...headers,'X-Upload-Purpose':'chat'};// the server starts reading a chat picture right away
   debugLog('prime_upload_client_start',{size:file.size||0});
   const response=await fetch('/api/prime/uploads',{
    method:'POST',

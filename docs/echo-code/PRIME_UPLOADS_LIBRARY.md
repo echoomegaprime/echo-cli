@@ -37,11 +37,12 @@ Uploads and Artifact Center persistence are strictly **opt-in** in the reviewed 
 ```
 
 ### Configuration Rules (`parseUploadsConfig`)
-- **Unknown keys refused**: only `root`, `maxBytes`, `types`, and `quota` are accepted; any extra field throws immediately at startup.
+- **Unknown keys refused**: only `root`, `maxBytes`, `types`, `quota`, and `vision` are accepted; any extra field throws immediately at startup.
 - **Aggregate quotas**: finite defaults apply to account/store bytes and item counts, shared by uploads and artifacts. Cross-process writes use exclusive admission and preserve existing data when full. See [storage quotas and offline recovery](PRIME_UPLOAD_QUOTAS.md).
 - **`root`** (required): non-empty directory path (filesystem roots such as `/` or `C:\` are refused).
 - **`maxBytes`** (optional): default `209715200` (200 MiB), integer `1 .. 2147483648` (2 GiB ceiling).
 - **`types`** (optional): subset of the v1 allowlist (`ALLOWED_UPLOAD_TYPES`). Short aliases `docx`, `xlsx`, and `pptx` normalize to their canonical OOXML MIME types (`application/vnd.openxmlformats-officedocument.*`). HTML (`text/html`), SVG (`image/svg+xml`), archives (`application/zip`), and executables are never permitted.
+- **`vision`** (optional): the on-prem model that reads attached pictures for a chat: `{"url":"http://127.0.0.1:18743","model":"nexus-prime","keyFile":"/absolute/path","timeoutMs":60000}`. `url` must be a loopback http origin serving `/v1/chat/completions` with image input, so a private photo never leaves the host; there is no fallback to another provider. The key is read from `keyFile` at request time and is never configured inline. Without `vision`, a picture reaches the chat by name only.
 
 ---
 
@@ -142,7 +143,10 @@ For 8-bit RGB and RGBA non-interlaced PNGs up to 16 MiB (`<= 36 MP`), Prime deco
 - Supported roles (`STUDIO_INPUT_ROLES`): `reference`, `init`, `mask`, `audio`, `script` (max 8 per request). `PrimeHub.prepare` validates schema and verifies each `upload_id` exists in the caller's upload store before issuing a review ticket.
 
 ### Chat Document Q&A (`attachments`)
-- Composer `＋ Attach` (`ui/echo-prime/composer.js`) and Library `"Attach to chat"` add `upl_<32hex>` IDs to `bridge.state.attachments` (rendering removable chips with thumbnails for images).
+- Composer `＋ Attach` (`ui/echo-prime/composer.js`) opens the device picker (camera, photo library or files on a phone); pasting a picture and dropping files on the conversation do the same. Each file uploads into the Library with `X-Upload-Purpose: chat` and shows as a chip. Send waits for uploads and refuses, naming the file, when one failed. JPEG, WebP and HEIC photos are turned upright and scaled to 2560 px before upload, so the Library holds that copy. `From library` picks existing files.
+- Files belong to one message: they survive the creation of a new conversation, are let go once the message was sent, and stay attached when the turn failed. A message with files always goes to the chat, also in Auto mode.
+- Pictures (`uploads.vision`, `src/prime/vision.ts`): the vision model's description replaces `[text not extracted]` for every chat model. Reading starts at upload, is remembered in memory until restart, and is bounded to 3,500 characters per picture (7,200 shared on a vendor turn) and 70 s per turn. A failure is stated as `[image not read: <reason>]`, never described.
+- Composer `From library` and Library `"Attach to chat"` add `upl_<32hex>` IDs to `bridge.state.attachments` (rendering removable chips with thumbnails for images).
 - On `POST /api/workspace/chat` (`src/prime/workspace.ts`) and `POST /api/chat` (`src/prime/hub.ts`), Prime resolves `upl_*` IDs for the authenticated account on the server, extracts UTF-8 text (capped at **2 MiB** source file size and **64 KiB** extracted characters per file, redacted via `redact()`), appends an explicitly labeled untrusted document section to the turn, and forwards Workspace library IDs unchanged:
   - `text/plain`, `text/markdown`, `text/csv`, `application/json`: direct UTF-8 extraction.
   - `application/pdf`: dependency-free stream parser (`extractPdfText`) that inflates `/FlateDecode` content streams via `node:zlib` and decodes PDF text blocks (`BT ... ET` operators `Tj`, `TJ`, `'`, `"` with octal/escaped literals and UTF-16BE BOM hex strings). Encrypted PDFs, scanned image-only PDFs, custom `ToUnicode`-only font maps, binary media, OOXML files, and files over 2 MiB never fabricate text—they report `[text not extracted: <reason>]` honestly.
