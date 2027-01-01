@@ -124,8 +124,13 @@ const AMOUNT='('+FRACTION+'|(?:\\d{1,3}(?:\\.\\d+)?|(?<!\\.)\\.\\d+)|'
  +TEEN_WORD+'|'+UNIT_WORD+')';
 const SECONDS='(?:s|secs?|seconds?)';
 const DECADE_GENRE='(?:synthwave|rock|pop|disco|funk|hip[- ]hop)';
-/** A bare m before one of these words is metres ("a 3 m tall robot", "5 m above a river"), not minutes. */
-const DISTANCE_WORD='(?:tall|above|below|away)';
+/** High and wide before one of these words, or a hyphen ("high-energy"), do not give a size. */
+const HIGH_TRAIT='(?:energy|quality|definition|resolution|fidelity|speed|tempo)';
+const WIDE_VIEW='(?:angle|shot)';
+/** A bare m before one of these words is metres, not minutes ("a 3 m tall robot",
+ * "5 m above a river", "a 3 m high wave"). */
+const DISTANCE_WORD='(?:tall|above|below|away|high(?!-|\\s+'+HIGH_TRAIT+'\\b)'
+ +'|wide(?!-|\\s+'+WIDE_VIEW+'\\b))';
 /** Minutes and seconds in clock form ("2:05 minutes"). The unit is required: a bare 7:30 is a time of day. */
 const CLOCK='(\\d+):([0-5]\\d)[- ]?(?:minutes?|mins?)';
 /** The first length in a brief. Seconds directly after the minutes ("2 minutes and 30 seconds") belong to the same length;
