@@ -34,6 +34,15 @@ const TEXT_NOUN = 'documents?|docs?|pdfs?|papers?|reports?|transcripts?|contract
   + '|chapters?|articles?|essays?|manuscripts?|theses|thesis|whitepapers?|rfcs?'
   + '|spec(?:ification)?s?|log files?|datasets?|invoices?|receipts?|statements?|attachments?'
   + `|slide ?decks?|${DRAFT_TEXT}|${BOOK_TEXT}`;
+/**
+ * "What do the docs say" and "what is the weather report for Midland" ask the web, not a given text.
+ * Only the document rule skips these words. "What is the weather report about" is about a text.
+ */
+const WEB_TEXT = new RegExp(
+  /\bwhat (?:does|do) the docs say\b|\bwhat(?: is|['’]s) the weather report/.source
+    + /(?=\s+(?:for|in|today|tonight|tomorrow)\b|\s*(?:[.!?]|$))/.source, 'gi');
+/** The user gave a text along with the question, so "the docs" can be that text. */
+const GIVEN_TEXT = /\b(?:attached|enclosed|pasted|uploaded)\b/i;
 /** "How are our backups looking this morning": the time word is about our own systems, not the web. */
 const FLEET_TODAY = new RegExp(
   /\bhow(?: (?:is|are)|['’]s) (?:the |our |my )?/.source
@@ -220,11 +229,13 @@ export function classifyTask(prompt: unknown): TaskClassification {
   const fenced = CODE_FENCE.test(text); CODE_FENCE.lastIndex = 0;
   const scan = text.replace(CODE_FENCE, ' ```code``` ').replace(WHO_WHERE_IS, '$1 is')
     .replace(FIGURE_OUT, 'fathom');
+  const documentScan = GIVEN_TEXT.test(scan) ? scan : scan.replace(WEB_TEXT, '.');
   const scores: Record<TaskClass, number> = { coding: 0, long_context: 0, research: 0, general: 0 };
   const reasons: string[] = [];
   for (const task of TASK_CLASSES) {
     for (const rule of RULES[task]) {
-      const target = rule.name === 'code fence' ? text : scan;
+      const target = rule.name === 'code fence' ? text
+        : rule.name === 'document' ? documentScan : scan;
       if (![rule.re].flat().some(re => re.test(target))) continue;
       scores[task] += rule.weight; reasons.push(`${task}: ${rule.name}`);
     }
