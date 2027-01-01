@@ -255,7 +255,13 @@ export class AutoAgents {
   input:unknown,ctx:ToolContext,catalog?:CapabilityLookup,onWrite?:()=>void,
  ):Promise<AutoagentBuilt>{
   this.owner(ctx);const args=object(input),hash=this.identity(ctx,args.task_key,'agent:'+slugName(args.name));
-  return this.serial('agent:'+hash,()=>this.makeAgentInner(input,ctx,catalog,onWrite));
+  return this.serial('agent:'+hash,async()=>{
+   const made=await this.makeAgentInner(input,ctx,catalog,onWrite),agent=made.agent.name;
+   // make_bot may name only the agent, so a keyed task's schedule is also kept under that name.
+   if(args.task_key!==undefined)
+    this.remember(this.namedIdentity(ctx,agent),{agent,schedule:this.built.get(hash)?.schedule});
+   return made;
+  });
  }
  private async makeAgentInner(
   input:unknown,ctx:ToolContext,catalog?:CapabilityLookup,onWrite?:()=>void,
@@ -312,7 +318,15 @@ export class AutoAgents {
   this.owner(ctx);const hash=this.botIdentity(object(input),ctx);
   return this.serial('bot-create:'+hash,()=>this.makeBotInner(input,ctx));
  }
+ /** One agent within one parent request, also when the context has only a prompt. */
+ private namedIdentity(ctx:ToolContext,agent:string):string{
+  return promptSha256(JSON.stringify([this.parent(ctx),'agent:'+agent]));
+ }
  private botIdentity(args:Record<string,unknown>,ctx:ToolContext):string{
+  if(args.task_key===undefined&&typeof args.agent==='string'){
+   const named=this.namedIdentity(ctx,args.agent);
+   if(this.built.has(named))return named;
+  }
   if(args.task_key===undefined&&args.agent===undefined&&(ctx.sessionId||ctx.requestId)){const latest=this.latest.get(this.parent(ctx));if(latest)return latest;}
   return this.identity(ctx,args.task_key,'agent:'+String(args.agent??'default'));
  }
@@ -376,7 +390,13 @@ export class AutoAgents {
     this.emit('bot_paused_for_approval',{botId:bot.bot_id,reasons:approval.reasons});
    }
   }else this.emit('bot_existing',{botId:bot.bot_id,agent:agentName});
-  this.remember(hash,{agent:agentName,botId:String(bot.bot_id)},ctx);
+  const made={agent:agentName,botId:String(bot.bot_id)};
+  this.remember(hash,made,ctx);
+  if([args.task_key,ctx.sessionId,ctx.requestId].every(value=>value===undefined)){
+   // With only a prompt, a later make_bot without an agent still finds the first bot made for it.
+   const prompt=promptSha256(ctx.prompt);
+   if(!this.built.get(prompt)?.botId)this.remember(prompt,made);
+  }
   const built:BuiltBot={botId:String(bot.bot_id),name:str(bot.name,BOTS_LIMITS.name)||name,agent:agentName,mode:str(bot.mode,20)||mode,status:str(bot.status,20)||'unknown',schedule:schedule(bot.schedule,'service schedule'),dailyCostCapUsd:num(bot.daily_cost_cap_usd)??Math.round(cap*100)/100,existing,autoResumed,approval:existing?{required:false,reasons:[]}:approval};
   const cadence=!built.schedule?'on message only':'every_s' in built.schedule?'every '+(built.schedule.every_s%60===0?built.schedule.every_s/60+' min':built.schedule.every_s+' s'):'once_at' in built.schedule?'once '+built.schedule.once_at+' '+built.schedule.tz:'cron' in built.schedule?built.schedule.cron+' '+built.schedule.tz:'weekdays' in built.schedule?built.schedule.at+' weekdays '+built.schedule.weekdays.join(',')+' '+built.schedule.tz:built.schedule.at+' monthdays '+built.schedule.monthdays.join(',')+(built.schedule.months===undefined?'':' months '+built.schedule.months.join(','))+' '+built.schedule.tz;
   const outcome=autoResumed?'Every capability is tier 0 or 1 and the cap is within the default, '
