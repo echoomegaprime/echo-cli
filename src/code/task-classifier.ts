@@ -96,6 +96,25 @@ const UNDATED_THIS = String.raw`this(?!\s+(?:(?:${TIME_WORD})\s+){0,2}(?:${TIME_
   + String.raw`(?:fall|march|spring)\b)`;
 const GIVEN_THIS = UNDATED_THIS + String.raw`(?!(?<!${SHOWN_PLACE}\s+this)\s+`
   + String.raw`(?:(?:beautiful|big|little|local|new|old|small)\s+)?(?:${PLACE_NOUN})\b)`;
+/** A "birthday bash" and "the bash on Friday" are parties, not the shell. */
+const SHELL_BASH = String.raw`(?<!\b(?:anniversary|annual|big|birthday|christmas|engagement`
+  + String.raw`|farewell|graduation|halloween|holiday|housewarming|retirement|reunion|summer`
+  + String.raw`|wedding)[\s-]+)\bbash\b(?!(?<=\b(?:a|our|the)\s+bash)`
+  + String.raw`\s*(?:[.!?,](?!\w)|$|(?:at|for|next|on|this|tonight)\b))`;
+/** A "ball python" and "a python eats" are about the snake; "a Python snake game" is code. */
+const PYTHON_LANGUAGE = String.raw`(?<!\b(?:baby|ball|burmese|carpet|monty|pet|reticulated|rock`
+  + String.raw`|royal)[\s-]+)\bpython\b(?!\s+(?:skin|snakes?(?!\s+(?:case|games?)\b))\b)`
+  + String.raw`(?!(?<=\b(?:a|the)\s+python)\s+(?:bites?|eats?|hunts?|lives?|sheds?|swallows?)\b)`;
+/** "The island of Java", "a trip to Java" and "a cup of java" are not the language. */
+const JAVA_LANGUAGE = String.raw`(?<!\b(?:central|east|west|cups?\s+of|islands?\s+of`
+  + String.raw`|(?:flights?|fly|travel|trips?)\s+to|volcano(?:es)?\s+(?:in|of|on))\s+)`
+  + String.raw`\bjava\b(?![\s-]+(?:islands?|sea)\b|,\s*indonesia\b)`;
+const SUBSTANCE = 'alcohol|caffeine|cannabis|cocaine|drug|heroin|medication|nicotine|opiate'
+  + '|opioid|painkiller|pill|tobacco';
+/** A dependency on a substance or a person is a private health matter, not a package. */
+const CODE_DEPENDENCY = String.raw`(?<!\b(?:(?:${SUBSTANCE})s?|chemical|co|crown|emotional`
+  + String.raw`|gambling|physical|psychological|substance)[\s-]+)\bdependency\b`
+  + String.raw`(?!\s+on\s+(?:(?:my|prescription|sleeping|strong)\s+){0,2}(?:${SUBSTANCE})s?\b)`;
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -127,12 +146,18 @@ const RULES: Record<TaskClass, Rule[]> = {
       /\b(?:catch|throw|handle|raise)\s+(?:an?\s+)?exception\b|\bexception\b.{0,30}\b(?:in|from|using)\s+(?:python|java|javascript|typescript|c\+\+|rust)\b/i,
     ] },
     { name: 'code noun', weight: 1.5, re: [
-      /\b(?:interface|typescript|javascript|python)\b/i,
+      /\b(?:interface|typescript|javascript)\b/i,
+      // python, java, bash and dependency are everyday words too: see the constants above.
+      new RegExp(PYTHON_LANGUAGE, 'i'),
+      new RegExp(JAVA_LANGUAGE, 'i'),
+      new RegExp(SHELL_BASH, 'i'),
+      new RegExp(CODE_DEPENDENCY, 'i'),
+      /\b(?:bash|python)\s+(?:code|commands?|functions?|(?:for\s+)?loops?|projects?|scripts?)\b/i,
       /\bRust\b/,
       new RegExp(String.raw`\b(?:rust|borrow checker|ownership|lifetimes?|crate|trait)s?\b.{0,30}`
         + String.raw`\b(?:code|program|function|loop|language|ownership|borrow|compile|write`
         + String.raw`|explain)\b`, 'i'),
-      /\b(?:golang|java|kotlin|bash|powershell|sql|regex|json|yaml|dockerfile)\b/i,
+      /\b(?:golang|kotlin|powershell|sql|regex|json|yaml|dockerfile)\b/i,
       /\b(?:docker-compose|kubernetes|vue|svelte|node\.?js|npm|pnpm|pip)\b/i,
       // cargo is also freight ("cargo ship", "cargo pants"): it needs a command or a package.
       /\bcargo\s+(?:bench|build|clippy|compile|fmt|init|install|nextest)\b(?![\s-]+up\b)/i,
@@ -173,7 +198,7 @@ const RULES: Record<TaskClass, Rule[]> = {
       /\ba\s+variable\s+(?:and|or|vs\.?|versus)\s+a\s+constant\b(?=\s*(?:[.!?]|$)|\s+in\b)/i,
       /\b[a-z]+[A-Z_]\w*\s+variable\b|\bvariable\s+[a-z]+[A-Z_]\w*/,
       /\b(?:vitest|jest|pytest|mypy|ruff|eslint|tsc|webpack|vite|api endpoint|unit test)\b/i,
-      /\b(?:integration test|dependency|package\.json|tsconfig|pyproject|requirements\.txt)\b/i,
+      /\b(?:integration test|package\.json|tsconfig|pyproject|requirements\.txt)\b/i,
       /\b(?:makefile|cmake|middleware|diff|snippet)\b/i,
       /(?<!\w)c\+\+(?!\w)|(?<!\w)c#(?!\w)/i,
       // function, yarn and patch are everyday words too ("the function of the liver").
