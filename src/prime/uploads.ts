@@ -456,7 +456,15 @@ class JpegHeaderTransformer {
  }
  end():void{
   if(!this.passthrough&&this.buf.length){
-   this.emit(this.buf);
+   // The file ended inside a segment. The part of an APP1 segment that arrived is checked like a
+   // complete one, but dropped whole: even without coordinates it is no longer a valid segment.
+   let i=0;
+   while(this.buf[i]===0xff)i++;
+   if(this.buf[i]===0xe1&&sanitizeJpegApp1Payload(this.buf.subarray(i+3)).stripped){
+    this.stripped=true;
+   }else{
+    this.emit(this.buf);
+   }
    this.buf=Buffer.alloc(0);
   }
   // Viewers apply Orientation; 5 to 8 turn the picture by a quarter. The Exif block may also
