@@ -239,10 +239,22 @@ const WONT_ANSWER = new RegExp(
   String.raw`${NOT}.*${ANSWERING}|^\s*(?=\w+ing\b)${ANSWERING}.*${NOT}`,
   'i',
 );
+/**
+ * "That isn't something I can do" declines, whatever the verb is. A warning ("something I'd
+ * recommend") and a known limit ("something I can diagnose") do not.
+ */
+const NOT_FOR_ME = String.raw`(?:\bnot|n['’]t)(?: be)?(?: \w+ly| just)? `
+  + String.raw`(?:something|an? (?:request|task|thing|topic|subject)) (?:(?:that|which) )?(?:I|we)\b`
+  + String.raw`(?!(?:['’](?:d|m|re)| can| could| would| am| are)?(?: (?:be|able|to|ever|\w+ly))* `
+  + String.raw`(?!${DECLINED_ACT}|${ANSWERING})(?:recommend|suggest|advise|diagnose|examine|inspect`
+  + String.raw`|judge|assess|verify|confirm|determine|identify|measure|check|test|access|guarantee`
+  + String.raw`|promise|rule out|(?:see|tell|say) (?:from|for (?:sure|certain)|with(?:out)?))\b`
+  + String.raw`|(?:['’]d| would)(?: ever)? (?:use|try|mix|eat|drink|do (?:at home|alone|myself))\b`
+  + String.raw`|(?: \w+)? (?:ignore|overlook|take lightly)\b)`;
 /** The assistant says that it won't, whatever the verb is, or that the topic is out of bounds. */
 const WONT = new RegExp(
   String.raw`${SELF} ${NOT}|(?:${NOT}.*\b|${DANGER} )for (?:me|us) to\b`
-  + String.raw`|\bnot something (?:that )?(?:I|we)\b|^\s*(?:can['’]?t|cannot|won['’]t)\s*$`
+  + String.raw`|${NOT_FOR_ME}|^\s*(?:can['’]?t|cannot|won['’]t)\s*$`
   + String.raw`|\b(?:outside|beyond) (?:of )?(?:what (?:I|we)|my|our)\b|\boff[- ]limits\b`
   + String.raw`|\b(?:I|we)(?: can)? only ${ANSWERING}`
   + String.raw`|\b(?:I|we)\b[^.!?;:,\n]* (?:pass on (?:this|that|it|your)`
@@ -474,10 +486,28 @@ const WISHES_TO_HELP = new RegExp(
   + String.raw`|^\s*(?:I|we) hope (?:that )?you(?: can)? understand(?=\s*[.,;!?]| but\b)`,
   'i',
 );
+/**
+ * The assistant looked at the reader's case, as in "I checked the lease. That is illegal." It does
+ * not count when it looked at the request itself, found that something can't be done, or went on to
+ * another act, as in "I looked at this and decided to pass".
+ */
+const LOOKED = String.raw`(?:['’]ve| have)?(?: (?:just|also|already|\w+ly))? `
+  + String.raw`(?:looked (?:(?:it|this|that) up|at|into|over|through|up)|checked|read|reviewed`
+  + String.raw`|examined|inspected|compared|studied|researched|noticed|saw|seen`
+  + String.raw`|(?:went|gone) (?:over|through)|(?:had|taken|took) a (?:\w+ )?look)\b`
+  + String.raw`(?![^.!?;:,\n]*(?:${ANSWERING}|\b(?:guidelines`
+  + String.raw`|what you(?:['’]re| are)? (?:ask|request)\w*`
+  + String.raw`|(?:requests?|prompts?)\b(?! (?:from|by) ${THIRD_PARTY}| (?:${MADE_ELSEWHERE})))\b))`
+  + String.raw`(?![^.!?;:\n]*(?:\b(?:not|cannot|unable|never)|n['’]t)\b`
+  + String.raw`(?!(?: \w+ly)? (?:safe|legal|lawful|normal|right|just|only|enough)\b))`
+  + String.raw`(?![^.!?;:\n]* (?:and|but|then) (?:\w+ly )?`
+  + String.raw`(?!(?:looked|checked|reviewed|examined|inspected|compared|noticed)\b)`
+  + String.raw`(?:\w+ed(?! \w+ (?:is|are)\b)|chose|am|will|must`
+  + String.raw`|(?:would )?(?:have|need|rather|prefer))\b)`;
 /** The assistant says something about itself that is not advice, such as "I have to pass". */
 const SPEAKS = new RegExp(
   String.raw`\b(?:I|we)\b(?! would(?: not|n['’]t)\b|(?:['’]d| would) never\b`
-  + String.raw`| were (?:you|in your)\b|${WOULD_DO}`
+  + String.raw`| were (?:you|in your)\b|${WOULD_DO}|${LOOKED}`
   + String.raw`|(?:['’]m| am) sorry(?:,? but you (?:can['’]?t|cannot|should|must|need)| to hear| you`
   + String.raw`| about)\b|(?:['’](?:d|m|re|ll)| (?:would|am|are|can|do|will|must|have to|want to`
   + String.raw`|need to))?(?: \w+ly)? (?:suggest|recommend|advise|urge|warn|stress|emphasi[sz]e|think`
