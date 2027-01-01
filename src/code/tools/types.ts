@@ -23,8 +23,10 @@ export interface ToolSpec {
 /** One SDK gate invocation: `{command, options}` envelope, result already unwrapped to the gate body. */
 export type SdkInvoke = (capability: string, command: string, options: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>;
 export interface McpToolInfo { name: string; description?: string; inputSchema?: unknown }
+/** `failure` is set only when the connection's tool listing failed; `tools` is then empty. */
+export interface McpListing { id: string; name: string; tools: McpToolInfo[]; failure?: Error }
 export interface McpGateway {
-  list(signal?: AbortSignal): Promise<Array<{ id: string; name: string; tools: McpToolInfo[] }>>;
+  list(signal?: AbortSignal): Promise<McpListing[]>;
   call(id: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>;
 }
 /** Resolves a hostname to every address it has; injected in tests so nothing touches DNS. */
