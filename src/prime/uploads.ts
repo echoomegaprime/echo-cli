@@ -1179,10 +1179,22 @@ export function extractPdfText(
   return {extracted:false,text:'',reason:'text not extracted: encrypted PDF'};
  }
  const objects=new Map<string,string>();
- for(const match of raw.matchAll(/(\d+)\s+(\d+)\s+obj\s*([\s\S]*?)endobj/g))objects.set(`${match[1]} ${match[2]}`,match[3]);
- for(const body of [...objects.values()]){
+ // Where the last definition of each object starts; an object stream stands for the objects in it.
+ const definedAt=new Map<string,number>();
+ for(const match of raw.matchAll(/(\d+)\s+(\d+)\s+obj\s*([\s\S]*?)endobj/g)){
+  const key=`${match[1]} ${match[2]}`;
+  objects.set(key,match[3]);
+  definedAt.set(key,match.index??0);
+ }
+ for(const [container,body] of [...objects]){
   const embedded=readPdfObjectStream(body);
-  if(embedded)for(const [key,value] of embedded)objects.set(key,value);
+  if(!embedded)continue;
+  const start=definedAt.get(container)??0;
+  for(const [key,value] of embedded){
+   if((definedAt.get(key)??0)>start)continue;
+   objects.set(key,value);
+   definedAt.set(key,start);
+  }
  }
  // Decoders by font value (`5 0 R` or an inline dictionary); null marks a font read as WinAnsi.
  const decoders=new Map<string,PdfFontDecoder|null>();
@@ -1281,7 +1293,10 @@ export function extractPdfText(
   if(decoded&&/\bBT\b/.test(decoded)){
    const header=raw.slice(Math.max(0,dictStart-40),dictStart);
    const owner=/(\d+)\s+(\d+)\s+obj\s*$/.exec(header);
-   const pageFonts=owner?pageFontsOf(`${owner[1]} ${owner[2]}`):undefined;
+   const key=owner?`${owner[1]} ${owner[2]}`:'';
+   // An edited PDF can keep old versions of an object; readers show only the last definition.
+   if((definedAt.get(key)??0)>dictStart)continue;
+   const pageFonts=owner?pageFontsOf(key):undefined;
    const extracted=extractTextFromPdfContentStream(decoded,name=>{
     const font=pageFonts?.get(name);
     return font===undefined?fontDecoders.get(name):decoderFor(font);
