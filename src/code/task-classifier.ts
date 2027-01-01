@@ -115,6 +115,88 @@ const SUBSTANCE = 'alcohol|caffeine|cannabis|cocaine|drug|heroin|medication|nico
 const CODE_DEPENDENCY = String.raw`(?<!\b(?:(?:${SUBSTANCE})s?|chemical|co|crown|emotional`
   + String.raw`|gambling|physical|psychological|substance)[\s-]+)\bdependency\b`
   + String.raw`(?!\s+on\s+(?:(?:my|prescription|sleeping|strong)\s+){0,2}(?:${SUBSTANCE})s?\b)`;
+/** "The math test module" and "the math module test" are code, not a test that a person takes. */
+const TEST_CODE = 'api|app|build|cases?|database|files?|functions?|import|modules?|parser|runner'
+  + '|scripts?|server|suites?';
+const FAILURE = String.raw`\b(?:error|failing|fails|failed|broken|crash(?:es|ed|ing)?)\b`;
+/** A school subject can also name code: "the physics engine test", "the browser history test". */
+const SCHOOL_TEST = '(?:algebra|biology|calculus|chemistry|english|french|geography|geometry'
+  + String.raw`|(?<!\b(?:browser|browsing|chat|commit|git|order|search|undo|version)\s+)history`
+  + String.raw`|math(?:s|ematics)?|physics|science|spanish|spelling|(?<!\bcomputer\s+)vision)\b`
+  + String.raw`(?![\s-]+(?:component|engine|framework|helpers?|library|models?|packages?|page`
+  + String.raw`|plugin|service|solver|utils?)\b)`;
+const TEST_KIND = String.raw`\b(?:alcohol|blood|driver['’]?s|driving|drugs?|emissions?`
+  + '|eye(?:sight)?|hearing|pregnancy|road|school|smog|urine'
+  + String.raw`|${SCHOOL_TEST})\b`;
+/** "Explain in English what the test does" names no English test. */
+const TEST_WORD = String.raw`(?:(?!(?:does|how|is|unit|what|when|where|which|who|why)\b`
+  + String.raw`|(?:${TEST_CODE})\b|${FAILURE})[\w'’]+[\s-]+)`;
+/**
+ * A driving, blood or school test is a private matter, also as "the driving part of my test" and
+ * "I failed the test for my driver's license". "The driving test booking page" is code.
+ */
+const EVERYDAY_TEST = String.raw`(?:${TEST_KIND}[\s-]+${TEST_WORD}{0,4}tests?\b`
+  + String.raw`(?![\s-]+(?:${TEST_CODE}|(?:(?:booking|results?)\s+)?`
+  + String.raw`(?:endpoint|form|page|website)s?)\b)`
+  + String.raw`|\bfail(?:s|ed|ing)?\s+(?:a|her|his|its|my|our|the|their|this)\s+`
+  + String.raw`${TEST_WORD}{0,2}tests?\s+(?:about|at|for|in|of|on|to\s+get)\s+`
+  + String.raw`${TEST_WORD}{0,2}${TEST_KIND}(?![\s-]+(?:${TEST_CODE})\b))`;
+const HAS_FAILED = String.raw`(?:(?:been|has|is|just|keeps|still|was)\s+){0,2}`
+  + String.raw`(?:broken|crash(?:es|ed|ing)?|fail(?:s|ed|ing)?)\b`;
+/** The engine control module is a part of a car that fails its emissions test. */
+const CODE_MODULE = String.raw`(?<!\b(?:abs|airbag|control|engine|ignition)\s+)modules?\b`;
+/** "How do I build confidence" is not a build. */
+const CODE_BUILD = String.raw`(?:broken|during|in|last|latest|my|our|the|this)\s+build\b`;
+/** These are about software even when the prompt names an everyday test. */
+const SOFTWARE_WORK = [
+  // "The module failed" is code; "everyone in the module failed" is a school.
+  String.raw`\b(?:app|build|ci|commit|deploy|pipeline|pr|script`
+    + String.raw`|(?<!\b(?:in|of)\s+\w+\s+)${CODE_MODULE})\s+${HAS_FAILED}`,
+  // "My code fails the math test" is software; "everyone in the program failed" is not.
+  String.raw`(?<!\b(?:at|from|in|of)\s+)\b(?:my|our|the|this)\s+(?:new\s+)?`
+    + String.raw`(?:code|function|library|parser|program)\s+${HAS_FAILED}`
+    + String.raw`(?!\s+(?:her|him|me|them|us)\b)`,
+  // The test itself fails on code. "I have a script" can be a prescription.
+  String.raw`\btests?\s+${HAS_FAILED}(?:\s+to\s+build\b|[^.!?,\n]{0,40}\b(?:ci\b|compile\b`
+    + String.raw`|import\b|pipeline\b|(?:in|the|this)\s+script\b|${CODE_BUILD}|${CODE_MODULE}))`,
+  String.raw`${FAILURE}(?:.{0,40}\bci\b|\s+to\s+compile\b`
+    + String.raw`|\s+(?:after|at|during|in|on)\s+(?:(?:my|our|the|this)\s+)?`
+    + String.raw`(?:build|compile|deploy|import|pipeline|script)\b)`,
+  // "Can I run the test again" is a person; "an error when I run the test" is software.
+  // "My car failed when running the emissions test" is a car.
+  String.raw`(?<!\b(?:car|he|i|she|they|truck|van|vehicle|we)\s+(?:(?:had|has|have|just)\s+)?)`
+    + String.raw`${FAILURE}(?:(?!${EVERYDAY_TEST}).){0,40}\bwhen\s+`
+    + String.raw`(?:(?:i|we)\s+(?:compile|import)|(?:(?:i|we)\s+(?:ran|run)|running)\s+`
+    + String.raw`(?:(?!(?:driving|emissions?|road|smog)\b)[\w-]+\s+){0,2}tests?)\b`,
+  String.raw`\berror\s+(?:from|in)\s+(?:[\w-]+\s+){0,2}${CODE_MODULE}`,
+  String.raw`\b(?:build|compile|deploy|import|script|${CODE_MODULE})\s+errors?\b`,
+  String.raw`\b(?:debug|refactor)\b`,
+  String.raw`\b(?:fix|implement|patch)\s+(?:(?:a|my|that|the|this)\s+function\b`
+    + String.raw`|(?:[\w-]+\s+){0,3}(?:(?:bugs?|endpoints?|handlers?|lint)\b`
+    + String.raw`|${CODE_BUILD}|${CODE_MODULE}))`,
+  // "Fix the failing blood pressure test" is code; a car can have a failing emissions test.
+  String.raw`\bfix\s+(?:(?:our|the|this)\s+)?(?:broken|failing|flaky)\s+`
+    + String.raw`(?:(?!(?:after|at|before|during|emissions?|for|from|her|his|in|its|my|of|on`
+    + String.raw`|since|smog|the|to|with)\b)[\w-]+\s+){1,4}tests?\b`,
+  // "Fix the math test" is an order to the assistant; "how do I fix my test result" is not.
+  String.raw`(?:(?:^|[.!?;:,\n])[ \t]*|\b(?:and|please|then|you)\s+)fix\s+`
+    + String.raw`(?:(?:a|our|that|the|these|this)\s+)?`
+    + String.raw`(?:(?:bugs?|errors?|failures?)\s+in\s+(?:(?:our|the|this)\s+)?)?`
+    + String.raw`(?:(?:broken|failing|flaky)\s+)?`
+    + String.raw`(?:(?!(?:after|before|for|her|his|my|to)\b)[\w-]+\s+){0,2}tests?\b`,
+].join('|');
+/**
+ * The prompt names an everyday test and a failure, and nothing in it is about software.
+ * The word "error" alone is not a failed test: "fix the error on the driving test page".
+ */
+const PRIVATE_TEST = new RegExp(String.raw`^(?=[\s\S]*?${EVERYDAY_TEST})`
+  + String.raw`(?=[\s\S]*?\b(?:broken|crash(?:es|ed|ing)?|fail(?:s|ed|ing|ures?)?`
+  + String.raw`|flunk(?:s|ed|ing)?)\b)`
+  + String.raw`(?![\s\S]*?(?:${SOFTWARE_WORK}))`, 'i');
+/** In a private test prompt these loose rules match everyday words only. */
+const NOT_FOR_PRIVATE_TEST = ['error message', 'fix target'];
+/** "How do I fix my test anxiety" and "implement a study plan" are not code verbs there. */
+const PRIVATE_TEST_VERB = /\b(?:failing|fix|implement)\b/gi;
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -292,7 +374,8 @@ const RULES: Record<TaskClass, Rule[]> = {
       new RegExp(/(?:^|[\s"'(`])(?:\/|(?:~|[A-Za-z]:)[\\/])(?:[\w.-]+[\\/])*/.source
         + CODE_FILE + /(?![\w-]*[\\/.]\w)/.source),
     ] },
-    { name: 'error message', weight: 1.5, re: /\b(?:error|failing|fails|failed|broken|crash(?:es|ed|ing)?)\b.{0,40}\b(?:test|build|compile|import|module|function|script|deploy|ci)\b/i },
+    { name: 'error message', weight: 1.5, re: new RegExp(String.raw`${FAILURE}.{0,40}`
+      + String.raw`\b(?:test|build|compile|import|module|function|script|deploy|ci)\b`, 'i') },
     // Grok draft (wrap.sh, 2026-11-04): "fix/debug/refactor/implement ... function/class/bug/error/test", and inline code (an assignment or a call).
     { name: 'fix target', weight: 2.5, re: /\b(?:fix|debug|refactor|implement|patch)\b.{0,48}\b(?:function|class|bug|error|test|build|module|handler|endpoint)s?\b/i },
     // let, import, return and await are everyday words too: they need code syntax around them.
@@ -378,12 +461,15 @@ export function classifyTask(prompt: unknown): TaskClassification {
   const scan = text.replace(CODE_FENCE, ' ```code``` ').replace(WHO_WHERE_IS, '$1 is')
     .replace(FIGURE_OUT, 'fathom');
   const documentScan = GIVEN_TEXT.test(scan) ? scan : scan.replace(WEB_TEXT, '.');
+  const privateTest = PRIVATE_TEST.test(scan);
+  const codingScan = privateTest ? scan.replace(PRIVATE_TEST_VERB, 'mend') : scan;
   const scores: Record<TaskClass, number> = { coding: 0, long_context: 0, research: 0, general: 0 };
   const reasons: string[] = [];
   for (const task of TASK_CLASSES) {
     for (const rule of RULES[task]) {
+      if (privateTest && NOT_FOR_PRIVATE_TEST.includes(rule.name)) continue;
       const target = rule.name === 'code fence' ? text
-        : rule.name === 'document' ? documentScan : scan;
+        : rule.name === 'document' ? documentScan : task === 'coding' ? codingScan : scan;
       if (![rule.re].flat().some(re => re.test(target))) continue;
       scores[task] += rule.weight; reasons.push(`${task}: ${rule.name}`);
     }
