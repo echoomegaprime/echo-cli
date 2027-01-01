@@ -112,8 +112,10 @@ function recentUserTurns(history: readonly Turn[], count = 3): string[] {
 }
 /**
  * Deterministic scorer. Current message: keyword hit 3, regex hit 4. Each of the last three user turns: keyword hit
- * 1.5 / 1 / 0.5 (most recent first). Intent affinity x1.5 and tone affinity x1 from the current message's cues. Echo
- * Prime carries a baseline so it wins when nothing else scores, and unregistered profiles are discounted.
+ * 1.5 / 1 / 0.5 (most recent first). Intent affinity x1.5 and tone affinity x1 from the current
+ * message's cues, only for a profile that already scores: everyday words such as "quick" or "down"
+ * never pick a specialist by themselves. Echo Prime carries a baseline so it wins when nothing else
+ * scores, and unregistered profiles are discounted.
  */
 export function scorePersonalities(prompt: string, history: readonly Turn[] = [], catalog?: readonly CatalogEntry[]): { ranked: Ranked[]; intent: Intent | null; tone: Tone | null } {
   const text = typeof prompt === 'string' ? straighten(prompt.slice(0, 6000)) : '';
@@ -127,8 +129,10 @@ export function scorePersonalities(prompt: string, history: readonly Turn[] = []
     for (const kw of p.keywords) if (phrase(kw).test(lower)) { score += 3; hit.push(kw); }
     for (const re of p.regexes) { const m = re.exec(text); if (m) { score += 4; hit.push(m[0].toLowerCase().slice(0, 30)); } }
     earlier.forEach((turn, i) => { const l = turn.toLowerCase(); for (const kw of p.keywords) if (phrase(kw).test(l)) { score += weights[i]; } });
-    if (intent) score += p.intents[intent] * 1.5;
-    if (tone) score += p.tone[tone];
+    if (score > 0) {
+      if (intent) score += p.intents[intent] * 1.5;
+      if (tone) score += p.tone[tone];
+    }
     if (catalog && registered.get(id) === false) score *= 0.85;
     return { id, score: Math.round(score * 100) / 100, cues: hit.slice(0, 6) };
   });
