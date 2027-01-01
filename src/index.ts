@@ -969,6 +969,8 @@ program
       const resp = await fetch(resolveUrl('/auth/signup', baseUrl).toString(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // A followed redirect would resend the email and save another origin's key.
+        redirect: 'error',
         body: JSON.stringify({ email, name: opts.name || email.split('@')[0] }),
       });
       const json = await resp.json() as { success: boolean; data: { api_key: string; tenant_id: string; plan: string; limits: { daily: number } }; error?: { message: string } };
@@ -1050,6 +1052,8 @@ program
     const spinner = ora('Loading plans...').start();
     try {
       const resp = await fetch(resolveUrl('/auth/plans', baseUrl).toString(), {
+        // A followed redirect would show another origin's prices as the gateway's.
+        redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
       });
       const json = await resp.json() as {
@@ -1111,6 +1115,8 @@ program
 
       const resp = await fetch(resolveUrl('/auth/checkout', baseUrl).toString(), {
         method: 'POST',
+        // A followed redirect would resend the tenant id and print another origin's payment URL.
+        redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           tenant_id: whoami.tenant_id,
