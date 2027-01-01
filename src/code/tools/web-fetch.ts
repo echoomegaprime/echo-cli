@@ -140,8 +140,7 @@ const SCRIPT_END = /<\/script\s*>/.source;
 const SCRIPT_BODY = '(?:<!--(?!-?>)(?:'
   + `<script(?=[\\s/>])[\\s\\S]*?(?:${SCRIPT_END}|(?=-->)|$)|(?!-->|${SCRIPT_END})[\\s\\S]`
   + ')*|[\\s\\S])*?';
-const COMMENT_SCRIPT_STYLE = [
-  /<!--[\s\S]*?-->/.source,
+const SCRIPT_STYLE = [
   `<script\\b[^>]*>${SCRIPT_BODY}(?:${SCRIPT_END}|$)`,
   /<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/.source,
 ].join('|');
@@ -150,12 +149,19 @@ const TAG_REST = /(?:=\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))|[^>])*(?:>|$)/.source;
 // Elements whose content is plain text, so a tag or comment opener shown inside them opens nothing.
 const TEXT_ELEMENT = '<(textarea|title|iframe|noembed|noframes|xmp)(?=[\\s/>])'
   + `${TAG_REST}[\\s\\S]*?(?:</\\1\\s*>|$)`;
-// A template holds markup: its own closing tag does not count inside any of the blocks above,
-// and a script or style tag that is only text or an attribute value there must not open a block.
-const TEMPLATE = '<template\\b[^>]*>'
-  + `(?:${COMMENT_SCRIPT_STYLE}|${TEXT_ELEMENT}|<[a-z]${TAG_REST}|[\\s\\S])*?`
-  + '(?:</template\\s*>|$)';
-const HIDDEN_BLOCK = new RegExp(`${COMMENT_SCRIPT_STYLE}|${TEMPLATE}`, 'gi');
+const hiddenBlock = (comment: string): RegExp => {
+  const block = `${comment}|${SCRIPT_STYLE}`;
+  // A template holds markup: its own closing tag does not count inside any of the blocks above,
+  // and a script or style tag that is only text or an attribute value there must not open a block.
+  const template = '<template\\b[^>]*>'
+    + `(?:${block}|${TEXT_ELEMENT}|<[a-z]${TAG_REST}|[\\s\\S])*?`
+    + '(?:</template\\s*>|$)';
+  return new RegExp(`${block}|${template}`, 'gi');
+};
+// As in a browser, <!--> and <!---> are complete comments, and --!> ends a comment like -->.
+const HIDDEN_BLOCK = hiddenBlock(/<!--(?:-?>|[\s\S]*?--!?>)/.source);
+// Text joined by a removal may only look like one of those forms, so there only --> ends a comment.
+const JOINED_BLOCK = hiddenBlock(/<!--[\s\S]*?-->/.source);
 // An svg tag that a browser reads as complete. A slash that ends an unquoted value belongs to that
 // value, and a > inside a quoted value does not end the tag.
 const SELF_CLOSED_SVG = new RegExp(
@@ -171,7 +177,7 @@ export function pageText(html: string): { title: string | null; text: string } {
     previous = body;
     // A script, style or template that never closes swallows the rest of the page, as it does in a browser.
     // All of them and comments go in one scan, so whichever opens first decides what is inside it.
-    body = body.replace(HIDDEN_BLOCK, '');
+    body = body.replace(pass === 0 ? HIDDEN_BLOCK : JOINED_BLOCK, '');
   }
   // An unterminated comment hides the rest of the page.
   const open = body.indexOf('<!--');
