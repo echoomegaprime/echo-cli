@@ -50,21 +50,93 @@ const FLEET_TODAY = new RegExp(
     // "The services sector" is a market question.
     + /(?! (?:sector|industry|markets?|stocks?)\b)/.source
     + /(?:[^.?!\n]|\.(?=\w)){0,200}\b(?:today|right now|tonight|this morning)\b/.source, 'i');
+/** Cargo subcommands that are everyday words too: "the cargo check at customs". */
+const CARGO_COMMAND = 'add|check|clean|doc|fix|new|remove|run|search|tree|update';
+/** "A variable to" is a thing in code; "a variable rate" and one in an experiment are not. */
+const VARIABLE_NOUN = String.raw`variable(?=\s*(?:[.!?,;:)]|$)|\s+(?:as|at|by|called|for|from|in`
+  + String.raw`|inside|into|named|on|outside|to|using|value|with|without)\b)`
+  + String.raw`(?!.{0,60}\b(?:equation|experiment|fixed|mortgage|study|survey)\b)`;
+const VARIABLE_VERB = 'add|assign|change|convert|create|declare|define|delete|export|initiali[sz]e'
+  + '|log|mock|pass|print|read|reassign|refactor|remove|rename|set|unset|update|use';
+/** Near these words lint is fluff, not a code check. */
+const LAUNDRY = String.raw`\b(?:clothes|couch|dryer|jacket|laundry|pants|shirt|sweater|towels?`
+  + String.raw`|vent|washer)\b`;
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
     { name: 'stack trace', weight: 3, re: /\b(?:Traceback \(most recent call last\)|at [\w$.<>]+ \([^)]*:\d+:\d+\)|Exception in thread|error TS\d{4}|\bE\d{4}\b|panic:|segmentation fault|NullPointerException|TypeError:|ReferenceError:|SyntaxError:|ModuleNotFoundError|npm ERR!|\bexit code \d+)/i },
     { name: 'code verb', weight: 2, re: [
-      /\b(?:refactor|debug|implement|fix (?:the|this|my|a) (?:bug|test|build|error|function|code|lint)|write (?:a|the|some|me) (?:function|class|script|test|unit test|module|component|regex|query|migration)|add (?:a |the )?(?:test|unit test|type|types|typing)s?\b|unit tests?|code review|review (?:this|my|the) (?:pr|pull request|diff|patch|code)|lint(?:ing|er)?|compiler|typecheck|type-?check|stack ?trace|null pointer|segfault|merge conflict|rebase|git (?:bisect|blame|cherry-pick|diff)|pull request|why does this throw|regression test|failing test|build (?:fails|failure|is failing|broke)|broken build)\b/i,
+      /\b(?:refactor|debug|implement|code review|compiler|type-?check|stack ?trace)\b/i,
+      /\bfix (?:the|this|my|a) (?:bug|test|build|error|function|code)\b/i,
+      /\bwrite (?:a|the|some|me) (?:function|class|script|test|unit test|module|component)\b/i,
+      /\bwrite (?:a|the|some|me) (?:regex|query|migration)\b/i,
+      /\badd (?:a |the )?(?:test|unit test|type|types|typing)s?\b|\bunit tests?\b/i,
+      /\breview (?:this|my|the) (?:pr|pull request|diff|patch|code)\b/i,
+      /\b(?:null pointer|segfault|merge conflict|rebase|pull request|why does this throw)\b/i,
+      /\bgit (?:bisect|blame|cherry-pick|diff)\b|\b(?:regression|failing) test\b/i,
+      /\bbuild (?:fails|failure|is failing|broke)\b|\bbroken build\b/i,
+      // lint is also fluff on clothes: the bare word needs programming context.
+      /\blint(?:ing|er)\b|\blint-staged\b|\bgolangci-lint\b|[`$][ \t]*(?:make\s+)?lint\b/i,
+      new RegExp(String.raw`(?<!${LAUNDRY}.{0,60})\blint\s+(?:checks?|commands?|config(?:uration)?`
+        + '|errors?|failures?|issues?|jobs?|problems?|rules?|scripts?|steps?|violations?'
+        + String.raw`|warnings?)\b(?!.{0,60}${LAUNDRY})`, 'i'),
+      /\bfix (?:the|this|my|a) lint\b(?=\s*(?:[.!?,;:]|$))|\blint\s+fail(?:s|ed|ing)?\b/i,
+      /\brun(?:ning)?\s+(?:the\s+)?lint\b(?!\s+(?:brush|remover|roller|screen|trap)\b)/i,
+      /\b(?:fail|pass)(?:s|es|ed|ing)?\s+(?:the\s+)?lint\b(?=\s*(?:[.!?,;:]|$))/i,
+      /\blint\s+(?:and|or)\s+(?:build|format|tests?|type-?check)\b/i,
+      /\b(?:build|format|tests?),?\s+and\s+lint\b|\blint\s+in\s+(?:programming|coding)\b/i,
+      new RegExp(/\blint\s+(?:(?:a|all|my|our|the|these|this)\s+){0,2}/.source
+        + /(?:(?!(?:from|in|off|on|over)\s)[\w.+#-]+\s+)?/.source
+        + /(?:code|codebase|files?|project|repo(?:sitory)?|scripts?)\b/.source, 'i'),
       /\b(?:compile|compilation)\b.{0,40}\b(?:code|program|source|file|project|package|binary|c\+\+|rust|java|python|typescript|javascript)\b|\b(?:code|program|source|file|project|package|binary|c\+\+|rust|java|python|typescript|javascript)\b.{0,40}\bcompile\b/i,
       /\b(?:catch|throw|handle|raise)\s+(?:an?\s+)?exception\b|\bexception\b.{0,30}\b(?:in|from|using)\s+(?:python|java|javascript|typescript|c\+\+|rust)\b/i,
     ] },
     { name: 'code noun', weight: 1.5, re: [
-      /\b(?:variable|interface|typescript|javascript|python)\b/i,
+      /\b(?:interface|typescript|javascript|python)\b/i,
       /\bRust\b/,
-      /\b(?:rust|borrow checker|ownership|lifetimes?|cargo|crate|trait)s?\b.{0,30}\b(?:code|program|function|loop|language|ownership|borrow|compile|write|explain)\b/i,
+      new RegExp(String.raw`\b(?:rust|borrow checker|ownership|lifetimes?|crate|trait)s?\b.{0,30}`
+        + String.raw`\b(?:code|program|function|loop|language|ownership|borrow|compile|write`
+        + String.raw`|explain)\b`, 'i'),
       /\b(?:golang|java|kotlin|bash|powershell|sql|regex|json|yaml|dockerfile)\b/i,
-      /\b(?:docker-compose|kubernetes|vue|svelte|node\.?js|npm|pnpm|pip|cargo)\b/i,
+      /\b(?:docker-compose|kubernetes|vue|svelte|node\.?js|npm|pnpm|pip)\b/i,
+      // cargo is also freight ("cargo ship", "cargo pants"): it needs a command or a package.
+      /\bcargo\s+(?:bench|build|clippy|compile|fmt|init|install|nextest)\b(?![\s-]+up\b)/i,
+      /\bcargo\s+(?:publish|rustc|uninstall|test(?!\s+(?:flights?|loads?|weights?)\b))\b/i,
+      /\bcargo(?:\.(?:lock|toml)|\s+(?:commands?|errors?|workspaces?|package manager))\b/i,
+      /[`$][ \t]*cargo\s+[a-z]/,
+      new RegExp(String.raw`\b(?:execute|run(?:ning)?|use|using)\s+cargo\s+`
+        + String.raw`(?:${CARGO_COMMAND})\b`, 'i'),
+      new RegExp(String.raw`(?<!\b(?:a|our|the|this)\s+)\bcargo\s+(?:${CARGO_COMMAND})\s+`
+        + String.raw`(?:(?:command|do|errors?|fail(?:s|ed|ing)?|hangs?)\b|--?[a-z])`, 'i'),
+      new RegExp(String.raw`(?:^\s*|\bwhat is\s+)cargo\s+(?:${CARGO_COMMAND})`
+        + String.raw`(?=\s*(?:[.!?]|$))`, 'i'),
+      /\binstall(?:ing)?\s+(?:[\w-]+\s+){1,3}(?:using|via|with)\s+cargo\b(?=\s*(?:[.!?,;:]|$))/i,
+      new RegExp(/\b(?:add|build|compile|create|manage|publish|remove|update)\s+/.source
+        + /(?:\w+\s+){0,2}(?:crates?|packages?|projects?)\s+(?:using|via|with)\s+cargo\b/.source
+        + /(?=\s*(?:[.!?,;:]|$))/.source, 'i'),
+      /\binstall(?:ing)?\s+cargo\b(?=\s*(?:[.!?,;:]|$)|\s+(?:from|on|using|via|with)\b)/i,
+      /\bhow (?:do|can) i use cargo\b(?=\s*(?:[.!?]|$)|\s+(?:to|with)\b)/i,
+      /\b(?:use|using)\s+cargo\s+to\s+(?:build|compile|install|publish|test)\b/i,
+      // variable is also an everyday adjective ("variable winds"): it must be a thing in code.
+      new RegExp(String.raw`\b(?:${VARIABLE_VERB})\s+(?:an?|my|that|the|this)\s+(?:new\s+)?`
+        + VARIABLE_NOUN, 'i'),
+      new RegExp(String.raw`\b(?:boolean|global|integer|local|loop|shell|static|string)\s+`
+        + VARIABLE_NOUN, 'i'),
+      /\benv(?:ironment)?\s+variable\b|\bPATH variable\b|\bvariable\s+(?:called|named)\s/i,
+      new RegExp(/\bvariable\s+(?:(?:is|isn['’]t|was)\s+)?/.source
+        + /(?:(?:already|always|never|not)\s+)?/.source
+        + '(?:declared|defined|initiali[sz]ed|null|out of scope|reassigned|undefined|unused)'
+        + String.raw`\b`, 'i'),
+      /\b(?:this|my)\s+variable\s+(?:changes?|changing|contains?|do|empty|equals?|has|have)\b/i,
+      /\b(?:this|my)\s+variable\s+(?:holds?|mean|stores?|used)\b/i,
+      /\bvariable\s+(?:names?|declarations?|assignment|hoisting|interpolation|shadowing)\b/i,
+      /\b(?:explain|how does|what is)\s+variable\s+scope\b/i,
+      /\bvariable(?:\s+is)?\s+in\s+(?:programming|coding|code|ruby|php|dart|lua|perl|scala|c)\b/i,
+      /\bvariable\s+(?:in|inside|outside)\s+(?:a|my|the|this)\s+(?:function|loop|script)\b/i,
+      /\b(?:save|store)\b.{0,40}\bin\s+a\s+variable\b(?=\s*(?:[.!?,;:]|$))/i,
+      /\bwhat is a variable\b(?=\s*(?:[.!?]|$))/i,
+      /\ba\s+variable\s+(?:and|or|vs\.?|versus)\s+a\s+constant\b(?=\s*(?:[.!?]|$)|\s+in\b)/i,
+      /\b[a-z]+[A-Z_]\w*\s+variable\b|\bvariable\s+[a-z]+[A-Z_]\w*/,
       /\b(?:vitest|jest|pytest|mypy|ruff|eslint|tsc|webpack|vite|api endpoint|unit test)\b/i,
       /\b(?:integration test|dependency|package\.json|tsconfig|pyproject|requirements\.txt)\b/i,
       /\b(?:makefile|cmake|middleware|diff|snippet)\b/i,
