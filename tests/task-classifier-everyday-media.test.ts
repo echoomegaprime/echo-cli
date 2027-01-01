@@ -15,6 +15,18 @@ describe('the word this after a media word', () => {
     ['Can I take a photo in this museum?', 'general'],
     ['Is there a photo studio in this area?', 'general'],
     ['Is this video game on sale this weekend?', 'general'],
+    ['Which video game should I play this long weekend?', 'general'],
+    ['Should I film a video this three-day weekend?', 'general'],
+    ['I have a presentation this spring about birds', 'general'],
+    ['I have a presentation this May about birds', 'general'],
+    ['Should I make a video this fall or wait until winter?', 'general'],
+    ['Should I make a video this May or wait until winter?', 'general'],
+    ['Which video game comes out this fall on Switch?', 'general'],
+    ['My presentation is this fall in Dallas', 'general'],
+    ['Can I take a photo in this church?', 'general'],
+    ['Can I shoot a video at this beach?', 'general'],
+    ['I want to take a photo, does this museum allow flash?', 'general'],
+    ['I want to film a video, is this park open on Sunday?', 'general'],
     ['Which video game sells best this month?', 'research'],
   ])('classifies %s as %s without a media score', (prompt, task) => {
     const result = classifyTask(prompt);
@@ -35,6 +47,14 @@ describe('the word this after a media word', () => {
     'In the photo, what is this place?',
     'The chart looks odd, this may be wrong',
     'In the chart, does this fall within the normal range?',
+    'In the chart, does this fall in the normal range?',
+    'In the chart, is this fall in sales normal?',
+    'In the photo, this spring looks broken',
+    'The chart looks odd, this may or may not be wrong',
+    "In the photo, what's this place?",
+    'From the picture, can you identify this place?',
+    'In the photo, does this building look safe?',
+    'I took a photo of this church, how old is it?',
   ])('keeps %s as long_context', (prompt) => {
     expect(classifyTask(prompt).task).toBe('long_context');
   });
