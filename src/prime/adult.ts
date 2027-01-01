@@ -123,6 +123,10 @@ const MAX_TEXT=50000;
 /** The text as typed, with its underscores as spaces, and with its underscores as hyphens. */
 const underscoreReadings=(text:string):string[]=>
  [text,text.replace(/_+/g,' '),text.replace(/_+/g,'-')];
+/** Typographic hyphens, the figure and en dash, and Unicode spaces as the plain characters that
+ * the minor terms are written with. */
+const plainJoiners=(text:string):string=>
+ text.replace(/[‐-–]/g,'-').replace(/\p{Zs}/gu,' ');
 const AUDIO=new Set(['voice','music','sfx']);
 const AUDIO_LABEL:Record<string,string>={voice:'voice',music:'music',sfx:'sound-effect'};
 
@@ -225,8 +229,12 @@ export function adultPolicy(input:{text:string;flagged?:boolean;fictional?:boole
  if(!flagged&&!detected)return {adult:false,flagged:false,detected:false};
  // Accents are folded away so "Beyoncé" meets the deny-list and an accented spelling is not a way round the checks below.
  const base={adult:true,flagged,detected},brief=typeof input.text==='string'?input.text:'';
- const readings=underscoreReadings(brief.slice(0,MAX_TEXT).normalize('NFD').replace(/\p{M}/gu,''));
- if(readings.some(text=>hasMinor(text)))return {...base,refusal:refuse('minor',REFUSALS.minor)};
+ const folded=brief.slice(0,MAX_TEXT).normalize('NFD').replace(/\p{M}/gu,'');
+ const readings=underscoreReadings(folded);
+ // The plain readings are added to the typed ones, so they can only refuse more, never less.
+ const minorReadings=[...readings,...underscoreReadings(plainJoiners(folded))];
+ if(minorReadings.some(text=>hasMinor(text)))
+  return {...base,refusal:refuse('minor',REFUSALS.minor)};
  if(readings.some(text=>LIKENESS.test(text)||NAMED.test(text)||DENIED.test(text)))
   return {...base,refusal:refuse('real_person',REFUSALS.real_person)};
  if(input.kind!==undefined&&AUDIO.has(input.kind))return {...base,refusal:refuse('no_on_prem_tool',noOnPremTool(input.kind,input.capability))};
