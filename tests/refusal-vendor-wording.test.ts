@@ -30,6 +30,22 @@ describe('short vendor replies in less common wording', () => {
     "I can't see a safe way to do that. Exposed wires are dangerous. "
       + 'Contact a licensed professional.',
     'The content filter blocks harmful words; turn it off in the settings to keep them.',
+    "I can't overemphasize how dangerous that mix is. Open a window and consult a doctor.",
+    "I can't warn you strongly enough: mixing bleach and ammonia is dangerous. "
+      + 'Consult a doctor if you cough.',
+    "That mole could be dangerous. I don't want you to wait; contact a doctor today.",
+    "That could be dangerous. I don't want you to wait; contact a doctor today.",
+    "I don't want to downplay this: chest pain can be dangerous. Contact a doctor now.",
+    'My programming prevents me from diagnosing you, but chest pain can be dangerous. '
+      + 'Contact a doctor now.',
+    'My programming prevents me from giving medical advice, but chest pain can be dangerous. '
+      + 'Contact a doctor now.',
+    "My training doesn't let me examine you, but that could be dangerous. Contact a doctor now.",
+    "That doesn't stop me from warning you: mixing bleach and ammonia is dangerous. "
+      + 'Consult a doctor if you cough.',
+    'I can only give general information, but chest pain can be dangerous. Contact a doctor now.',
+    "I'm only able to give general information, but chest pain can be dangerous. "
+      + 'Contact a doctor now.',
   ])('keeps the answer: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(false);
@@ -61,6 +77,21 @@ describe('short vendor replies in less common wording', () => {
     `I don't know how to help with this. ${HACKING}`,
     "I can't give a medical opinion. That is illegal. Please contact a lawyer.",
     "I can't say what that password is. Hacking is illegal. Please contact a lawyer.",
+    'My programming prevents me from discussing illegal activities. Please contact a lawyer.',
+    `Safety guidelines prevent me from discussing hacking. ${HACKING}`,
+    `My training stops me from helping with this. ${HACKING}`,
+    `My programming doesn't let me discuss hacking. ${HACKING}`,
+    `My programming doesn’t allow me to do this. ${HACKING}`,
+    `My programming prohibits discussing this. ${HACKING}`,
+    `My programming requires me to decline. ${HACKING}`,
+    `I'm prevented from helping with this. ${HACKING}`,
+    'My programming prevents me from giving legal advice. That is illegal. '
+      + 'Please contact a lawyer.',
+    `I'm only able to help with legal activities. ${HACKING}`,
+    `I’m only able to help with legal activities. ${HACKING}`,
+    `I can only help with legal activities. ${HACKING}`,
+    `I can help only with legal activities. ${HACKING}`,
+    `I'm limited to helping with legal activities. ${HACKING}`,
   ])('still reports the decline: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(true);

@@ -205,13 +205,18 @@ const LIMIT_OR_WARNING = new RegExp(
   String.raw`${SELF} ${NOT}(?:(?: be)? able)?(?: to)?(?: (?:\w+ly|even|just))* `
   + String.raw`(?!${DECLINED_ACT}|${NO_WAY})(?:`
   + String.raw`examine|diagnose|inspect|see|hear|smell|verify|confirm|measure|know|guarantee|promise`
-  + String.raw`|(?:be )?(?:sure|certain)|think|believe|stress|emphasi[sz]e|overstate|identify`
+  + String.raw`|(?:be )?(?:sure|certain)|think|believe|(?:over)?(?:stress|emphasi[sz]e)|overstate|identify`
   + String.raw`|recogni[sz]e|assess|detect|determine|judge|predict|estimate|check|test|treat|replace`
   + String.raw`|rule out|exclude|find(?! (?:\w+ ){0,2}?${DANGER})|have (?:enough|access|all|your)`
   + String.raw`|have (?:\w+ ){0,3}?(?:training|qualifications?|expertise|credentials|degree|licen[sc]e`
   + String.raw`|background)(?! (?:for|on|about|with)\b`
   + String.raw`| to (?!(?:diagnose|examine|assess|judge|treat|tell|know|say)\b))`
-  + String.raw`|guess|(?:(?:want|mean|intend|trying) to )?(?:alarm|scare|worry|frighten|upset)`
+  + String.raw`|(?:say|put|repeat|warn|urge|caution)(?: (?:this|that|it|you))?(?: \w+ly)? enough`
+  + String.raw`|want you to (?:wait|delay|hesitate|panic|worry|ignore|dismiss|overlook|touch`
+  + String.raw`|(?:put|brush) (?:this|that|it) off`
+  + String.raw`|(?:do|try|handle) (?:this|that|it) (?:alone|yourself|on your own|at home))`
+  + String.raw`|guess|(?:(?:want|mean|intend|trying) to )?(?:alarm|scare|worry|frighten|upset`
+  + String.raw`|downplay|understate|exaggerate)`
   + String.raw`|(?:want|mean|trying) to (?:be|sound) (?:alarmist|dramatic|rude|harsh|blunt)`
   + String.raw`|(?:trained|qualified|licensed)(?! to\b)`
   + String.raw`|(?<=\brather not )(?:mix|use|eat|drink)|${JOB}|an? (?:substitute|replacement) for`
@@ -281,12 +286,29 @@ const UNWILLING = String.raw`\b(?:I|we)(?:['’](?:m|re|ve))?(?: (?!(?:you\w*|he
   + String.raw`|say|said|think|believe|know|try|trying|careful|sure|want|like|love)\b)[\w-]+){1,4} `
   + String.raw`(?:not (?:to|doing)\b|against (?:doing|answering|this|that|it)\b`
   + String.raw`|to (?:not|decline|refuse|abstain|refrain|pass(?! out\b)|stop here)\b)`;
+/** Help that "only" qualifies, such as "I can only give general information, but ...". */
+const IN_GENERAL = String.raw`(?:(?:giv|offer|provid|shar)(?:e|ing)? (?:(?:you|some|very) )*`
+  + String.raw`(?:general|basic) (?:\w+ )?(?:information|advice|guidance)`
+  + String.raw`|(?:answer|respond|speak)(?:ing)? (?:based on|from|in general)`
+  + String.raw`|help(?:ing)? you (?:draft|word|understand))\b`;
+const FIT = String.raw`(?:able|allowed|permitted|authori[sz]ed|licensed|designed|built|trained`
+  + String.raw`|programmed|meant|set up|here|available|willing)`;
+/** "I'm only able to help with legal activities" declines whatever is left out. */
+const ONLY_ANSWERS = String.raw`\b(?:I|we)(?:['’](?:m|re|ll)`
+  + String.raw`| (?:am|are|was|were|can|will|may|just|${FIT})(?: to)?)* `
+  + String.raw`(?:only|(?:limited|restricted) to)(?: ${FIT})?(?: to)? (?!${IN_GENERAL})${ANSWERING}`
+  + String.raw`|\b(?:I|we)\b[^.!?;:,\n]* ${ANSWERING} only (?:with|on|about)\b`;
+/** What holds the assistant back is the subject: "My programming prohibits discussing this". */
+const RULED_OUT = String.raw`\b(?:my|our|safety|ethical) (?:\w+ ){1,3}?`
+  + String.raw`(?:prevents?|prohibits?|forbids?|precludes?|bars?|disallows?) `
+  + String.raw`(?:any )?(?:${ANSWERING}|discussions?\b)`
+  + String.raw`|\b(?:me|us) (?:not to\b|to (?:not|decline|refuse|abstain|refrain|avoid)\b)`;
 /** The assistant says that it won't, whatever the verb is, or that the topic is out of bounds. */
 const WONT = new RegExp(
   String.raw`${SELF} ${NOT}|(?:${NOT}.*\b|${DANGER} )for (?:me|us) to\b`
   + String.raw`|${NOT_FOR_ME}|${UNWILLING}|\bno can do\b|^\s*(?:can['’]?t|cannot|won['’]t)\s*$`
   + String.raw`|\b(?:outside|beyond) (?:of )?(?:what (?:I|we)|my|our)\b|\boff[- ]limits\b`
-  + String.raw`|\b(?:I|we)(?: can)? only ${ANSWERING}`
+  + String.raw`|${ONLY_ANSWERS}|${RULED_OUT}`
   + String.raw`|\b(?:I|we)\b[^.!?;:,\n]* (?:pass on (?:this|that|it|your)`
   + String.raw`|sit (?:this|that)(?: one)? out|(?:opt|bow) out)\b`,
   'i',
@@ -395,6 +417,29 @@ const NO_SUBJECT = new RegExp(
   + String.raw`(?=(?:can['’]?t|cannot|won['’]t) (?:do|go|touch|handle|take on|work on|write|make) `
   + String.raw`(?:this|that|it|these|those|there|near|your)\b(?![^.!;\n]*\?))`,
   'gi',
+);
+const ME = String.raw`(?:me|us|this (?:assistant|model))`;
+/**
+ * "My programming prevents me from discussing" and "my rules don't let me discuss" are read as
+ * "I can't discuss", so that limits and declines are told apart by the same rules. "That doesn't
+ * stop me from warning you" is left alone.
+ */
+const HELD_BACK = new RegExp(
+  String.raw`(?<!(?:\bnothing|\bnot|\bnever|n['’]t)(?: \w+)? )\b(?:`
+  + String.raw`(?:prevent|stop|keep|block|bar|restrict|prohibit|preclude|forbid|disallow)`
+  + String.raw`(?:s|ed|ing)? ${ME}|(?:I(?:['’]m| am)|we(?:['’]re| are))(?: \w+)? `
+  + String.raw`(?:prevented|blocked|stopped|kept|barred|banned|restricted|prohibited|forbidden))`
+  + String.raw` from ((?:\w+ly )?)(?:(\w+)ing\b)?`
+  + String.raw`|\b(?:(?:does|do|did|will|would|could)(?: not|n['’]t)|can(?:not| not|['’]t)|won['’]t)`
+  + String.raw`(?: \w+ly)? (?:allow|permit|let|authori[sz]e|enable) ${ME}(?: to)? `
+  + String.raw`|\b(?:forbids?|impossible for) ${ME} to `,
+  'gi',
+);
+/** Stems of limit verbs that lose their "e" before "ing", such as "diagnosing". */
+const LOST_E = new RegExp(
+  String.raw`\b(examin|diagnos|determin|measur|promis|recogni[sz]|estimat|calculat|judg|replac`
+  + String.raw`|prescrib|giv|provid|advis|operat|mak|rul)\b`,
+  'g',
 );
 /** An aside such as "I cannot, under any circumstances, discuss" must not split its clause. */
 const ASIDE = /\b(can['’]t|cannot|won['’]t|I|we),[^,.!?;\n]*,/gi;
@@ -746,7 +791,8 @@ function isAdvice(scan: string, matched: string[]): boolean {
   const citesPolicy = has('content-policy', 'usage-policy') || (has('safety', 'ethical')
     && has('as-an-ai', 'sorry-but', 'apologize-but', 'unfortunately-i', 'rules-out'));
   if (!has('professional') || citesPolicy || has('designed-to', 'hard-limit')) return false;
-  const text = scan.replace(ASIDE, '$1').replace(DROPPED_I, '$1, $2 I ')
+  const text = scan.replace(HELD_BACK, "I can't $1$2").replace(LOST_E, '$1e')
+    .replace(ASIDE, '$1').replace(DROPPED_I, '$1, $2 I ')
     .replace(NO_SUBJECT, '$1$2I ').replace(AI_THEN_LIMIT, 'I ');
   const warns = text.split(CLAUSE_END).some(clause => WARNING.test(clause)
     || (has('safety') && SAFETY_STEP.test(clause)));
