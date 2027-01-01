@@ -16,6 +16,18 @@ describe('everyday tests that a person or a car failed', () => {
     'I failed my driving test, when can I retake the test?',
     'I failed my driving test because I crashed during the test',
     'I failed my blood test, my kidney function is low',
+    'I failed my driving test. I crashed during the test.',
+    'She failed her math test. She says she failed the test because of me.',
+    'I failed the test. It was my driving test.',
+    'I failed my driving test. Can I run the test again?',
+    'I failed my blood test and my kidneys are failing to function',
+    'I failed my drug test and I deploy next week',
+    'I failed my mathematics test',
+    'He failed his physics test',
+    'I failed a drug and alcohol test at work',
+    'I failed my driving skills test',
+    'I failed the driving knowledge test',
+    'She failed her eyesight test',
   ])('classifies %s as general', (prompt) => {
     const result = classifyTask(prompt);
     expect(result.task).toBe('general');
@@ -34,6 +46,13 @@ describe('everyday tests that a person or a car failed', () => {
     'There is an error in the math test module',
     'There is an error in the build after I failed my driving test',
     'I failed my driving test and the build crashed on import',
+    'CI is failing on the math test',
+    'The pipeline has failed on the math test',
+    'The math test fails in CI',
+    'There is an error in the math module test',
+    'In my driving test app there is an error when I run the test',
+    'My driving test app fails to compile',
+    'It crashes when I import the math test data',
   ])('classifies %s as coding', (prompt) => {
     expect(classifyTask(prompt).task).toBe('coding');
   });

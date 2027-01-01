@@ -115,13 +115,27 @@ const SUBSTANCE = 'alcohol|caffeine|cannabis|cocaine|drug|heroin|medication|nico
 const CODE_DEPENDENCY = String.raw`(?<!\b(?:(?:${SUBSTANCE})s?|chemical|co|crown|emotional`
   + String.raw`|gambling|physical|psychological|substance)[\s-]+)\bdependency\b`
   + String.raw`(?!\s+on\s+(?:(?:my|prescription|sleeping|strong)\s+){0,2}(?:${SUBSTANCE})s?\b)`;
-/** A failed driving, blood or school test is a private matter; "the math test module" is code. */
-const EVERYDAY_TEST = String.raw`\b(?:algebra|biology|blood|chemistry|driver['’]?s|driving|drug`
-  + '|emissions?|english|eye|french|geography|hearing|history|maths?|pregnancy|school|science'
-  + String.raw`|smog|spanish|spelling|urine)[\s-]+(?:(?:glucose|licen[cs]e|permit|placement`
-  + String.raw`|pressure|screening|sugar|theory)\s+)?tests?\b`
-  + String.raw`(?![\s-]+(?:build|cases?|files?|functions?|import|modules?|runner|scripts?`
-  + String.raw`|suites?)\b)`;
+/** "The math test module" and "the math module test" are code, not a test that a person takes. */
+const TEST_CODE = 'api|build|cases?|database|files?|functions?|import|modules?|parser|runner'
+  + '|scripts?|server|suites?';
+/** A driving, blood or school test is a private matter, also as "drug and alcohol test". */
+const EVERYDAY_TEST = String.raw`\b(?:alcohol|algebra|biology|blood|calculus|chemistry`
+  + String.raw`|driver['’]?s|driving|drug|emissions?|english|eye(?:sight)?|french|geography`
+  + '|geometry|hearing|history|math(?:s|ematics)?|physics|pregnancy|road|school|science|smog'
+  + String.raw`|spanish|spelling|urine|vision)[\s-]+`
+  + String.raw`(?:(?!(?:app|unit|${TEST_CODE})\b)[\w'’]+[\s-]+){0,2}tests?\b`
+  + String.raw`(?![\s-]+(?:${TEST_CODE})\b)`;
+const FAILURE = String.raw`\b(?:error|failing|fails|failed|broken|crash(?:es|ed|ing)?)\b`;
+/** These failures are about software even when the prompt names an everyday test. */
+const SOFTWARE_FAILURE = String.raw`\b(?:build|ci|commit|deploy|pipeline|script)\s+`
+  + String.raw`(?:(?:been|has|is|just|keeps|still|was)\s+){0,2}`
+  + String.raw`(?:broken|crash(?:es|ed|ing)?|fail(?:s|ed|ing)?)\b`
+  + String.raw`|${FAILURE}(?:.{0,40}\bci\b|\s+to\s+compile\b`
+  + String.raw`|\s+(?:after|at|during|in|on)\s+(?:(?:my|our|the|this)\s+)?`
+  + String.raw`(?:build|compile|deploy|import|pipeline|script)\b`
+  // "Can I run the test again" is a person; "an error when I run the test" is software.
+  + String.raw`|(?:(?!${EVERYDAY_TEST}).){0,40}\bwhen\s+(?:i|we)\s+`
+  + String.raw`(?:compile|import|run\s+(?:[\w-]+\s+){0,2}test)\b)`;
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -300,14 +314,11 @@ const RULES: Record<TaskClass, Rule[]> = {
         + CODE_FILE + /(?![\w-]*[\\/.]\w)/.source),
     ] },
     { name: 'error message', weight: 1.5, re: [
-      // Nothing after an everyday test counts, and a later "the test" is still that test.
-      new RegExp(String.raw`\b(?:error|failing|fails|failed|broken|crash(?:es|ed|ing)?)\b`
-        + String.raw`(?:(?!${EVERYDAY_TEST}).){0,40}`
-        + String.raw`\b(?:build|compile|import|module|function|script|deploy|ci`
-        + String.raw`|(?<!${EVERYDAY_TEST}[^.!?\n]{0,200})test)\b`, 'i'),
+      // One everyday test anywhere in the prompt makes every loose match here a private matter.
+      new RegExp(String.raw`^(?![\s\S]*?${EVERYDAY_TEST})[\s\S]*?${FAILURE}.{0,40}`
+        + String.raw`\b(?:test|build|compile|import|module|function|script|deploy|ci)\b`, 'i'),
       // "CI failed on the math test" is software, whatever the test is called.
-      new RegExp(/\b(?:build|ci|commit|deploy|pipeline|script)\s+(?:crashed|crashes|failed|fails)\b/
-        .source + String.raw`.{0,40}\btest\b`, 'i'),
+      new RegExp(SOFTWARE_FAILURE, 'i'),
     ] },
     // Grok draft (wrap.sh, 2026-11-04): "fix/debug/refactor/implement ... function/class/bug/error/test", and inline code (an assignment or a call).
     { name: 'fix target', weight: 2.5, re: /\b(?:fix|debug|refactor|implement|patch)\b.{0,48}\b(?:function|class|bug|error|test|build|module|handler|endpoint)s?\b/i },
