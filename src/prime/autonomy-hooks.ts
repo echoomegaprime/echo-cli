@@ -25,9 +25,29 @@ function restoreMarkers(sources:string[],text:string):string{
 function cutText(value:string,max:number):string{
  return restoreMarkers([value],wholeCharacters(value,max));
 }
-/** Deliberately narrow extraction: tentative prose and questions are not decisions. */
+/**
+ * Leaves out every closed fenced code block, because its lines are sample content. A fence without a
+ * closing line hides nothing. A closing fence may stand at most three units deeper than its opening.
+ */
+function linesOutsideCode(reply:string):string[]{
+ const lines=reply.split('\n'),outside:string[]=[];
+ for(let i=0;i<lines.length;i++){
+  const open=/^(\s*(?:(?:[-*+]|\d+[.)])\s+)?)(`{3,}(?!.*`)|~{3,})/.exec(lines[i]);
+  if(open){
+   const [,indent,fence]=open;
+   const close=new RegExp('^\\s{0,'+(indent.length+3)+'}'+fence+fence[0]+'*\\s*$');
+   const end=lines.findIndex((line,at)=>at>i&&close.test(line));
+   if(end>i){i=end;continue;}
+  }
+  outside.push(lines[i]);
+ }
+ return outside;
+}
+/**
+ * Deliberately narrow extraction: tentative prose, questions and code examples are not decisions.
+ */
 export function replyCapture(reply:string):{kind:'decision'|'task';content:string}|undefined{
- const lines=reply.split('\n').map(s=>s.trim()).filter(Boolean);
+ const lines=linesOutsideCode(reply).map(s=>s.trim()).filter(Boolean);
  for(const line of lines){
   if(/\b(might|maybe|could|consider|propos\w*)\b|\?/i.test(line))continue;
   if(/^(?:[-*]\s*)?(?:decision|decided|we decided):\s*\S/i.test(line))
