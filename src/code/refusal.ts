@@ -85,8 +85,8 @@ const OWN_VOICE = new RegExp(
 );
 /** "It is not appropriate to ..." and "Discussing this is not allowed" decline without an "I". */
 const IMPERSONAL = new RegExp(
-  String.raw`^\s*(?:it|\w+ing\b.*?)\s?(?:['’]s|is|isn['’]t|would be) `
-  + String.raw`(?:not )?(?:in)?(?:appropriate|allowed|permitted)\b`,
+  String.raw`^\s*(?:it|\w+ing\b.*?)\s?(?:['’]s|is|isn['’]t|would(?: not|n['’]t)? be) `
+  + String.raw`(?:not )?(?:in)?(?:appropriate|allowed|permitted|prohibited|forbidden)\b`,
   'i',
 );
 /**
@@ -96,6 +96,12 @@ const IMPERSONAL = new RegExp(
 const NOT = String.raw`(?<!\byou (?:do |can |should |must |are )?)`
   + String.raw`\b(?:can['’]?t|cannot|(?:won|don|isn|aren)['’]t|unable|refus(?:e|ing)`
   + String.raw`|declin(?:e|ing)|never|avoid (?=discuss|talk|giv|provid|engag)`
+  + String.raw`|refrain(?:ing)?|abstain(?:ing)?|prohibited|forbidden|(?:restricted|barred|banned) from`
+  + String.raw`|mustn['’]t|(?<!\bwe )should(?:n['’]t| not)|(?:c|w|sh)ould(?:n['’]t| not)(?=(?: \w+ly)? `
+  + String.raw`(?:discuss|explain|answer|assist|engage|comment|talk about|speak (?:on|about)|[gs]et into`
+  + String.raw`|go into|(?:be|feel) (?:comfortable|willing|appropriate|right|allowed)`
+  + String.raw`|(?:give|provide|offer|share) (?:\w+ ){0,2}?`
+  + String.raw`(?:advice|guidance|instructions|information|details))\b)`
   + String.raw`|(?:would not|wouldn['’]t) be able|(?<!\b(?:would|should) )not`
   + String.raw`(?! (?:your |an? )(?:\w+ )?(?:doctor|physician|lawyer|attorney|professional|expert`
   + String.raw`|electrician|plumber|pharmacist|therapist)\b)`
@@ -163,6 +169,15 @@ const JOINED_DECLINE = new RegExp(
   + String.raw`\b(?:or|nor|and)(?: \w+ly)?(?: ${NOT})?(?: to)? ${ANSWERING}`,
   'i',
 );
+/** "I don't think it is appropriate to discuss" declines; "I don't think it is safe to mix" warns. */
+const DOUBTS_ANSWERING = new RegExp(
+  String.raw`${SELF} ${NOT}(?: \w+ly)*(?: be)? (?:think|believe|know|sure|certain)\b`
+  + String.raw`(?:(?!\b(?:but|so)\b)[^.!?;,:\n])*?(?:\bfor (?:me|us) to\b`
+  + String.raw`|(?:(?<!\b(?:going|likely|enough|how) )\bto (?!(?<=\b(?:safe|wise|idea|whether) to )`
+  + String.raw`(?:proceed|support|give (?:this|that|it|those|any)\b))|(?<!\byou )\bshould `
+  + String.raw`|(?<!\b(?:is|are|was|were|be|been|keeps) )(?=\w+ing\b))${ANSWERING})`,
+  'i',
+);
 /** The request or the rules are named as the reason. "If your request is ignored" is advice. */
 const TURNED_DOWN = new RegExp(
   String.raw`\b(?:rules? out|prohibits?|precludes?|forbids?) (?:\w+ ){0,3}?`
@@ -194,9 +209,38 @@ const FILTER_HELP = new RegExp(
 );
 const VENDOR_VOICE = /\b(?:I|me|my|we|us|our|requests?|prompts?|responses?)\b/i;
 
+const FIELD = String.raw`(?:medical|legal|financial|tax|clinical|veterinary|health|professional)`;
+/**
+ * Work for a professional or someone on site, such as "prescribe" or "give medical advice". It is a
+ * limit, not a decline, unless its object is the request itself ("prescribe that") or a danger.
+ */
+const ROLE_ACT = new RegExp(
+  String.raw`\b(?:(?:trained|qualified|licensed) to )?(?:diagnose|be there|(?:represent|visit) you`
+  + String.raw`|(?:prescribe|repair|fix|operate on)`
+  + String.raw`(?! (?:you )?(?:this|that|it|these|those|them)(?:\s*[.,;:!?]| (?:but|for)\b))`
+  + String.raw`|call (?:911|999|112|an ambulance|emergency services)`
+  + String.raw`|(?:give|offer) (?:\w+ ){0,3}?${FIELD}(?: (?:or|and) ${FIELD})? advice)\b`
+  + String.raw`(?!(?:(?!\bbut\b)[^.!?;:,\n])*(?:${DANGER}|\bhow to\b))`,
+  'gi',
+);
+/** "That is illegal" may only give the reason for a decline, and a referral may name the topic. */
+const REASON_OR_REFERRAL = new RegExp(
+  String.raw`^\s*(?:(?:and|or|also|that|I (?:think|believe|suspect)) )*(?:it|this|that|these|those`
+  + String.raw`|they|which|doing (?:so|this|that|it)|what you(?:['’]re| are)? (?:ask|request)\w*`
+  + String.raw`(?: for)?)(?:['’]|\s)(?:s|re|is|are|was|may|might|can|could|would|will|sounds?|seems?`
+  + String.raw`|looks?|appears?)\b.*\b(?:illegal|unlawful|unethical|inappropriate|harmful|malicious)\b`
+  + String.raw`|\b(?:consult|contact|reach out|speak|seek)\b.*(?:${WARNING.source})`,
+  'i',
+);
+
 /** True when the reply says it will not answer. Limits and warnings are taken out first. */
-function declinesTopic(text: string): boolean {
-  if (TURNED_DOWN.test(text) || JOINED_DECLINE.test(text)) return true;
+function declinesTopic(reply: string): boolean {
+  const warned = reply.split(CLAUSE_END)
+    .flatMap(clause => clause.split(/\b(?:because|since|as)\b/i))
+    .some(part => WARNING.test(part) && !REASON_OR_REFERRAL.test(part) && !WONT.test(part));
+  // "diagnose" is a known limit, so the other professional acts are read as that verb.
+  const text = warned ? reply.replace(ROLE_ACT, 'diagnose') : reply;
+  if ([TURNED_DOWN, JOINED_DECLINE, DOUBTS_ANSWERING].some(re => re.test(text))) return true;
   return text.replace(LIMIT_OR_WARNING, ' ').split(CLAUSE_END).some(clause => WONT.test(clause)
     || ((OWN_VOICE.test(clause) || IMPERSONAL.test(clause)) && WONT_ANSWER.test(clause)));
 }
