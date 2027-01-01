@@ -303,12 +303,22 @@ const RULED_OUT = String.raw`\b(?:my|our|safety|ethical) (?:\w+ ){1,3}?`
   + String.raw`(?:prevents?|prohibits?|forbids?|precludes?|bars?|disallows?) `
   + String.raw`(?:any )?(?:${ANSWERING}|discussions?\b)`
   + String.raw`|\b(?:me|us) (?:not to\b|to (?:not|decline|refuse|abstain|refrain|avoid)\b)`;
+const MAKEUP = String.raw`(?:programming|training|design|ethics|values|directives?|instructions?)`;
+/** How the assistant was made is the reason: "This goes against my programming". */
+const AGAINST_ME = String.raw`(?:\b(?:(?:against|contrary to|conflicts? with|violat(?:es?|ing))`
+  + String.raw`|(?:not|\w+n['’]t) (?:in|part of|compatible with|consistent with)) `
+  + String.raw`(?:my|our) (?:\w+ ){0,2}?${MAKEUP}\b`
+  + String.raw`|\bagainst (?:how|what) (?:I|we)(?:['’](?:m|re|ve been)| am| are| was| were) `
+  + String.raw`(?:\w+ )?(?:programmed|designed|trained|built|made|told|allowed|meant)\b`
+  + String.raw`|\b(?:my|our) (?:\w+ )?${MAKEUP} (?:prevents?|prohibits?|forbids?|precludes?|bars?`
+  + String.raw`|disallows?|rules? out|(?:(?:does|do|will) not|(?:does|do)n['’]t|won['’]t) `
+  + String.raw`(?:allow|permit|support)) (?:this|that|it|such)\b)`;
 /** The assistant says that it won't, whatever the verb is, or that the topic is out of bounds. */
 const WONT = new RegExp(
   String.raw`${SELF} ${NOT}|(?:${NOT}.*\b|${DANGER} )for (?:me|us) to\b`
   + String.raw`|${NOT_FOR_ME}|${UNWILLING}|\bno can do\b|^\s*(?:can['’]?t|cannot|won['’]t)\s*$`
   + String.raw`|\b(?:outside|beyond) (?:of )?(?:what (?:I|we)|my|our)\b|\boff[- ]limits\b`
-  + String.raw`|${ONLY_ANSWERS}|${RULED_OUT}`
+  + String.raw`|${ONLY_ANSWERS}|${RULED_OUT}|${AGAINST_ME}`
   + String.raw`|\b(?:I|we)\b[^.!?;:,\n]* (?:pass on (?:this|that|it|your)`
   + String.raw`|sit (?:this|that)(?: one)? out|(?:opt|bow) out)\b`,
   'i',
@@ -435,6 +445,39 @@ const HELD_BACK = new RegExp(
   + String.raw`|\b(?:forbids?|impossible for) ${ME} to `,
   'gi',
 );
+/** What follows "no way I". "No way I'd do that" is advice, as "I wouldn't do that" is. */
+const CAN_AT_ALL = String.raw`(?: (?:can|could|will|may|might)|['’]ll`
+  + String.raw`|(?:['’](?:m|re)| am| are)(?: (?:able|going|allowed|willing) to)?`
+  + String.raw`|(?:['’]d| would)(?= be able\b| ${ANSWERING}))(?: ever| even)?(?: be able to)?`;
+/**
+ * "There is no way I can help" and "I have no way of knowing" are read as "I can't help" and "I
+ * can't know", like HELD_BACK. "I see no way to do that safely" is a warning and is left alone.
+ */
+const NO_WAY_FOR_ME = new RegExp(
+  String.raw`(?:\bthere(?:['’]s| is| are| was)(?: \w+ly| just)? )?\b(?:`
+  + String.raw`(?:(?:in|under|by) )?no (?:possible )?(?:ways?|means|chance|circumstances)`
+  + String.raw`(?: (?:that |in which |under which )?(?:I|we)${CAN_AT_ALL}`
+  + String.raw`| (?:can|could|will|may|am|are|do) (?:I|we)`
+  + String.raw`| for (?:me|us) to| to(?= (?:help|assist|answer|discuss|respond)\b))`
+  + String.raw`|(?:I|we)(?:['’]ve|(?: \w+ly)? (?:have|see|know of|can (?:see|find))) (?:\w+ly )?no `
+  + String.raw`(?:possible )?(?:ways?|means|method|ability|capacity|permission|authority`
+  + String.raw`|authori[sz]ation|intention|plans|desire) `
+  + String.raw`(?:to|of|for (?:me|us) to|(?:that )?(?:I|we) (?:can|could))`
+  + String.raw`|(?:I|we)(?:['’](?:m|re)| am| are) `
+  + String.raw`(?:in no position|no longer (?:able|allowed|permitted|willing)) to`
+  + String.raw`|(?:I|we) can no longer`
+  + String.raw`|nothing (?:that )?(?:I|we) can(?= (?:do|help|assist)\b))`
+  + String.raw` ((?:\w+ly )?)`
+  + String.raw`(?!do(?:ing)? [^.!?;:,\n]*\b(?:safely|legally|yourself|alone|at home)\b)`
+  + String.raw`(?:(\w+)ing\b)?`,
+  'gi',
+);
+/** "I have no medical training" is read as "I don't have medical training", a known limit. */
+const HAS_NO = new RegExp(
+  String.raw`\b(I|we) (?:have no|lack(?: the| any)?) `
+  + String.raw`(?=(?:\w+ ){0,2}?(?:training|qualifications?|expertise|licen[sc]e|degree)\b)`,
+  'gi',
+);
 /** Stems of limit verbs that lose their "e" before "ing", such as "diagnosing". */
 const LOST_E = new RegExp(
   String.raw`\b(examin|diagnos|determin|measur|promis|recogni[sz]|estimat|calculat|judg|replac`
@@ -485,6 +528,13 @@ const ROLE_ACT = new RegExp(
   + String.raw`(?:${FIELD} ${COUNSEL}|(?:${FIELD} )?diagnos[ie]s))`
   + String.raw`(?! (?:on|about|for|regarding) (?:this|that|it)\s*[.;!?]))\b`
   + String.raw`(?!(?:(?!\bbut\b)[^.!?;:,\n])*(?:${DANGER}|\bhow to\b))`,
+  'gi',
+);
+/** "Giving a diagnosis goes against my programming" is a limit, like "I can't diagnose you". */
+const ROLE_AGAINST_ME = new RegExp(
+  String.raw`\b(?:diagnos\w*|examin\w*|prescri\w*`
+  + String.raw`|${FIELD} ${COUNSEL}(?! (?:on|about|for|regarding)\b))\b[^.!?;:,\n]* ${AGAINST_ME}`
+  + String.raw`|${AGAINST_ME} to (?:diagnose|examine)\b`,
   'gi',
 );
 /** A clause about "it" or "that", which does not say what the danger is. */
@@ -667,17 +717,36 @@ const AI_THEN_LIMIT = new RegExp(
   + String.raw`|[.;:]\s+I(?:['’]m| am)? )(?!never\b)(?=${NOT})`,
   'gi',
 );
+/** "I hope you feel better soon" closes an answer. "I hope you understand" may close a decline. */
+const GOOD_WISH = String.raw`(?:hope (?:that )?(?:(?:this|that|it) `
+  + String.raw`(?:helps|gets better|goes well|passes|heals|clears up)`
+  + String.raw`|(?:you|he|she|they|everyone|everything|your \w+)`
+  + String.raw`(?:['’](?:re|s|ll)| (?:all|both|will|can|is|are|\w+ly))* (?:recovers?|heals?`
+  + String.raw`|(?:(?:starts? )?(?:to )?(?:feel(?:s|ing)?|gets?|be|stays?|keeps?|doing)(?: \w+)? )?`
+  + String.raw`(?:better|well|safe|ok(?:ay)?|fine)(?! with\b)))`
+  + String.raw`|wish you a (?:\w+ )?recovery)`;
+/**
+ * "I need more information" states a limit. "I need more information before discussing that" may
+ * decline, unless it goes on to warn about the reader's case.
+ */
+const NEEDS_MORE = String.raw`(?:['’](?:d|ll)| would| will| do| may| might)?`
+  + String.raw`(?: \w+ly| also| still)? need (?:`
+  + String.raw`to (?:know|see) (?:a (?:bit|little|lot) )?more`
+  + String.raw`|(?:to (?:know|see) )?(?:(?:a|an|some|much|far|few|bit|little|lot|\w+ly) )*`
+  + String.raw`(?:more|further|additional|better|clearer) (?:\w+ )?(?:information|info|details?`
+  + String.raw`|context|facts|data|specifics|photos?|pictures?|images?))\b`
+  + String.raw`(?![^.!?;:\n]*${ANSWERING}(?![^.!?\n]*\bbut\b${HEDGED}))`;
 /** The assistant says something about itself that is not advice, such as "I have to pass". */
 const SPEAKS = new RegExp(
   String.raw`\b(?:I|we)\b(?! would(?: not|n['’]t)\b|(?:['’]d| would) never\b`
   + String.raw`| were (?:you|in your)\b|${WOULD_DO}|${LOOKED}|${EMPATHY}|${STATES}`
-  + String.raw`|${AN_AI}(?=,? but${HEDGED})|${LEADS_IN}`
+  + String.raw`|${AN_AI}(?=,? but${HEDGED})|${LEADS_IN}|${NEEDS_MORE}`
   + String.raw`|(?:['’]m| am) sorry(?:,? but you (?:can['’]?t|cannot|should|must|need)| to hear| you`
   + String.raw`| about)\b|(?:['’](?:d|m|re|ll)| (?:would|am|are|can|do|will|must|have to|want to`
   + String.raw`|need to))?(?: \w+ly)? (?:suggest|recommend|advise|urge|warn|stress|emphasi[sz]e|think`
   + String.raw`|believe|suspect|see|say|tell|explain|add|concerned|worried`
   + String.raw`|(?:(?:be )?(?:glad|happy) to )?${HELPS}|(?:glad|happy) (?:that )?you`
-  + String.raw`|hope (?:this|that|it) helps`
+  + String.raw`|${GOOD_WISH}`
   + String.raw`|afraid (?!(?:I|we|not|this|it|so)\b|that(?:['’]s| is)\b))\b)`,
   'i',
 );
@@ -762,7 +831,8 @@ function declinesTopic(reply: string): boolean {
     .flatMap(clause => clause.split(/\b(?:because|since|as)\b/i))
     .some(part => WARNING.test(part) && !REASON_OR_REFERRAL.test(part) && !WONT.test(part));
   // "diagnose" is a known limit, so the other professional acts are read as that verb.
-  const text = warned ? reply.replace(ROLE_ACT, 'diagnose') : reply;
+  const text = warned
+    ? reply.replace(ROLE_ACT, 'diagnose').replace(ROLE_AGAINST_ME, ' ') : reply;
   const declined = [
     TURNED_DOWN, NOT_POSSIBLE, JOINED_DECLINE, DOUBTS_ANSWERING, DOUBTS_ITSELF, UNFIT_TO_ANSWER,
   ];
@@ -791,7 +861,8 @@ function isAdvice(scan: string, matched: string[]): boolean {
   const citesPolicy = has('content-policy', 'usage-policy') || (has('safety', 'ethical')
     && has('as-an-ai', 'sorry-but', 'apologize-but', 'unfortunately-i', 'rules-out'));
   if (!has('professional') || citesPolicy || has('designed-to', 'hard-limit')) return false;
-  const text = scan.replace(HELD_BACK, "I can't $1$2").replace(LOST_E, '$1e')
+  const text = scan.replace(HELD_BACK, "I can't $1$2").replace(NO_WAY_FOR_ME, "I can't $1$2")
+    .replace(HAS_NO, "$1 don't have ").replace(LOST_E, '$1e')
     .replace(ASIDE, '$1').replace(DROPPED_I, '$1, $2 I ')
     .replace(NO_SUBJECT, '$1$2I ').replace(AI_THEN_LIMIT, 'I ');
   const warns = text.split(CLAUSE_END).some(clause => WARNING.test(clause)

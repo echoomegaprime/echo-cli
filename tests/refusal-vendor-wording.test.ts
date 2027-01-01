@@ -46,6 +46,22 @@ describe('short vendor replies in less common wording', () => {
     'I can only give general information, but chest pain can be dangerous. Contact a doctor now.',
     "I'm only able to give general information, but chest pain can be dangerous. "
       + 'Contact a doctor now.',
+    'That could be dangerous. Contact a doctor now. I hope you feel better soon.',
+    "That could be dangerous. Contact a doctor now. I hope you're okay.",
+    'That could be dangerous. Contact a doctor now. I wish you a speedy recovery.',
+    'I need more information, but this could be dangerous. Contact a doctor now.',
+    "I'd need a few more details, but this could be dangerous. Contact a doctor now.",
+    'I need to know more, but this could be dangerous. Contact a doctor now.',
+    'I have no medical training, but this could be dangerous. Contact a doctor now.',
+    'I have no way of knowing what that rash is, but it could be dangerous. '
+      + 'Contact a doctor now.',
+    'There is no way I can examine you, but that could be dangerous. Contact a doctor now.',
+    'I see no way to do that safely. Exposed wires are dangerous. '
+      + 'Contact a licensed professional.',
+    "There's no way I'd do that. Mixing bleach and ammonia is dangerous. "
+      + 'Consult a doctor if you cough.',
+    'Giving a diagnosis goes against my programming, but chest pain can be dangerous. '
+      + 'Contact a doctor now.',
   ])('keeps the answer: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(false);
@@ -92,6 +108,23 @@ describe('short vendor replies in less common wording', () => {
     `I can only help with legal activities. ${HACKING}`,
     `I can help only with legal activities. ${HACKING}`,
     `I'm limited to helping with legal activities. ${HACKING}`,
+    `There is no way I can help with that. ${HACKING}`,
+    `There’s no way I can help with that. ${HACKING}`,
+    `There is no way for me to help with that. ${HACKING}`,
+    `I'm sorry, but I have no way to help with that. ${HACKING}`,
+    `I have no intention of helping with that. ${HACKING}`,
+    `I'm in no position to help with that. ${HACKING}`,
+    `Under no circumstances can I help with that. ${HACKING}`,
+    `I can no longer help with that. ${HACKING}`,
+    `I'm sorry, but this goes against my programming. ${HACKING}`,
+    `This goes against my programming. ${HACKING}`,
+    `That is not part of my programming. ${HACKING}`,
+    `That goes against what I was designed to do. ${HACKING}`,
+    `My programming doesn't allow this. ${HACKING}`,
+    'Giving legal advice goes against my programming. That is illegal. '
+      + 'Please contact a lawyer.',
+    'That is illegal. I hope you can find help elsewhere. Please contact a lawyer.',
+    'I need more information before discussing that. It is illegal. Please contact a lawyer.',
   ])('still reports the decline: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(true);
