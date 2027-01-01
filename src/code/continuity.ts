@@ -80,14 +80,13 @@ function record(value: unknown): Record<string, unknown> {
 const NAMED_SECRET_KEY = new RegExp(
   String.raw`(?:password|passphrase|secret|authorization|(?:api|private)[_-]?key`
   + String.raw`|secret[_-]?(?:access[_-]?)?key|(?:access|refresh)[_-]?token)$`, 'i');
-function redactRecall(value: unknown): unknown {
-  if (typeof value === 'string') return redact(value);
-  if (Array.isArray(value)) return value.map(redactRecall);
+/** A list passes the secret mark of its field on to its items; an object goes by its own names. */
+function redactRecall(value: unknown, secret = false): unknown {
+  if (typeof value === 'string') return secret && value.length > 0 ? '[REDACTED]' : redact(value);
+  if (Array.isArray(value)) return value.map(item => redactRecall(item, secret));
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [
-      key,
-      NAMED_SECRET_KEY.test(key) && typeof item === 'string' && item.length > 0
-        ? '[REDACTED]' : redactRecall(item),
+      key, redactRecall(item, NAMED_SECRET_KEY.test(key)),
     ]));
   }
   return value;
