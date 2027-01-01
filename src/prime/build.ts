@@ -566,6 +566,68 @@ function metaCharset(data:Buffer):string|undefined {
  return undefined;
 }
 
+const strings=/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/.source;
+const quoted=strings+/|`(?:\\[\s\S]|[^`\\])*`/.source;
+const pattern=/\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/.source;
+const slash=/(?:"\/"|'\/'|`\/`)/.source;
+/** The start of a replace call; captures a lone slash as first and as second argument. */
+const textReplace=new RegExp('\\.replace(?:All)?\\s*\\(\\s*(?:('
+ +slash+')|'+quoted+'|'+pattern+')\\s*,\\s*('+slash+')?','g');
+const blank=/(?:\s|\/\/.*|\/\*[\s\S]*?\*\/)+/y;
+const literal=new RegExp(pattern,'y');
+const word=new RegExp(strings+/|[\w$\u0080-\uffff]+|\+\+|--|[\s\S]/.source,'y');
+const template=/(?:\\[\s\S]|\$(?!\{)|[^`\\$])*(?:`|\$\{|$)/y;
+const keyword=/^(?:return|typeof|case|in|of|delete|void|throw|new|else|do|instanceof|yield|await)$/;
+/** The end of a value; a slash after it divides, and any other slash starts an expression literal. */
+const operand=/^(?:[\w$\u0080-\uffff"'`)\]}.]|\/.|\+\+|--)/;
+
+/** Where a call closes, read from its second argument, or -1 unless that is the last argument. */
+function secondArgumentEnd(code:string,start:number):number {
+ const open:string[]=[];
+ let index=start,last='',ended=false;
+ const read=(expression:RegExp)=>{
+  expression.lastIndex=index;
+  const part=expression.exec(code)?.[0]??'';
+  index+=part.length;
+  return part;
+ };
+ for(read(blank);index<code.length;read(blank)) {
+  const divides=operand.test(last)&&!keyword.test(last);
+  const part=(divides?'':read(literal))||read(word);
+  if(!open.length) {
+   if(part===')')return last?index-1:-1;
+   if(ended||part===']'||part==='}')return -1;
+   ended=part===','; // A comma may also trail the last argument.
+   if(ended)continue;
+  }
+  if(/^[([{]$/.test(part))open.push(part);
+  const opened=/^[)\]}]$/.test(part)?open.pop():'';
+  last=part;
+  if(part!=='`'&&opened!=='${')continue;
+  last='`';
+  if(read(template).endsWith('${')){open.push('${');last='';}
+ }
+ return -1;
+}
+
+/** Splits code so that text replacements with a lone slash are at the odd places. */
+function splitTextReplace(code:string):string[] {
+ const parts:string[]=[];
+ let done=0;
+ textReplace.lastIndex=0;
+ for(let found=textReplace.exec(code);found;found=textReplace.exec(code)) {
+  const after=textReplace.lastIndex,second=found[2]??'';
+  // Only a call with two arguments replaces text; location.replace and routers take other numbers.
+  let end=found[1]?secondArgumentEnd(code,after-second.length):-1;
+  if(end<0&&second)end=after;
+  textReplace.lastIndex=end<0?found.index+1:end;
+  if(end<0)continue;
+  parts.push(code.slice(done,found.index),code.slice(found.index,end));
+  done=end;
+ }
+ return [...parts,code.slice(done)];
+}
+
 /** Fixed loopback destination, GET only, no request credentials, redirects or upstream cookies. */
 export async function proxyPreview(port:number,path:string,base:string,signal?:AbortSignal) {
  if(!Number.isInteger(port)||port<1024||port>65535)throw new BuildError(400,'Invalid preview port');
@@ -594,14 +656,17 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
  if(['text/html','text/css','text/javascript','application/javascript','image/svg+xml'].includes(type)) {
   let text=charset?new TextDecoder(charset).decode(data):data.toString('utf8');
   const rewrite=(value:string)=>value.startsWith(base)?value:base+value.replace(/^\//,'');
-  const rewriteText=(value:string)=>value.replace(/(["'`])\/(?!\/)([^"'`\s<>]*)\1/g,(_all,q,tail,offset,source)=>{
+  // The text replacements, which stay as they are, are at the odd places.
+  const rewriteText=(value:string)=>splitTextReplace(value).map((part,index)=>index%2===1?part:part
+   .replace(/(["'`])\/(?!\/)([^"'`\s<>]*)\1/g,(_all,q,tail,offset,source)=>{
    const value='/'+tail,prefix=source.slice(0,offset);
    const textCall=/\.(?:split|join|endsWith|startsWith|lastIndexOf)\s*\(\s*$/;
    if(value==='/'&&(textCall.test(prefix)||/\+\s*$/.test(prefix)))return q+value+q;
    return q+rewrite(value)+q;
   })
    .replace(/url\(\s*\/(?!\/)([^)\s]*)\s*\)/g,(_all,tail)=>'url('+rewrite('/'+tail)+')')
-   .replace(new RegExp('http://(?:127\\.0\\.0\\.1|localhost|0\\.0\\.0\\.0):'+port+'/', 'g'),base);
+   .replace(new RegExp('http://(?:127\\.0\\.0\\.1|localhost|0\\.0\\.0\\.0):'+port+'/', 'g'),base)
+  ).join('');
   const rewriteSrcset=(value:string)=>value.replace(/([^\s,](?:\S*[^\s,])?)(,+|[^,]*)/g,
    (_all,address,rest)=>(/^\/(?!\/)/.test(address)?rewrite(address):address)+rest);
   // Comments and scripts are matched first so that code is never read as an image tag.
