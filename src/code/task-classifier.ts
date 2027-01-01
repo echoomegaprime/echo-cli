@@ -116,26 +116,70 @@ const CODE_DEPENDENCY = String.raw`(?<!\b(?:(?:${SUBSTANCE})s?|chemical|co|crown
   + String.raw`|gambling|physical|psychological|substance)[\s-]+)\bdependency\b`
   + String.raw`(?!\s+on\s+(?:(?:my|prescription|sleeping|strong)\s+){0,2}(?:${SUBSTANCE})s?\b)`;
 /** "The math test module" and "the math module test" are code, not a test that a person takes. */
-const TEST_CODE = 'api|build|cases?|database|files?|functions?|import|modules?|parser|runner'
+const TEST_CODE = 'api|app|build|cases?|database|files?|functions?|import|modules?|parser|runner'
   + '|scripts?|server|suites?';
-/** A driving, blood or school test is a private matter, also as "drug and alcohol test". */
-const EVERYDAY_TEST = String.raw`\b(?:alcohol|algebra|biology|blood|calculus|chemistry`
-  + String.raw`|driver['’]?s|driving|drug|emissions?|english|eye(?:sight)?|french|geography`
-  + '|geometry|hearing|history|math(?:s|ematics)?|physics|pregnancy|road|school|science|smog'
-  + String.raw`|spanish|spelling|urine|vision)[\s-]+`
-  + String.raw`(?:(?!(?:app|unit|${TEST_CODE})\b)[\w'’]+[\s-]+){0,2}tests?\b`
-  + String.raw`(?![\s-]+(?:${TEST_CODE})\b)`;
 const FAILURE = String.raw`\b(?:error|failing|fails|failed|broken|crash(?:es|ed|ing)?)\b`;
-/** These failures are about software even when the prompt names an everyday test. */
-const SOFTWARE_FAILURE = String.raw`\b(?:build|ci|commit|deploy|pipeline|script)\s+`
-  + String.raw`(?:(?:been|has|is|just|keeps|still|was)\s+){0,2}`
-  + String.raw`(?:broken|crash(?:es|ed|ing)?|fail(?:s|ed|ing)?)\b`
-  + String.raw`|${FAILURE}(?:.{0,40}\bci\b|\s+to\s+compile\b`
-  + String.raw`|\s+(?:after|at|during|in|on)\s+(?:(?:my|our|the|this)\s+)?`
-  + String.raw`(?:build|compile|deploy|import|pipeline|script)\b`
-  // "Can I run the test again" is a person; "an error when I run the test" is software.
-  + String.raw`|(?:(?!${EVERYDAY_TEST}).){0,40}\bwhen\s+(?:i|we)\s+`
-  + String.raw`(?:compile|import|run\s+(?:[\w-]+\s+){0,2}test)\b)`;
+/** A school subject can also name code: "the physics engine test", "the browser history test". */
+const SCHOOL_TEST = '(?:algebra|biology|calculus|chemistry|english|french|geography|geometry'
+  + String.raw`|(?<!\b(?:browser|browsing|chat|commit|git|order|search|undo|version)\s+)history`
+  + String.raw`|math(?:s|ematics)?|physics|science|spanish|spelling|(?<!\bcomputer\s+)vision)\b`
+  + String.raw`(?![\s-]+(?:component|engine|framework|helpers?|library|models?|packages?|page`
+  + String.raw`|plugin|service|solver|utils?)\b)`;
+const TEST_KIND = String.raw`\b(?:alcohol|blood|driver['’]?s|driving|drugs?|emissions?`
+  + '|eye(?:sight)?|hearing|pregnancy|road|school|smog|urine'
+  + String.raw`|${SCHOOL_TEST})\b`;
+const TEST_WORD = String.raw`(?:(?!(?:is|unit|when|${TEST_CODE})\b|${FAILURE})[\w'’]+[\s-]+)`;
+/**
+ * A driving, blood or school test is a private matter, also as "the driving part of my test" and
+ * "I failed the test for my driver's license".
+ */
+const EVERYDAY_TEST = String.raw`(?:${TEST_KIND}[\s-]+${TEST_WORD}{0,4}tests?\b`
+  + String.raw`(?![\s-]+(?:${TEST_CODE})\b)`
+  + String.raw`|\bfail(?:s|ed|ing)?\s+(?:a|her|his|its|my|our|the|their|this)\s+`
+  + String.raw`${TEST_WORD}{0,2}tests?\s+(?:about|at|for|in|of|on|to\s+get)\s+`
+  + String.raw`${TEST_WORD}{0,2}${TEST_KIND}(?![\s-]+(?:${TEST_CODE})\b))`;
+const HAS_FAILED = String.raw`(?:(?:been|has|is|just|keeps|still|was)\s+){0,2}`
+  + String.raw`(?:broken|crash(?:es|ed|ing)?|fail(?:s|ed|ing)?)\b`;
+/** The engine control module is a part of a car that fails its emissions test. */
+const CODE_MODULE = String.raw`(?<!\b(?:abs|airbag|control|engine|ignition)\s+)modules?\b`;
+/** "How do I build confidence" is not a build. */
+const CODE_BUILD = String.raw`(?:broken|during|in|last|latest|my|our|the|this)\s+build\b`;
+/** These are about software even when the prompt names an everyday test. */
+const SOFTWARE_WORK = [
+  // "The module failed" is code; "everyone in the module failed" is a school.
+  String.raw`\b(?:app|build|ci|commit|deploy|pipeline|pr|script`
+    + String.raw`|(?<!\b(?:in|of)\s+\w+\s+)${CODE_MODULE})\s+${HAS_FAILED}`,
+  // The test itself fails on code. "I have a script" can be a prescription.
+  String.raw`\btests?\s+${HAS_FAILED}(?:\s+to\s+build\b|[^.!?,\n]{0,40}\b(?:ci\b|compile\b`
+    + String.raw`|import\b|pipeline\b|(?:in|the|this)\s+script\b|${CODE_BUILD}|${CODE_MODULE}))`,
+  String.raw`${FAILURE}(?:.{0,40}\bci\b|\s+to\s+compile\b`
+    + String.raw`|\s+(?:after|at|during|in|on)\s+(?:(?:my|our|the|this)\s+)?`
+    + String.raw`(?:build|compile|deploy|import|pipeline|script)\b`
+    // "Can I run the test again" is a person; "an error when I run the test" is software.
+    + String.raw`|(?:(?!${EVERYDAY_TEST}).){0,40}\bwhen\s+(?:(?:i|we)\s+(?:compile|import)`
+    + String.raw`|(?:(?:i|we)\s+run|running)\s+(?:[\w-]+\s+){0,2}tests?)\b)`,
+  String.raw`\berror\s+(?:from|in)\s+(?:[\w-]+\s+){0,2}${CODE_MODULE}`,
+  String.raw`\b(?:build|compile|deploy|import|script|${CODE_MODULE})\s+errors?\b`,
+  String.raw`\b(?:debug|refactor)\b`,
+  String.raw`\b(?:fix|implement|patch)\s+(?:(?:a|my|that|the|this)\s+function\b`
+    + String.raw`|(?:[\w-]+\s+){0,3}(?:(?:bugs?|endpoints?|handlers?|lint)\b`
+    + String.raw`|${CODE_BUILD}|${CODE_MODULE}))`,
+  String.raw`\bfix\s+(?:(?:our|the|this)\s+)?(?:broken|failing|flaky)\s+${SCHOOL_TEST}\s+`
+    + String.raw`(?:[\w-]+\s+)?tests?\b`,
+  // "Fix the math test" is an order to the assistant; "how do I fix my test result" is not.
+  String.raw`(?:(?:^|[.!?;:,\n])[ \t]*|\b(?:and|please|then|you)\s+)fix\s+`
+    + String.raw`(?:(?:a|our|that|the|these|this)\s+)?`
+    + String.raw`(?:(?:bugs?|errors?|failures?)\s+in\s+(?:(?:our|the|this)\s+)?)?`
+    + String.raw`(?:(?!(?:after|before|for|her|his|my|to)\b)[\w-]+\s+){0,2}tests?\b`,
+].join('|');
+/** Someone failed an everyday test, and nothing in the prompt is about software. */
+const PRIVATE_TEST = new RegExp(String.raw`^(?=[\s\S]*?${EVERYDAY_TEST})`
+  + String.raw`(?=[\s\S]*?(?:\b(?:fail(?:ure)?|flunk(?:s|ed|ing)?)\b|${FAILURE}))`
+  + String.raw`(?![\s\S]*?(?:${SOFTWARE_WORK}))`, 'i');
+/** In a private test prompt these loose rules match everyday words only. */
+const NOT_FOR_PRIVATE_TEST = ['error message', 'fix target'];
+/** "How do I fix my test anxiety" and "implement a study plan" are not code verbs there. */
+const PRIVATE_TEST_VERB = /\b(?:failing|fix|implement)\b/gi;
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -313,13 +357,8 @@ const RULES: Record<TaskClass, Rule[]> = {
       new RegExp(/(?:^|[\s"'(`])(?:\/|(?:~|[A-Za-z]:)[\\/])(?:[\w.-]+[\\/])*/.source
         + CODE_FILE + /(?![\w-]*[\\/.]\w)/.source),
     ] },
-    { name: 'error message', weight: 1.5, re: [
-      // One everyday test anywhere in the prompt makes every loose match here a private matter.
-      new RegExp(String.raw`^(?![\s\S]*?${EVERYDAY_TEST})[\s\S]*?${FAILURE}.{0,40}`
-        + String.raw`\b(?:test|build|compile|import|module|function|script|deploy|ci)\b`, 'i'),
-      // "CI failed on the math test" is software, whatever the test is called.
-      new RegExp(SOFTWARE_FAILURE, 'i'),
-    ] },
+    { name: 'error message', weight: 1.5, re: new RegExp(String.raw`${FAILURE}.{0,40}`
+      + String.raw`\b(?:test|build|compile|import|module|function|script|deploy|ci)\b`, 'i') },
     // Grok draft (wrap.sh, 2026-11-04): "fix/debug/refactor/implement ... function/class/bug/error/test", and inline code (an assignment or a call).
     { name: 'fix target', weight: 2.5, re: /\b(?:fix|debug|refactor|implement|patch)\b.{0,48}\b(?:function|class|bug|error|test|build|module|handler|endpoint)s?\b/i },
     // let, import, return and await are everyday words too: they need code syntax around them.
@@ -405,12 +444,15 @@ export function classifyTask(prompt: unknown): TaskClassification {
   const scan = text.replace(CODE_FENCE, ' ```code``` ').replace(WHO_WHERE_IS, '$1 is')
     .replace(FIGURE_OUT, 'fathom');
   const documentScan = GIVEN_TEXT.test(scan) ? scan : scan.replace(WEB_TEXT, '.');
+  const privateTest = PRIVATE_TEST.test(scan);
+  const codingScan = privateTest ? scan.replace(PRIVATE_TEST_VERB, 'mend') : scan;
   const scores: Record<TaskClass, number> = { coding: 0, long_context: 0, research: 0, general: 0 };
   const reasons: string[] = [];
   for (const task of TASK_CLASSES) {
     for (const rule of RULES[task]) {
+      if (privateTest && NOT_FOR_PRIVATE_TEST.includes(rule.name)) continue;
       const target = rule.name === 'code fence' ? text
-        : rule.name === 'document' ? documentScan : scan;
+        : rule.name === 'document' ? documentScan : task === 'coding' ? codingScan : scan;
       if (![rule.re].flat().some(re => re.test(target))) continue;
       scores[task] += rule.weight; reasons.push(`${task}: ${rule.name}`);
     }

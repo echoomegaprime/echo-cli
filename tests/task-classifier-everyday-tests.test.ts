@@ -28,6 +28,20 @@ describe('everyday tests that a person or a car failed', () => {
     'I failed my driving skills test',
     'I failed the driving knowledge test',
     'She failed her eyesight test',
+    'How do I fix my car after it failed the emissions test?',
+    'My car failed its emissions test, what should I fix before the next test?',
+    'My car failed its emissions test, how do I fix the check engine code?',
+    'How do I fix the engine control module after my car failed its emissions test?',
+    'I failed my math test, how do I fix my test anxiety?',
+    'I failed my math test, how do I implement a study plan?',
+    'I failed my math test, how do I build better habits?',
+    'I failed my driving test. How do I fix my mistakes before the next class?',
+    'I failed the driving part of my test',
+    'I failed the math section of the test',
+    'I failed my blood sugar and cholesterol test',
+    "I failed the test for my driver's license",
+    'I failed the test for my driver’s license',
+    'My drug test failed because I have a script for my pain',
   ])('classifies %s as general', (prompt) => {
     const result = classifyTask(prompt);
     expect(result.task).toBe('general');
@@ -53,6 +67,18 @@ describe('everyday tests that a person or a car failed', () => {
     'In my driving test app there is an error when I run the test',
     'My driving test app fails to compile',
     'It crashes when I import the math test data',
+    'The math test fails with an error in the module',
+    'The history test failed with an import error',
+    'The physics test fails to build',
+    'The module fails the math test',
+    'There is an error in the browser history test',
+    'There is an error in the physics engine test',
+    'There is an error in the math library test',
+    'There is an error when running the math test',
+    'Fix the failing math test',
+    'Fix the math test, it fails',
+    'Fix the error in the math test',
+    'I failed my driving test, now fix the bug in the login handler',
   ])('classifies %s as coding', (prompt) => {
     expect(classifyTask(prompt).task).toBe('coding');
   });
