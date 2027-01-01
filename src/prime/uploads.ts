@@ -414,9 +414,11 @@ export function sanitizeJpegApp1Payload(
   }
   return {payload:out,stripped,orientation};
  }
- // XMP packet inside APP1: strip if it carries exif:GPS tags
- const xmpHeader='http://ns.adobe.com/xap/1.0/\0';
- if(payload.length>xmpHeader.length&&payload.subarray(0,xmpHeader.length).toString('ascii')===xmpHeader){
+ // Standard or extended XMP packet inside APP1: strip if it carries exif:GPS tags. The GUID, length
+ // and offset before the extended XML are searched too; they cannot hold a property name.
+ const xmpHeader=['http://ns.adobe.com/xap/1.0/\0','http://ns.adobe.com/xmp/extension/\0']
+  .find(header=>payload.subarray(0,header.length).toString('ascii')===header);
+ if(xmpHeader){
   const xml=payload.subarray(xmpHeader.length).toString('utf8');
   if(/exif:GPS|GPSLatitude|GPSLongitude|GPSAltitude|GPSPosition/i.test(xml)){
    return {payload:null,stripped:true};
