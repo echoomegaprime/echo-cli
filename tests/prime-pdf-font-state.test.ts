@@ -54,6 +54,19 @@ describe('PDF selected font state across text objects', () => {
    .toEqual({ extracted: true, text: 'H' });
  });
 
+ it.each(['\n', '\r', '\r\n'])('ignores operators in a comment that ends with %j', lineEnd => {
+  expect(read(`/F2 12 Tf q BT /F1 12 Tf % Q${lineEnd}<002B> Tj\nET Q`))
+   .toEqual({ extracted: true, text: 'H' });
+  expect(read(`/F2 12 Tf q BT /F1 12 Tf [<002B> % ] Q${lineEnd}<0048>] TJ\nET Q`))
+   .toEqual({ extracted: true, text: 'He' });
+ });
+
+ it('restores the font when a comment repeats the next text object', () => {
+  const content = '/F2 12 Tf q BT /F1 12 Tf <002B> Tj ET % BT (Hello) Tj ET\n' +
+   ' Q BT (Hello) Tj ET';
+  expect(read(content)).toEqual({ extracted: true, text: 'H\nHello' });
+ });
+
  it('rejects a carried Identity-H font without a ToUnicode map', () => {
   const result = read('/F1 12 Tf BT <002B> Tj ET', false, false);
   expect(result).toMatchObject({ extracted: false, text: '' });

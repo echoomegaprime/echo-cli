@@ -1007,6 +1007,9 @@ function extractTextFromPdfContentStream(
    }
    return decodeBytes(decodePdfLiteralBytes(s));
   };
+  const skipComment=():void=>{
+   while(i<block.length&&!/[\r\n]/.test(block[i]))i++;
+  };
   const pending:string[]=[];
   const pendingNames:string[]=[];
   const numericOperands:number[]=[];
@@ -1015,7 +1018,9 @@ function extractTextFromPdfContentStream(
   let gap=false; // a sideways move since the last text on this line
   while(i<block.length){
    const c=block[i];
-   if(c==='('){
+   if(c==='%'){
+    skipComment();
+   }else if(c==='('){
     pending.push(readLiteral());
    }else if(c==='<'&&block[i+1]!=='<'){
     const end=block.indexOf('>',i+1);
@@ -1026,7 +1031,8 @@ function extractTextFromPdfContentStream(
     i++;
     const arrParts:string[]=[];
     while(i<block.length&&block[i]!==']'){
-     if(block[i]==='(')arrParts.push(readLiteral());
+     if(block[i]==='%')skipComment();
+     else if(block[i]==='(')arrParts.push(readLiteral());
      else if(block[i]==='<'&&block[i+1]!=='<'){
       const end=block.indexOf('>',i+1);if(end<0)break;
       arrParts.push(decodeBytes(decodePdfHexBytes(block.slice(i+1,end))));i=end+1;
