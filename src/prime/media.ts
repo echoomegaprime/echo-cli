@@ -360,6 +360,9 @@ const AMOUNT='('+FRACTION+'|(?:\\d{1,3}(?:\\.\\d+)?|(?<!\\.)\\.\\d+)|'
  +TEEN_WORD+'|'+UNIT_WORD+')';
 const SECONDS='(?:s|secs?|seconds?)';
 const DECADE_GENRE='(?:synthwave|rock|pop|disco|funk|hip[- ]hop)';
+/** What else directly after 70s, 80s or 90s makes it a decade ("80s-style", "90s techno track"). */
+const DECADE_STYLE='(?:(?:-|\\s+)(?:style|inspired)'
+ +'|\\s+(?:techno|jazz|metal|rap|grunge)\\s+track)\\b';
 /** High and wide before one of these words, or a hyphen ("high-energy"), do not give a size. */
 const HIGH_TRAIT='(?:energy|quality|definition|resolution|fidelity|speed|tempo)';
 const WIDE_VIEW='(?:angle|shot)';
@@ -374,12 +377,17 @@ const CLOCK='(\\d+):([0-5]\\d)[- ]?(?:minutes?|mins?)';
  * No match starts right after a digit and a slash, at the bottom number of a fraction. */
 const DURATION=new RegExp('(?<![A-Za-z0-9_]|\\d\\/)(?:'+AMOUNT
  +'[- ]?(?:(minutes?|mins?|m(?!(?:-|\\s+)'+DISTANCE_WORD+'\\b))'
- +'(?:(?:-|\\s+)?(?:and(?:-|\\s+))?'+AMOUNT+'[- ]?(?!(?:s)\\s+'+DECADE_GENRE+'\\b)'+SECONDS+')?|'+SECONDS+')|'
+ +'(?:(?:-|\\s+)?(?:and(?:-|\\s+))?(?!(?:70|80|90)s'+DECADE_STYLE+')'+AMOUNT
+ +'[- ]?(?!(?:s)\\s+'+DECADE_GENRE+'\\b)'+SECONDS+')?|'+SECONDS+')|'
  +CLOCK+')\\b','gi');
 const DECADE=/^(?:70|80|90)s$/i;
-/** "in the 90s" or "from the late 80s" names a decade when it closes the brief or a comma follows. */
-const DECADE_LEAD=/\b(?:in|from)\s+the\s+(?:(?:early|mid|late)[-\s]+)?$/i;
-const DECADE_END=/^\s*(?:,|$|[.!?]+\s*$)/;
+const DECADE_PART='(?:(?:early|mid|late)[-\\s]+)?';
+const DECADE_AND='\\s+and\\s+(?:the\\s+)?'+DECADE_PART;
+/** "in the 90s", "from the late 80s" or "of the 80s" names a decade when it closes the brief or
+ * a comma follows. So do both halves of a pair ("from the 80s and 90s"). */
+const DECADE_LEAD=new RegExp('\\b(?:in|from|of)\\s+the\\s+'+DECADE_PART
+ +'(?:'+DECADE_NUMBER+'s'+DECADE_AND+')?$','i');
+const DECADE_END=new RegExp('^(?:'+DECADE_AND+DECADE_NUMBER+'s)?\\s*(?:,|$|[.!?]+\\s*$)','i');
 function amount(text:string):number{
  const fraction=/^(?:(\d+) +)?([\d.]+) *\/ *([\d.,]+)$/.exec(text);
  if(fraction){
@@ -393,7 +401,8 @@ function duration(text:string):number|undefined{
  DURATION.lastIndex=0;
  for(const m of text.matchAll(DURATION)){
   const start=m.index??0,after=text.slice(start+m[0].length);
-  if(DECADE.test(m[0])&&(new RegExp('^\\s+'+DECADE_GENRE+'\\b','i').test(after)
+  if(DECADE.test(m[0])
+   &&(new RegExp('^(?:\\s+'+DECADE_GENRE+'\\b|'+DECADE_STYLE+')','i').test(after)
    ||(DECADE_LEAD.test(text.slice(0,start))&&DECADE_END.test(after))))continue;
   // A shutter speed after the minutes ("a 2 minute 1/50 s shutter clip") adds nothing to the length.
   const extra=m[3]?amount(m[3]):0,rest=m[3]?.includes('/')&&extra<0.5?0:extra;
