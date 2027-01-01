@@ -20,6 +20,16 @@ const tools = [
   },
 ];
 export interface RpcRequest { jsonrpc?: string; id?: string | number | null; method: string; params?: Record<string, unknown> }
+/** The arguments of a call, which may hold only fields from the input schema of the tool. */
+function checkedArguments(name: unknown, given: unknown): Record<string, unknown> {
+  const args = given ?? {};
+  const known = tools.find(tool => tool.name === name)?.inputSchema.properties ?? {};
+  if (typeof args !== 'object' || Array.isArray(args)
+    || Object.keys(args).some(field => !Object.hasOwn(known, field))) {
+    throw new Error('Invalid tool arguments');
+  }
+  return args as Record<string, unknown>;
+}
 export async function dispatchMcp(request: RpcRequest, ws: Workspace, state: { initialized: boolean }): Promise<unknown> {
   const error = (code: number, message: string) => ({ jsonrpc: '2.0', id: request.id ?? null, error: { code, message } });
   const result = (value: unknown) => ({ jsonrpc: '2.0', id: request.id ?? null, result: value });
@@ -36,7 +46,7 @@ export async function dispatchMcp(request: RpcRequest, ws: Workspace, state: { i
   if (request.method === 'tools/list') return result({ tools });
   if (request.method === 'tools/call') {
     try {
-      const params = request.params ?? {}, args = (params.arguments ?? {}) as Record<string, unknown>;
+      const params = request.params ?? {}, args = checkedArguments(params.name, params.arguments);
       let value: unknown;
       switch (params.name) {
         case 'echo_code_list': {
