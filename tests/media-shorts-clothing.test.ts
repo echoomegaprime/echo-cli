@@ -20,6 +20,14 @@ describe('shorts as clothing',()=>{
   'a pair of denim shorts on a chair',
   'New Belt for Shorts',
   'Coffee Stain on Shorts',
+  'new shorts for my son',
+  'some shorts for my holiday',
+  'some shorts for my business trip',
+  'two shorts for my boys',
+  'make shorts for my son',
+  'make shorts for my nephew',
+  'make some shorts for my summer holiday',
+  'a dog carrying Shorts',
  ])('names no shape and sends no size for %s',brief=>{
   const result=request(brief);
   expect(result.classification).not.toHaveProperty('aspect');
@@ -31,6 +39,8 @@ describe('shorts as clothing',()=>{
   'a clip of a runner wearing black shorts',
   'a promo video for our shorts',
   'a denim shorts video',
+  'a video of a belt for shorts',
+  'a video of a leather belt for my shorts',
  ])('names no shape for %s',brief=>{
   const classification=classifyPrompt(brief);
   expect(classification.kind).toBe('video');
@@ -70,6 +80,14 @@ describe('shorts as the video format',()=>{
   'shorts from my podcast',
   'upload this mountain picture to shorts',
   'a football shorts video about the cup final',
+  'Make three Shorts on baking bread',
+  'Make three Shorts on the history of Rome',
+  'three shorts on baking bread',
+  'three shorts for my bakery',
+  'make a funny cat Shorts',
+  'make three cooking Shorts for kids',
+  'a video of a belt for Shorts',
+  'a video of a mountain for shorts',
  ])('asks for a tall picture for %s',brief=>{
   const result=request(brief);
   expect(result.classification.aspect).toBe('9:16');
