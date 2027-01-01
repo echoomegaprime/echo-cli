@@ -1,16 +1,18 @@
 # Echo CLI manifest and local service
 
 Other programs on the same computer can use the read-only actions of `echo` without starting a
-command for each one. Three commands belong together:
+command for each one. Four commands belong together:
 
 | Command | What it does |
 | --- | --- |
 | `echo manifest` | Prints every CLI action as JSON, with its id, access (`read` or `write`) and risk. |
 | `echo serve` | Starts a service on `127.0.0.1` that offers the read-only actions listed below. |
 | `echo capabilities` | Prints one SDK row with strict input and output schemas for each served action. |
+| `echo capabilities check` | Calls a running service and reports which of its actions work. |
 
 `echo manifest` and `echo capabilities` need no API key, send no request and register nothing.
-Every row of `echo capabilities` has the health `unknown`, because nothing has called the action yet.
+Every row of `echo capabilities` has the health `unknown`, because nothing has called the action yet;
+[`echo capabilities check`](#check-the-service) does that.
 
 ## Start the service
 
@@ -33,15 +35,28 @@ When the service is ready it prints one line on standard output:
 - `--port <n>` (default 47320). With `0` the system picks a free port; read it from the line above.
 - `--time-limit <ms>` (default 20000) is the time limit for one request, at most 30000.
 
+- `--token-file <path>` reads the token from a file instead of `ECHO_SERVICE_TOKEN`. Spaces and line
+  breaks around the token are dropped.
+
 The service listens on `127.0.0.1` only and writes no log. The API key and the gateway come from the
 usual [configuration](../README.md#configuration); callers never send them.
 
+### Run it as a system service
+
+Keep the token in a file that only the service's user can read, and pass the file with
+`--token-file`, so the token is not in the environment of the process. To see whether the service is
+up, ask `GET /v1/health`.
+
+On `SIGTERM` or `SIGINT` the service takes no new calls, finishes the running ones within the time
+limit and exits with code 0.
+
 ## Routes
 
-Every request needs the header `Authorization: Bearer <service token>`.
+Every request except `GET /v1/health` needs the header `Authorization: Bearer <service token>`.
 
 | Request | Answer |
 | --- | --- |
+| `GET /v1/health` | The version and the number of actions. It does not ask the gateway. |
 | `GET /v1/actions` | The offered actions with their fields. |
 | `POST /v1/actions/<id>` | Runs one action. The body is a JSON object with its fields, at most 65536 bytes. |
 
@@ -82,6 +97,41 @@ status of the gateway, or 0 when there was none. Each is there only when it appl
 | `upstream_error` | 502 | The gateway refused the call or could not be reached. |
 | `not_configured` | 503 | The action needs an API key and none is configured. |
 | `time_limit` | 504 | The call did not finish within the time limit. |
+
+## Check the service
+
+`echo capabilities check` sends one real call to every served action and compares the answer with the
+output schema of its row. It also proves that the service refuses a call without a token, with a wrong
+token, for an unknown action, with a missing field and with an unknown field.
+
+```bash
+export ECHO_SERVICE_TOKEN='example-token-not-real'
+echo capabilities check --examples examples.json
+```
+
+- `--base-url <url>` is the address of the service (default `http://127.0.0.1:47320`).
+- `--examples <file>` is a JSON file with one input object for each action that needs input:
+
+```json
+{
+  "echo.cli.engine.search": {"query": "depreciation", "limit": 3},
+  "echo.cli.brain.recall": {"key": "example"}
+}
+```
+
+The report is one JSON object with `ok`, `counts`, `actions` and `refusals`. It never holds the token
+or the data of an answer. Each entry has a `result`: `passed`, `failed` or `not_tried`. The last two
+come with a `reason`:
+
+| Reason | Meaning |
+| --- | --- |
+| `no_example` | The action needs input and the examples file has none for it. |
+| `no_answer` | No complete answer came within the time limit. |
+| `wrong_status` | The HTTP status, given in `status`, is not the expected one. |
+| `wrong_answer` | The answer does not match the output schema or the expected error. |
+
+The exit code is 0 only when every action and every refusal passed. The service therefore needs an API
+key and a working gateway: without a key most actions fail with the status 503.
 
 ## Actions
 

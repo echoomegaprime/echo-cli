@@ -54,6 +54,29 @@ describe('docs/service.md', () => {
     expect(page).toContain(`\`--time-limit <ms>\` (default ${DEFAULT_TIME_LIMIT})`);
   });
 
+  it('lists every reason the check can give, and no other', () => {
+    const source = read('src/capability-check.ts');
+    const reasons = source.match(/reason\?: ([^;]+);/)?.[1]?.match(/\w+/g) ?? [];
+    expect(reasons.length).toBeGreaterThan(0);
+    expect(tableUnder('Check the service').map(([reason]) => reason))
+      .toEqual(reasons.map(reason => `\`${reason}\``));
+  });
+
+  it('gives an examples file the check accepts', () => {
+    const section = page.split('\n## Check the service\n')[1]?.split('\n## ')[0] ?? '';
+    const examples = JSON.parse(section.match(/```json\n([\s\S]*?)```/)?.[1] ?? '{}');
+    expect(Object.keys(examples).length).toBeGreaterThan(0);
+    for (const [id, input] of Object.entries<object>(examples)) {
+      const action = servedActions().find(served => served.id === id);
+      expect(action, id).toBeDefined();
+      const names = action!.input.map(({ name }) => name);
+      expect(names).toEqual(expect.arrayContaining(Object.keys(input)));
+      for (const field of action!.input.filter(({ required }) => required)) {
+        expect(input).toHaveProperty(field.name);
+      }
+    }
+  });
+
   it('is linked from the README', () => {
     expect(read('README.md')).toContain('(docs/service.md)');
   });
