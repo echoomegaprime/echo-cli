@@ -19,13 +19,24 @@ export const OUTCOME_LABEL:Record<OutcomeCategory,string>={ok:'succeeded',billin
 /** The parts of one request a provider may refuse a value of while the tool itself runs. */
 const VALUE=/(?:aspect[\s_-]?ratio|size|resolution|dimensions?|duration|format)/.source;
 const VALUE_LEAD=/(?:value|parameter)[^;\n]{0,60}?/.source;
-const VALUE_WORDS='(?:(?:the|requested|image|video|audio|output)[\\s_-]{0,3}'
+const VALUE_WORDS='(?:(?:the|requested|image|video|audio|output|file)[\\s_-]{0,3}'
  +'|\\d[\\w:.]{0,15}[\\s\'"`]{1,3}){0,4}';
+const VALUE_END='\\bunsupported\\s*(?:$|[^\\w\\s]|(?:by|for|in|on|with|value)\\b)';
+/** Request values whose words also name models and operations: not "voice-one" or "language model". */
+const SPEECH='(?<!in|-)(?:language|voice|(?:sample|frame)[\\s_-]?rate)'
+ +'(?!-|[\\s_]{1,3}(?:model|cloning|conversion|generation|synthesis))';
+const SPEECH_LEAD='(?:value|parameter)(?:(?!model)[^;\\n]){0,60}?';
+/** "model voice_one is unsupported" refuses the model, not a voice. */
+const NOT_MODEL_NAME='(?<!\\bmodel(?:[\\s_-]?(?:id|name))?[\\s:=\'"`]{1,4}[\\w./:-]*)';
+/** "language xx for model one is unsupported", not "language en: model one is unsupported". */
+const SPEECH_GAP='(?:\\b(?:by|for|in|on|with)\\s+(?:the\\s+|this\\s+)?model'
+ +'|(?!model)[^,;\\n]){0,40}?';
 /** "Unsupported aspect ratio 21:9" or "duration 45 is unsupported", not "duration 45: unsupported model". */
 const VALUE_REFUSED=new RegExp(
  'unsupported[\\s_:\'"`-]{0,3}(?:'+VALUE_LEAD+'|'+VALUE_WORDS+')'+VALUE
- +'|(?:\\b|_|image|video|output)'+VALUE+'[^,;\\n]{0,40}?\\bunsupported'
- +'\\s*(?:$|[^\\w\\s]|(?:by|for|in|on|with|value)\\b)','i');
+ +'|(?:\\b|_|image|video|output)'+VALUE+'[^,;\\n]{0,40}?'+VALUE_END
+ +'|unsupported[\\s_:\'"`-]{0,3}(?:'+SPEECH_LEAD+'|'+VALUE_WORDS+')'+SPEECH
+ +'|'+NOT_MODEL_NAME+SPEECH+SPEECH_GAP+VALUE_END,'i');
 /** What follows "forbidden" when a provider refuses the prompt, not "Forbidden Content-Type: ...". */
 const PROMPT_WORDS=/(?:\s+|[_-])(?:words?|terms?|phrases?|content)\b(?!-\w)/.source;
 /** "Forbidden" or "403 Forbidden", not "prompt contains forbidden words": that refuses one prompt. */
