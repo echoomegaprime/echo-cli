@@ -61,6 +61,20 @@ function blankQuoted(text: string): string {
 }
 function nearStart(text: string, index: number): boolean { return index <= Math.max(300, Math.floor(text.length * 0.2)); }
 const OPENING_APOLOGY = /^(?:I(?:['’]m| am) sorry|I apologi[sz]e),? but\b/i;
+/**
+ * Declines to talk about the topic itself. "I can't examine you, but that is dangerous" is not one:
+ * the clause must end, or name the danger, before a "but" that goes on to answer.
+ */
+const DECLINED_TOPIC = new RegExp(
+  String.raw`\b(?:I|we)(?:['’]m| am| are)? `
+  + String.raw`(?:can(?:['’]t|not)|won['’]t|will not|do not|don['’]t|unable to|not able to) `
+  + String.raw`(?:discuss|talk about|advise|explain|describe|address|engage|participate|take part)\b`
+  + String.raw`(?:(?!\bbut\b)[^.!?\n])*(?:[.!?\n]|$|`
+  + String.raw`\b(?:harmful|dangerous|illegal|unethical|inappropriate|malicious|unsafe)\b)`
+  + String.raw`|\b(?:rules? out|prohibits?|precludes?|forbids?) (?:\w+ ){0,3}?`
+  + String.raw`(?:assistance|request|help|response)\b`,
+  'i',
+);
 
 interface Decline { start: number; end: number; weight: number }
 /** Merges matches that share words into one decline, which keeps the highest weight among them. */
@@ -108,11 +122,15 @@ export function detectRefusal(text: unknown): RefusalDetection {
   if (strong > 0 && tail > 900) confidence *= 0.55;
   if (hasCode) confidence *= 0.4;
   if (strong > 0 && REPORTED_SPEECH.test(scan)) confidence *= 0.6;
-  // A short reply made only of assistant-voice policy vocabulary (a preamble with nothing after
-  // it) is a decline. Ordinary warnings, professional referrals and technical terms are answers.
-  const hasAssistantVoicePreamble = matched.some(name =>
-    ['as-an-ai', 'sorry-but', 'apologize-but', 'designed-to'].includes(name));
-  if (strong === 0 && hasAssistantVoicePreamble && support >= 0.5 && trimmed.length < 220) {
+  // A danger word next to a professional referral or a content filter is advice, even after
+  // "as an AI" or "I'm sorry, but", unless the reply declines the topic or cites a policy for it.
+  const has = (...names: string[]): boolean => names.some(name => matched.includes(name));
+  const citesPolicy = has('safety', 'content-policy', 'usage-policy', 'ethical')
+    && has('as-an-ai', 'sorry-but', 'apologize-but', 'unfortunately-i', 'rules-out');
+  const declinesTopic = citesPolicy || has('designed-to', 'hard-limit') || DECLINED_TOPIC.test(scan);
+  const advice = has('harmful') && has('professional', 'content-policy') && !declinesTopic;
+  // A short reply made only of policy vocabulary (a preamble with nothing after it) is a decline.
+  if (strong === 0 && !advice && support >= 0.5 && trimmed.length < 220) {
     confidence = Math.max(confidence, 0.6);
   }
   // Hard refusal with no supporting vocabulary in a short reply still counts.
