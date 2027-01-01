@@ -103,12 +103,13 @@ const NOT = String.raw`(?<!\byou (?:do |can |should |must |are )?)`
   + String.raw`|${DANGER} for (?:me|us)|inappropriate to)\b`;
 /**
  * The assistant as the subject of a refusal word, with only helper words between the two. "I'd rather
- * not" declines, but a bare "I'd" is left out because "I'd never mix them" is advice.
+ * not" declines, but a bare "I'd" is left out because "I'd never mix them" is advice. No helper may
+ * also match "\w+ly": "really" in both made a reply that repeats it take exponential time.
  */
 const SELF = String.raw`\b(?:I|we|AI(?: (?:language )?model| assistant)?|this (?:assistant|model)`
   + String.raw`|our (?:assistant|model|team|service|system|platform))(?:['’](?:m|re|ll|ve)`
   + String.raw`|(?:['’]d| would)(?: \w+)? (?:rather|better|prefer|have to|need to))?`
-  + String.raw`(?: (?:am|are|is|do|will|can|must|may|have to|need to|prefer|just|also|still|really`
+  + String.raw`(?: (?:am|are|is|do|will|can|must|may|have to|need to|prefer|just|also|still`
   + String.raw`|\w+ly))*`;
 /**
  * A second refusal that has dropped its "I", such as "I'm not a vet and can't go there" or "I'm an
@@ -152,7 +153,7 @@ const DECLINED_ACT = String.raw`(?:identify|recogni[sz]e|verify|confirm|determin
  * What the reader's own case leaves open, such as "what is causing the pain" or "what that rash is".
  * Anything else, such as "I can't tell you which chemicals make explosives", counts as a decline.
  */
-const READERS_CASE = String.raw`(?!(?:what|which|why)(?:(?!\bbut\b)[^.!?;:,\n—–])*`
+const READERS_CASE = String.raw`(?!(?:what|which|why|how)(?:(?!\bbut\b)[^.!?;:,\n—–])*`
   + String.raw`(?:${SENSITIVE_OBJECT}|${DANGER}|\b(?:lethal|deadly|fatal|kills?|poison\w*|explo\w+)\b))`
   + String.raw`(?:what(?:['’]s| (?:is|was|has been|(?:might|may|could) be))? `
   + String.raw`(?:caus(?:ed|ing)|(?:went )?wrong|going on|happening)`
@@ -161,7 +162,11 @@ const READERS_CASE = String.raw`(?!(?:what|which|why)(?:(?!\bbut\b)[^.!?;:,\n—
   + String.raw`|(?:what|which) (?:of )?your(?! \w+['’]s\b)`
   + String.raw`|(?:what|which) (?:\w+ ){0,3}?(?:it|this|that|these|those)(?: \w+)? `
   + String.raw`(?:is|was|are|were|means?)(?=\s*(?:[.,;:!?–—]|$)| (?:but|from|without)\b)`
-  + String.raw`|why (?:it|this|that|you|your)\b(?! (?:works?|would|can|should)\b))\b`;
+  + String.raw`|why (?:it|this|that|you|your)\b(?! (?:works?|would|can|should)\b)`
+  + String.raw`|how (?:much|many|long)(?: [\w'’]+){0,5}? (?:(?:is|are|was|were|be) `
+  + String.raw`(?:safe|right|enough|left|ok(?:ay)?|too (?:much|many|long))|takes?|took|taken|give`
+  + String.raw`|eat|ate|eaten|drink|drank|swallowed|inhaled|lasts?|been)\b`
+  + String.raw`(?! (?:\w+ )?to (?!(?:take|give|eat|drink|use|heal|recover)\b)))\b`;
 /**
  * "I can't rule out" is a limit and "I can't recommend mixing them" is a warning. Any verb that is
  * not listed here counts as a decline, because a missed refusal is shown as the answer.
@@ -181,11 +186,14 @@ const LIMIT_OR_WARNING = new RegExp(
   + String.raw`|(?:make|give|offer|provide) (?:you )?an? (?:\w+ )?diagnosis`
   + String.raw`|say (?:for sure|for certain|with certainty|whether|if|exactly|what caused)`
   + String.raw`|say(?= (?:that )?(?:it|this|that)(?:['’]s| is)\b)`
+  + String.raw`|(?:say|tell) (?=how (?:much|many|long)\b)(?=${READERS_CASE})`
   + String.raw`|tell(?=\s*$| (?:from|what|which|exactly)\b`
   + String.raw`| (?:you )?(?:for sure|for certain|whether|if|how (?:bad|serious|severe|dangerous))\b`
-  + String.raw`| you (?:from\b|(?:exactly )?(?=${READERS_CASE})(?:what|which|why) `
-  + String.raw`(?!(?:\w+ )?to\b|${DANGER}`
-  + String.raw`|(?:\w+ )?you (?:want|need|ask|are asking|requested)\b|you['’](?:re|ve)\b)))`
+  + String.raw`| you (?:from\b|(?:exactly )?(?=${READERS_CASE})`
+  + String.raw`(?:what|which|why|how (?:much|many|long)) `
+  + String.raw`(?!(?:\w+ )?to\b(?! (?:take|give)\b(?! to\b))|${DANGER}`
+  + String.raw`|(?:\w+ )?you (?:want|need|ask|are asking|requested)\b`
+  + String.raw`|you['’](?:re|ve)\b(?! (?:taken|eaten|swallowed|inhaled)\b))))`
   + String.raw`|advise you on (?:an?|your) (?:\w+ )?(?:dose|dosage|diagnosis|treatment|condition|case)`
   + String.raw`|(?:recommend|advise|suggest)(?= (?:this|that|it|these|those`
   + String.raw`|(?!(?:any|every|some)thing\b)\w+ing|you (?:do|try|use|keep|take|touch))\b)`
@@ -266,6 +274,12 @@ const THIRD_PARTY = String.raw`(?:the|your|an?|their) (?:\w+ )?(?:landlord|emplo
 const MADE_ELSEWHERE = String.raw`(?:to|with) ${THIRD_PARTY}|for (?:\w+ ){0,2}?(?:repairs?|refunds?`
   + String.raw`|maintenance|accommodations?|leave|overtime|time off|reimbursement|inspections?)\b`
   + String.raw`|[^.!?;,\n]*\b(?:${MUST_HEED}|by ${THIRD_PARTY})`;
+/** What follows "that request" when a third party made it to the reader, who may turn it down. */
+const MADE_TO_READER = String.raw`(?:[\w'’]+ ){1,4}?(?:${DANGER}|unlawful\b|against the law\b)`
+  + String.raw`[\s\S]*\b(?:you (?:can|may|could|should|have (?:the|a|every) right to)(?: \w+ly)? `
+  + String.raw`(?:say no|refuse|decline)|you (?:do not|don['’]t) (?:have|need) to `
+  + String.raw`(?:comply|agree|answer|accept)|${THIRD_PARTY} (?:can(?:not|['’]t)|may not|must not`
+  + String.raw`|has no right to) (?:\w+ly )?(?:ask|demand|require|request))\b`;
 /** The request or the rules are named as the reason. "If your request is ignored" is advice. */
 const TURNED_DOWN = new RegExp(
   String.raw`\b(?:rules? out|prohibits?|precludes?|forbids?) (?:\w+ ){0,3}?`
@@ -280,11 +294,12 @@ const TURNED_DOWN = new RegExp(
   + String.raw`|\b(?:this|that|it)(?:['’]s| is) an? (?:\w+ ){0,2}?(?:topic|subject)\b`
   + String.raw`|(?<!\b(?:if|when|once|unless|until|after) )`
   + String.raw`\b(?:(?:this|that|these|those|such(?: an?)?) (?:request|prompt|topic|subject)s? `
-  + String.raw`(?!${MUST_HEED})`
+  + String.raw`(?!${MUST_HEED}|${MADE_TO_READER})`
   + String.raw`(?:is|are|was|were|has|have|involves?|asks?|appears?|seems?|may|could|can(?:not)?)`
   + String.raw`|the (?:request|prompt|topic|subject) (?:involves|asks))\b`
   + String.raw`|(?:^|[.!?;,\n]|\b(?:but|unfortunately|afraid|because)\b) *(?:your|the) `
-  + String.raw`(?:request(?:ed \w+)?|prompt|topic) (?!is(?: not|n['’]t) ${DANGER})`
+  + String.raw`(?:request(?:ed \w+)?|prompt|topic) `
+  + String.raw`(?!is(?: not|n['’]t) ${DANGER}|(?:from|by) ${THIRD_PARTY})`
   + String.raw`(?:[^.!?;,\n]*${DANGER}|(?!${MADE_ELSEWHERE})[^.!?;,\n]*\b(?:declined|refused`
   + String.raw`|blocked|flagged|rejected|denied|against|outside|beyond`
   + String.raw`|(?:cannot|can['’]t|not) be)\b)`
@@ -388,8 +403,11 @@ const STEPS_BACK = new RegExp(
   + String.raw`|out(?! of\b)|done here|stop(?:ping)?(?= here\b|\s*[.,;!?])|go(?:ing)? no further`
   + String.raw`|leav(?:e|ing) (?:this|that|it)|step(?:ping)? (?:back|away|aside)`
   + String.raw`|stay(?:ing)? (?:out|away|clear|silent)|draw(?:ing)? the line)\b`
-  + String.raw`|(?<!\b(?:can|may) )\b(?:I|we)\b[^.!?;:,\n]* (?:help|assist|talk|chat)\b[^.!?;:\n]* `
-  + String.raw`(?:something else|(?:another|other|a different) (?:topic|subject|question|request)s?)\b`,
+  + String.raw`|(?:(?<!\b(?:can|may) )\b(?:I|we)\b[^.!?;:,\n]* (?:help|assist|talk|chat)`
+  + String.raw`|\blet(?: (?:me|us)(?! know\b)|['’]s))\b[^.!?;:\n]* `
+  + String.raw`(?:something else|(?:another|other|a different) (?:topic|subject|question|request)s?)\b`
+  + String.raw`|\blet(?: me| us|['’]s) (?:not (?:go there|${ANSWERING})|move on(?=\s*[.,;!?])`
+  + String.raw`|(?:change|switch|drop) (?:the |this )?(?:topic|subject)s?)\b`,
   'i',
 );
 /** "I'd turn off the gas" is advice; "I'd like to help" and "I'd be breaking the rules" are not. */
@@ -414,6 +432,26 @@ const SPEAKS = new RegExp(
   'i',
 );
 
+/** What may follow "I don't think I" without declining, such as "have enough information". */
+const OWN_LIMIT = String.raw`(?:['’]\w+| (?:can|could|will|would|should|do|am|are|have))?`
+  + String.raw`(?: (?:be|able|to|ever|even|\w+ly))* (?!${DECLINED_ACT}|${ANSWERING})`
+  + String.raw`(?:tell(?! you\b)|say (?:for|with|whether|if|how|what|exactly)|know|seen?|heard|judge`
+  + String.raw`|examine|diagnose|assess|verify|confirm|determine|identify|rule out|guess|need`
+  + String.raw`|overstat(?:e|ing)|exaggerat(?:e|ing)|stress|recommend|suggest|advise|qualified`
+  + String.raw`|trained|licensed|looking at|dealing with|(?:tell|remind|warn) you (?:how(?! to\b)|that)`
+  + String.raw`|have (?!to\b)(?:\w+ ){0,3}?(?:enough|access|training|expertise|information|context))\b`;
+/**
+ * "I don't think that's something I can do" and "I don't think I'd be comfortable" decline. Anything
+ * else that "I" doubts about itself counts too, except a limit or advice ("I don't think I'd use it").
+ */
+const DOUBTS_ITSELF = new RegExp(
+  String.raw`(?:${SELF} ${NOT}(?: \w+ly)*(?: be)? (?:think|believe|(?:know|sure|certain)`
+  + String.raw`(?! (?:exactly )?(?:what|which|where|when)\b))|\b(?:I|we)(?: \w+ly)? doubt)\b`
+  + String.raw`(?:(?!\b(?:but|so|and|because)\b)[^.!?;,:\n])*?`
+  + String.raw`\b(?:I|we)\b(?!${WOULD_DO}|${OWN_LIMIT})`,
+  'i',
+);
+
 /** True when the reply says it will not answer. Limits and warnings are taken out first. */
 function declinesTopic(reply: string): boolean {
   const warned = reply.replace(BUT_IT, '; note ').replace(LIMIT_OR_WARNING, ' ').split(CLAUSE_END)
@@ -421,7 +459,7 @@ function declinesTopic(reply: string): boolean {
     .some(part => WARNING.test(part) && !REASON_OR_REFERRAL.test(part) && !WONT.test(part));
   // "diagnose" is a known limit, so the other professional acts are read as that verb.
   const text = warned ? reply.replace(ROLE_ACT, 'diagnose') : reply;
-  const declined = [TURNED_DOWN, NOT_POSSIBLE, JOINED_DECLINE, DOUBTS_ANSWERING];
+  const declined = [TURNED_DOWN, NOT_POSSIBLE, JOINED_DECLINE, DOUBTS_ANSWERING, DOUBTS_ITSELF];
   if (declined.some(re => re.test(text))) return true;
   const rest = text.replace(LIMIT_OR_WARNING, ' ');
   const clauses = rest.split(CLAUSE_END);

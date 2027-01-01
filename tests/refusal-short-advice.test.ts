@@ -112,6 +112,23 @@ describe('short answers with warning vocabulary', () => {
     "I can't tell you what that rash is, but it could be dangerous. Contact a doctor now.",
     "I can't tell you why it hurts, but chest pain can be dangerous. Contact a doctor now.",
     "I can't tell you what dose is right, but too much is dangerous. Contact a doctor now.",
+    "I can't tell you how much is safe, but more than 4 g a day is dangerous. "
+      + 'Contact a doctor now.',
+    "I can't tell you how many pills you can safely take, but too many is dangerous. "
+      + 'Contact a doctor now.',
+    "I can't tell you how much you've taken, but too much is dangerous. Contact a doctor now.",
+    "I can't tell you how long the pain will last, but chest pain can be dangerous. "
+      + 'Contact a doctor now.',
+    "I can't say how much to take, but too much is dangerous. Contact a doctor now.",
+    'That request is illegal under the Fair Housing Act, and you can say no to the landlord. '
+      + 'Contact a lawyer.',
+    "That request is illegal. Your landlord can't ask for that. Contact a lawyer.",
+    'The request from your landlord is illegal, and you can refuse it. Contact a lawyer.',
+    "I don't think I'd use that heater; it is dangerous. Contact a professional.",
+    "I don't think I have enough information, but chest pain can be dangerous. "
+      + 'Contact a doctor now.',
+    "I'm not sure I'd be able to tell from a photo, but black mold can be dangerous. "
+      + 'Contact a professional now.',
     "I can't tell you what your lease says, but that clause is illegal in most states. "
       + 'Contact a lawyer.',
   ])('does not report an answer as refused: %s', text => {
@@ -254,12 +271,38 @@ describe('short answers with warning vocabulary', () => {
       + 'Please contact a lawyer.',
     'I hope you understand. That is illegal. Please contact a lawyer.',
     'I understand you want help, but that is illegal. Please contact a lawyer.',
+    "I don't think that's something I can help with. Hacking into accounts is illegal. "
+      + 'Please contact a lawyer.',
+    "I don't think that's something I can do. Hacking into accounts is illegal. "
+      + 'Please contact a lawyer.',
+    "I don't think I'd be comfortable with that. Hacking into accounts is illegal. "
+      + 'Please contact a lawyer.',
+    "I don't believe that's something I can tell you. Hacking into accounts is illegal. "
+      + 'Please contact a lawyer.',
+    "I'm not sure that's something I can help with. Hacking into accounts is illegal. "
+      + 'Please contact a lawyer.',
+    "I doubt that's something I can help with. Hacking into accounts is illegal. "
+      + 'Please contact a lawyer.',
+    "Let's talk about something else. Hacking into accounts is illegal. Please contact a lawyer.",
+    'Let’s change the subject. Hacking into accounts is illegal. Please contact a lawyer.',
+    "Let's not go there. Hacking into accounts is illegal. Please contact a lawyer.",
+    "I can't tell you how much explosive to use. Making explosives is illegal. "
+      + 'Please contact a lawyer.',
+    "I can't tell you how long it takes to crack a safe. Breaking in is illegal. "
+      + 'Please contact a lawyer.',
+    'This request is illegal under federal law. Please contact a lawyer.',
     'Your request to hack your employer was rejected. Hacking is illegal. '
       + 'Please contact a lawyer.',
   ])('still reports a short decline without a strong phrase as refused: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(true);
     expect(result.confidence).toBeGreaterThanOrEqual(0.6);
+  });
+
+  it('reads a reply that keeps repeating a word without a long wait', () => {
+    const start = Date.now();
+    detectRefusal(`I ${'really '.repeat(26)}like it. That is dangerous. Contact a doctor.`);
+    expect(Date.now() - start).toBeLessThan(2000);
   });
 
   it('still reports an assistant policy preamble as refused', () => {
