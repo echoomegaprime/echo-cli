@@ -66,6 +66,26 @@ const NEGATED=new RegExp('\\b(?:(?:no|without)\\s+(?:any\\s+)?(?:a\\s+)?'
  +'(?:'+MUSIC_MOOD+'\\s+)+(?:'+MUSIC_TYPE+'\\s+)*music'
  +'|(?:no|without|not|never)\\s+(?:any\\s+)?(?:a\\s+)?(?:(?:'+MUSIC_TYPE+'\\s+)*music'
  +'|vocals?|titles?|text|people|sound|video|voice|narration|watermarks?|captions?|logos?))\\b','gi');
+/** Track, frame and clip are also everyday objects ("a railway track", "a wooden frame"). In each
+ * pattern the group is what comes before the word; withoutObjects keeps it and drops the word. */
+const RAIL_TRACK=/(\b(?:rail(?:way|road)?|train|tram|athletics|dirt)[-\s]+)track\b/gi;
+/** "an upbeat running track" and "a running track for my playlist" still ask for music. */
+const RACE_TRACK=new RegExp('(?<!\\b(?:(?:compose|produce|write|remix)\\s+(?:[\\w-]+\\s+){0,3}'
+ +'|(?:rock|pop|rap|metal|electronic|funk|disco|upbeat|energetic|motivational)\\s+))'
+ +'(\\b(?:rac(?:e|ing)|running|cycling)[-\\s]+)track\\b'
+ +'(?!\\s+(?:with|for)\\s[^.,;]{0,80}\\b(?:playlist|album|drums|bass|synths|vocals)\\b)','gi');
+/** "glasses with a thick black frame" is an object; "glasses in the last frame" is a video. */
+const OBJECT_FRAME=new RegExp('(\\b(?:wood(?:en)?|oak|pine|bamboo|metal|steel|iron|brass|bronze'
+ +'|gold(?:en)?|silver|gilt|gilded|plastic|ornate|antique'
+ +'|picture|photo|mirror|window|door|bed|bike|bicycle)[-\\s]+'
+ +'|\\b(?:(?:eye|sun)?glasses|spectacles)\\s+(?:with\\s+(?:an?\\s+)?'
+ +'(?:(?!(?:the|in|on|at|and|each|every|first|last|final|per)\\s)[a-z-]+\\s+){0,3})?)'
+ +'frames?\\b(?![-\\s]+(?:rates?|per|by[-\\s]+frame)\\b)','gi');
+const OBJECT_CLIP=/(\b(?:paper|binder|hair|tie|money)[-\s]+)clips?\b(?![-\s]?art\b)/gi;
+function withoutObjects(text:string):string{
+ return [RAIL_TRACK,RACE_TRACK,OBJECT_FRAME,OBJECT_CLIP]
+  .reduce((rest,object)=>rest.replace(object,'$1'),text);
+}
 const STYLE_RULES:[StyleCue,RegExp][]=[
  ['photoreal',/\b(?:photo(?:graph|realistic|real)?|realistic|hyper-?realistic|dslr|35mm|50mm|85mm|raw photo|shot on|bokeh|f\/\d|lifelike)\b/i],
  ['illustration',/\b(?:illustration|illustrated|drawing|cartoon|vector|flat (?:design|style)|storybook|clip ?art)\b/i],
@@ -415,7 +435,7 @@ function duration(text:string):number|undefined{
 /** Rules-only classification. Deterministic, no network. `hint` (a mode tab the user chose) wins outright. */
 export function classifyPrompt(text:string,options:ClassifyOptions={}):Classification{
  if(typeof text!=='string')throw new MediaError(400,'Invalid media request');
- const raw=text.slice(0,MEDIA_MAX_TEXT),body=raw.replace(NEGATED,' ');
+ const raw=text.slice(0,MEDIA_MAX_TEXT),body=withoutObjects(raw.replace(NEGATED,' '));
  const named_styles=STYLE_RULES.filter(([,rx])=>rx.test(body));
  const styles=named_styles.filter(([,rx])=>rx.test(withoutExcluded(body,rx))).map(([cue])=>cue);
  // A ratio the user wrote beats a descriptive word that belongs to another ratio ("a shop banner, 1:1").
