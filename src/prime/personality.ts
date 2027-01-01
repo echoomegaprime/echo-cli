@@ -91,6 +91,45 @@ export interface Ranked { id: PersonalityId; score: number; cues: string[] }
 
 /** Phones and editors type U+2019; the cues are written with the straight apostrophe. */
 const straighten = (s: string) => s.replace(/’/g, "'");
+const FOOD = '(?:' + [
+  'beef|steak|chicken|turkey|duck|goose|pork|ham|lamb|meat|fish|salmon|tofu|potato(?:es)?',
+  'veg(?:gies|etables?)?|carrots?|parsnips?|onions?|garlic|peppers?|tomato(?:es)?|squash|pumpkin',
+  'cauliflower|broccoli|sprouts|beetroots?|mushrooms?|cabbage|fennel|asparagus|corn|eggplants?',
+  'aubergines?|zucchini|(?:chest|pea)?nuts?|almonds?|seeds|beans?|coffee|espresso|dinner|lunch',
+].join('|') + ')\\b';
+const PEOPLE = '(?:' + [
+  'brother|sister|friends?|boss|mom|mum|dad|husband|wife|boyfriend|girlfriend|partner|roommate',
+  'cousin|colleagues?|coworkers?|team|teammates?|ex',
+].join('|') + ')';
+/** The food ends the phrase: "my chicken in the oven" is dinner, "my chicken recipe" is a target. */
+const FOOD_ENDS = FOOD + String.raw`(?:\s*(?:[^\w\s]|$)|\s+(?:in|at|on|for|with|until|to|and|or)\b)`;
+const OVEN = String.raw`[^.!?\n]{0,80}\boven\b`;
+/** The uses of "roast" and "burn" that ask for a joke; every other use is cooking, coffee or injury. */
+const JEST = new RegExp([
+  // at a person, whoever does the roasting
+  String.raw`\broast\s+(?:me|us|(?:my|our)\s+(?:\w+\s+)?${PEOPLE})\b(?!')`,
+  // at a thing of the user's, unless the user is the one roasting ("should I roast my ...")
+  String.raw`(?<!\b(?:i|we|(?<!you\s)to|(?<!(?:can|could|will|would)\s)you)\s)\broast\s+`
+    + '(?:my|our|this|that|these|those|his|her|their|your|him|them|it|yourself)'
+    + String.raw`\b(?!(?:\s+\w+)?\s+${FOOD_ENDS}|${OVEN})`,
+  // as an order, at anything but food
+  String.raw`(?:(?:^|[.!?:;,\n])\W{0,5}|\b(?:(?:can|could|will|would)\s+you|you\s+to|please|`
+    + String.raw`help\s+me|hey|lol)\s+)roast\b(?!(?:\s+\w+){0,2}\s+${FOOD}|${OVEN}|`
+    + String.raw`\s+(?:or|at|in|until|for\s+\d+|levels?|times?|temp\w*|recipes?)\b)`,
+  // as a thing to hand over: "give me a good burn", "write your best roast"
+  String.raw`\b(?:give|write|gimme|hit|drop)\s+(?:(?:me|us|him|her|them|my\s+\w+)\s+)?`
+    + String.raw`(?:with\s+)?(?:an?|another|your|some)\s+(?:(?:good|great|best|savage|brutal|quick|`
+    + String.raw`short|funny|friendly|playful|gentle|epic|sick|clever|witty)\s+){0,2}(?:roast|burn)\b`
+    + String.raw`(?!(?:\s+\w+){0,2}\s+${FOOD}|\s+(?:creams?|care|treatments?|ointments?|gel|first|`
+    + String.raw`remed\w*|dressing|rates?|plan|workout|chart|calculator|recipes?|times?|temp\w*)\b)`,
+  String.raw`\b(?:sick|epic|witty|clever|snappy|sarcastic)\s+burn\b`,
+  String.raw`\broast\s+(?:battle|session|mode|comedy|of\s+(?:me|my|our|this))\b`,
+].join('|'), 'i');
+/** What the cues are matched against: without a joke request, "roast" and "burn" become non-cues. */
+const scorable = (s: string) => {
+  const text = straighten(s);
+  return JEST.test(text) ? text : text.replace(/\b(?:roast|burn)\b/gi, '$&ed');
+};
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const phrase = (kw: string) => new RegExp(`(?<![\\w-])${escape(kw)}(?![\\w-])`, 'i');
 function cues<K extends string>(table: Record<K, string[]>, text: string): Record<K, number> {
@@ -116,9 +155,9 @@ function recentUserTurns(history: readonly Turn[], count = 3): string[] {
  * Prime carries a baseline so it wins when nothing else scores, and unregistered profiles are discounted.
  */
 export function scorePersonalities(prompt: string, history: readonly Turn[] = [], catalog?: readonly CatalogEntry[]): { ranked: Ranked[]; intent: Intent | null; tone: Tone | null } {
-  const text = typeof prompt === 'string' ? straighten(prompt.slice(0, 6000)) : '';
+  const text = typeof prompt === 'string' ? scorable(prompt.slice(0, 6000)) : '';
   const lower = text.toLowerCase();
-  const earlier = recentUserTurns(history).map(straighten), weights = [1.5, 1, 0.5];
+  const earlier = recentUserTurns(history).map(scorable), weights = [1.5, 1, 0.5];
   const intent = top(cues(INTENT_CUES, lower), INTENT_PREFERENCE), tone = top(cues(TONE_CUES, lower), TONE_PREFERENCE);
   const registered = new Map((catalog ?? []).map(e => [e.id, e.registered]));
   const ranked: Ranked[] = PERSONALITY_IDS.map(id => {
