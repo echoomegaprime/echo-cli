@@ -137,6 +137,11 @@ configCmd
       printError(`Invalid output format "${value}". Valid formats: ${OUTPUT_FORMATS.join(', ')}`);
       process.exit(1);
     }
+    // The slashes are checked too, because URL also accepts addresses such as http:host.
+    if (key === 'gatewayUrl' && !(/^https?:\/\//i.test(value) && URL.canParse(value))) {
+      printError('Invalid gateway URL. It must be a full address starting with http:// or https://');
+      process.exit(1);
+    }
     const castValue = key === 'verbose' ? value === 'true' : value;
     config.set(key as keyof typeof config.store, castValue as never);
     printSuccess(`${key} = ${configValueForDisplay(key, castValue)}`);
