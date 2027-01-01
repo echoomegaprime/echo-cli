@@ -84,7 +84,10 @@ function redact(text: string): string {
 
 const SECRET_FIELD_RE = /^(?:x-echo-api-key|authorization|api[_-]?key)$/i;
 /** Prefixed names (openai_api_key, Proxy-Authorization) also label flags and schemas: only text is secret. */
-const PREFIXED_SECRET_FIELD_RE = /(?:authorization|api[_-]?key)$/i;
+const PREFIXED_SECRET_FIELD_RE = /(?:authorization|api[_-]?key|password|passphrase|secret)$/i;
+/** Key and token names of more than one word; a plain key or token (next_page_token) is no secret. */
+const SECRET_KEY_OR_TOKEN_FIELD_RE =
+  /(?:(?:private|secret(?:[_-]?access)?)[_-]?key|(?:access|refresh)[_-]?token)$/i;
 
 function redactResult(value: unknown): unknown {
   if (typeof value === 'string') return redact(value);
@@ -94,7 +97,8 @@ function redactResult(value: unknown): unknown {
     for (const [key, entry] of Object.entries(value)) {
       const redactedKey = redact(key);
       const secretField = SECRET_FIELD_RE.test(key)
-        || (typeof entry === 'string' && entry !== '' && PREFIXED_SECRET_FIELD_RE.test(key));
+        || (typeof entry === 'string' && entry !== ''
+          && (PREFIXED_SECRET_FIELD_RE.test(key) || SECRET_KEY_OR_TOKEN_FIELD_RE.test(key)));
       const liveKeyField = apiKey.length >= 6 && key === apiKey;
       result[redactedKey] = secretField || liveKeyField ? '[REDACTED]' : redactResult(entry);
     }
