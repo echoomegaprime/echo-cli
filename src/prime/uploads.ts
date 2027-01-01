@@ -928,7 +928,15 @@ function extractTextFromPdfContentStream(
  findDecoder:(name:string)=>PdfFontDecoder|null|undefined,
 ):{lines:string[];unsupported:boolean}{
  const lines:string[]=[];
- const btBlocks:string[]=[];
+ const names:string[]=[];
+ // The selected font belongs to the graphics state: it outlives ET, and q/Q save and restore it.
+ const savedFonts:(PdfFontDecoder|null)[]=[];
+ let currentFont:PdfFontDecoder|null=null;
+ const trackFont=(op:string,operands:string[]):void=>{
+  if(op==='Tf')currentFont=findDecoder(operands.pop()??'')??null;
+  else if(op==='q')savedFonts.push(currentFont);
+  else if(op==='Q'&&savedFonts.length)currentFont=savedFonts.pop()??null;
+ };
  let unsupported=false;
  let blockStart=-1;
  let i=0;
@@ -957,22 +965,28 @@ function extractTextFromPdfContentStream(
    }
    continue;
   }
+  if(c==='/'){
+   i++;
+   const start=i;
+   while(i<content.length&&/[A-Za-z0-9_.-]/.test(content[i]))i++;
+   if(blockStart<0)names.push(content.slice(start,i));
+   continue;
+  }
   if(/[A-Za-z*'"]/.test(c)){
    const start=i;
    while(i<content.length&&/[A-Za-z0-9*'"]/.test(content[i]))i++;
    const op=content.slice(start,i);
    if(op==='BT'&&blockStart<0)blockStart=start;
    else if(op==='ET'&&blockStart>=0){
-    btBlocks.push(content.slice(blockStart,i));
+    readBlock(content.slice(blockStart,i));
     blockStart=-1;
-   }
+   }else if(blockStart<0)trackFont(op,names);
    continue;
   }
   i++;
  }
- for(const block of btBlocks){
+ function readBlock(block:string):void{
   let line='';
-  let currentFont:PdfFontDecoder|null=null;
   const decodeBytes=(bytes:Buffer):string=>{
    if(!currentFont)return decodePdfBytesDefault(bytes);
    const decoded=currentFont(bytes);
@@ -993,6 +1007,9 @@ function extractTextFromPdfContentStream(
    }
    return decodeBytes(decodePdfLiteralBytes(s));
   };
+  const skipComment=():void=>{
+   while(i<block.length&&!/[\r\n]/.test(block[i]))i++;
+  };
   const pending:string[]=[];
   const pendingNames:string[]=[];
   const numericOperands:number[]=[];
@@ -1001,7 +1018,9 @@ function extractTextFromPdfContentStream(
   let gap=false; // a sideways move since the last text on this line
   while(i<block.length){
    const c=block[i];
-   if(c==='('){
+   if(c==='%'){
+    skipComment();
+   }else if(c==='('){
     pending.push(readLiteral());
    }else if(c==='<'&&block[i+1]!=='<'){
     const end=block.indexOf('>',i+1);
@@ -1012,7 +1031,8 @@ function extractTextFromPdfContentStream(
     i++;
     const arrParts:string[]=[];
     while(i<block.length&&block[i]!==']'){
-     if(block[i]==='(')arrParts.push(readLiteral());
+     if(block[i]==='%')skipComment();
+     else if(block[i]==='(')arrParts.push(readLiteral());
      else if(block[i]==='<'&&block[i+1]!=='<'){
       const end=block.indexOf('>',i+1);if(end<0)break;
       arrParts.push(decodeBytes(decodePdfHexBytes(block.slice(i+1,end))));i=end+1;
@@ -1027,7 +1047,7 @@ function extractTextFromPdfContentStream(
     let op='';
     while(i<block.length&&/[A-Za-z0-9*'"']/.test(block[i]))op+=block[i++];
     const operands=numericOperands.splice(0);
-    if(op==='Tf')currentFont=findDecoder(pendingNames.pop()??'')??null;
+    trackFont(op,pendingNames);
     if(op==='Tj'||op==='TJ'){
      const text=pending.join('');pending.length=0;
      if(gap&&line&&text&&!/\s$/.test(line)&&!/^\s/.test(text))line+=' ';
