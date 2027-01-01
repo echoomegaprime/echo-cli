@@ -77,7 +77,9 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 /** The field name marks these values as secret; their own text often has no credential pattern. */
-const NAMED_SECRET_KEY = /(?:password|secret|authorization|api[_-]?key|access[_-]?token)$/i;
+const NAMED_SECRET_KEY = new RegExp(
+  String.raw`(?:password|passphrase|secret|authorization|(?:api|private)[_-]?key`
+  + String.raw`|secret[_-]?(?:access[_-]?)?key|(?:access|refresh)[_-]?token)$`, 'i');
 function redactRecall(value: unknown): unknown {
   if (typeof value === 'string') return redact(value);
   if (Array.isArray(value)) return value.map(redactRecall);

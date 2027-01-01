@@ -1,5 +1,6 @@
 import {debuglog} from 'node:util';
 import {redact} from '../code/workspace.js';
+import {redactFinalContent} from '../code/model.js';
 import {isModelId,MODEL_IDS,modelLabel,type AnswerInfo,type ModelId,type ModelRouter} from '../code/model-factory.js';
 import {ProviderUnavailableError} from '../code/providers.js';
 import {redactBuild} from './build.js';
@@ -91,7 +92,9 @@ const normalise=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim
 export function derivedAdditions(original:string,enhanced:string):string[]{
  // The spaces around both sides keep the match on whole words: "rain" is not in "train".
  const base=' '+normalise(original)+' ',out:string[]=[];
- for(const part of enhanced.split(/[,;.\n]+|\s[-–—]\s|\[|\]/)){
+ // A full stop between digits (3.5) and a comma before a group of three digits (10,000) belong to the number.
+ const breaks=/[;\n]|(?<!\d)[,.]|\.(?!\d)|,(?!\d{3}(?!\d))|\s[-–—]\s|\[|\]/;
+ for(const part of enhanced.split(breaks)){
   const phrase=part.trim();if(phrase.length<3)continue;
   const key=normalise(phrase);if(!key||base.includes(' '+key+' '))continue;
   if(!out.some(o=>normalise(o)===key))out.push(phrase.slice(0,120));
@@ -210,7 +213,11 @@ export class PromptEnhancer {
    throw new EnhanceError(502,label+' returned a tool action instead of an enhanced prompt; no retry and no other provider was used');
   }
   let parsed:ReturnType<typeof parseEnhancement>,added:string[],warnings:string[]=[];
-  if(!forBuild){parsed=parseEnhancement(redact(action.content),text);added=parsed.added.map(a=>redact(a));}
+  if(!forBuild){
+   parsed=parseEnhancement(redactFinalContent(action.content),text);
+   // Already redacted with the envelope; a second plain pass would damage a quoted label such as ("Password:").
+   added=parsed.added;
+  }
   else{
    // Parse first: the build redactor's header rule runs to the end of a line and would swallow the JSON envelope.
    const raw=parseEnhancement(action.content,text),cleanText=scrubBuild(raw.text),cleanAdded=raw.added.map(a=>scrubBuild(a));

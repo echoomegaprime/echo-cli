@@ -17,14 +17,16 @@ describe('sdk_result envelopes', () => {
     }
   });
 
-  it.each(answers)('throws the outer error for a refused %s with a text or list sdk_result', (_name, wrap) => {
+  it.each(answers)('throws the outer error of a refused %s', (_name, wrap) => {
     for (const sdk_result of ['owner failed here', ['partial result']]) {
       expect(() => unwrap(wrap({ ok: false, error: 'outer refusal', sdk_result })))
         .toThrow('outer refusal');
       expect(() => unwrap(wrap({ success: false, reason: 'outer reason', sdk_result })))
         .toThrow('outer reason');
-      expect(() => unwrap(wrap({ verdict: 'denied', reason: 'denied for this reason', sdk_result })))
-        .toThrow('denied for this reason');
+      expect(() => unwrap(wrap({ verdict: 'denied', reason: 'denied here', sdk_result })))
+        .toThrow('denied here');
+      expect(() => unwrap(wrap({ status: 'failed', error: 'outer failure', sdk_result })))
+        .toThrow('outer failure');
     }
   });
 
@@ -44,6 +46,6 @@ describe('sdk_result envelopes', () => {
   it('still throws for a 503 inside an object sdk_result', () => {
     expect(() => unwrap({ ok: true, sdk_result: {
       status: 'ok', result: http(503, { error: 'service unavailable' }),
-    } })).toThrow();
+    } })).toThrow('service unavailable');
   });
 });

@@ -33,16 +33,24 @@ function formatTable(data: unknown): string {
       }
       return allKeys;
     }, []);
-    if (keys.length === 0) return '';
+    if (keys.length === 0) {
+      if (!data.some(row => row !== undefined && typeof row !== 'object')) return '';
+      keys.push('');
+    }
     const header = keys.map(k => chalk.bold.cyan(sanitizeTableText(k)));
     const rows = data.map(row => {
-      const r = row !== null && typeof row === 'object' ? row as Record<string, unknown> : {};
+      if (typeof row !== 'object') return keys.map((_, i) => i === 0 ? formatTableValue(row) : '');
+      const r = (row ?? {}) as Record<string, unknown>;
       return keys.map(k => truncate(formatTableValue(r[k]), 60));
     });
     return createTable([header, ...rows], {
       border: getBorderCharacters('norc'),
       columnDefault: { width: 20 },
     });
+  }
+  if (Array.isArray(data)) {
+    // Convert each item on its own: String(data) would throw on a symbol.
+    return sanitizeTableText(data.map(item => String(item ?? '')).join(','));
   }
   if (typeof data === 'object' && data !== null) {
     const obj = data as Record<string, unknown>;

@@ -3,6 +3,7 @@ import { promises as dns } from 'node:dns';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { TextDecoder } from 'node:util';
+import { constants, createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import type { FetchResponse, FetchTransport, Lookup, ToolModule } from './types.js';
 import { ToolRefused } from './types.js';
 import { clip, isGlobalIp, stamp } from './util.js';
@@ -13,6 +14,8 @@ export const FETCH_MAX_REDIRECTS = 3;
 const HOP_TIMEOUT_MS = 15000, TEXT_MAX = 20000, STRIP_PASSES = 16;
 const BLOCKED_HOST = /^(?:localhost|.*\.(?:localhost|local|internal|lan|home|arpa|test|example|invalid))$/i;
 const TEXT_TYPES = /^(?:text\/|application\/(?:json|xml|xhtml\+xml|rss\+xml|atom\+xml|ld\+json))/i;
+// JSON or XML by the ending of the type itself, never of a parameter; XHTML is read as a web page.
+const STRUCTURED_TYPE = /^application\/(?!xhtml\+xml)[^\s;,]+\+(?:json|xml)\s*(?:;|$)/i;
 
 /** Public http(s) target on port 80/443 without credentials; every resolved address must be global. */
 export async function publicTarget(raw: string, lookup: Lookup): Promise<{ url: URL; address: string }> {
@@ -128,6 +131,8 @@ const REMAINING_TAG = new RegExp(
 );
 // Formatting tags that a browser shows without any space of their own; the whole name must match.
 const INLINE_TAG = /^<\/?(?:b|strong|i|em|mark|span|wbr)(?=[\s/>])/i;
+// Tags that pages use to mark the lines of a code block; the whole name must match.
+const PRE_LINE_TAG = /^<\/?(?:br|div|p|li)(?=[\s/>])/i;
 const SCRIPT_END = /<\/script\s*>/.source;
 // After a comment opener a script may write a whole nested script (old document.write pages);
 // as in a browser, the closing tag of that nested script does not end the outer one.
@@ -135,8 +140,7 @@ const SCRIPT_END = /<\/script\s*>/.source;
 const SCRIPT_BODY = '(?:<!--(?!-?>)(?:'
   + `<script(?=[\\s/>])[\\s\\S]*?(?:${SCRIPT_END}|(?=-->)|$)|(?!-->|${SCRIPT_END})[\\s\\S]`
   + ')*|[\\s\\S])*?';
-const COMMENT_SCRIPT_STYLE = [
-  /<!--[\s\S]*?-->/.source,
+const SCRIPT_STYLE = [
   `<script\\b[^>]*>${SCRIPT_BODY}(?:${SCRIPT_END}|$)`,
   /<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/.source,
 ].join('|');
@@ -145,12 +149,24 @@ const TAG_REST = /(?:=\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))|[^>])*(?:>|$)/.source;
 // Elements whose content is plain text, so a tag or comment opener shown inside them opens nothing.
 const TEXT_ELEMENT = '<(textarea|title|iframe|noembed|noframes|xmp)(?=[\\s/>])'
   + `${TAG_REST}[\\s\\S]*?(?:</\\1\\s*>|$)`;
-// A template holds markup: its own closing tag does not count inside any of the blocks above,
-// and a script or style tag that is only text or an attribute value there must not open a block.
-const TEMPLATE = '<template\\b[^>]*>'
-  + `(?:${COMMENT_SCRIPT_STYLE}|${TEXT_ELEMENT}|<[a-z]${TAG_REST}|[\\s\\S])*?`
-  + '(?:</template\\s*>|$)';
-const HIDDEN_BLOCK = new RegExp(`${COMMENT_SCRIPT_STYLE}|${TEMPLATE}`, 'gi');
+const hiddenBlock = (comment: string): RegExp => {
+  const block = `${comment}|${SCRIPT_STYLE}`;
+  // A template holds markup: its own closing tag does not count inside any of the blocks above,
+  // and a script or style tag that is only text or an attribute value there must not open a block.
+  const template = '<template\\b[^>]*>'
+    + `(?:${block}|${TEXT_ELEMENT}|<[a-z]${TAG_REST}|[\\s\\S])*?`
+    + '(?:</template\\s*>|$)';
+  return new RegExp(`${block}|${template}`, 'gi');
+};
+// As in a browser, <!--> and <!---> are complete comments, and --!> ends a comment like -->.
+const HIDDEN_BLOCK = hiddenBlock(/<!--(?:-?>|[\s\S]*?--!?>)/.source);
+// Text joined by a removal may only look like one of those forms, so there only --> ends a comment.
+const JOINED_BLOCK = hiddenBlock(/<!--[\s\S]*?-->/.source);
+// An svg tag that a browser reads as complete. A slash that ends an unquoted value belongs to that
+// value, and a > inside a quoted value does not end the tag.
+const SELF_CLOSED_SVG = new RegExp(
+  '<svg(?=[\\s/])(?:=\\s*(?:"[^"]*"|\'[^\']*\'|[^\\s"\'<>][^\\s<>]*(?=[\\s>]))|[^<>=])*/>', 'gi',
+);
 /** Readable text: scripts, styles, templates and comments removed; block tags become line breaks. */
 export function pageText(html: string): { title: string | null; text: string } {
   // Repeat until stable: removing one block can join the text around it into a new comment or tag.
@@ -161,12 +177,14 @@ export function pageText(html: string): { title: string | null; text: string } {
     previous = body;
     // A script, style or template that never closes swallows the rest of the page, as it does in a browser.
     // All of them and comments go in one scan, so whichever opens first decides what is inside it.
-    body = body.replace(HIDDEN_BLOCK, '');
+    body = body.replace(pass === 0 ? HIDDEN_BLOCK : JOINED_BLOCK, '');
   }
   // An unterminated comment hides the rest of the page.
   const open = body.indexOf('<!--');
   if (open >= 0) body = body.slice(0, open);
-  body = body.replace(/<(noscript|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+  // A self-closed svg holds nothing, so it must not open a block that runs to a later closing tag.
+  body = body.replace(SELF_CLOSED_SVG, '<svg/>')
+    .replace(/<(noscript|svg(?!\/>))\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
   // Read the title only after comments and scripts are gone, and before <head> is dropped.
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
   body = body.replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, ' ');
@@ -174,7 +192,10 @@ export function pageText(html: string): { title: string | null; text: string } {
   let preMarker = '\u0000ECHO_PRE_';
   while (body.includes(preMarker)) preMarker += '_';
   body = body.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre\s*>/gi, (_match, content: string) => {
-    const index = preformatted.push(decode(content.replace(REMAINING_TAG, '').replace(/\r\n?/g, '\n'))) - 1;
+    // A line tag becomes a whole \r\n, so a lone \r before it stays a line break of its own.
+    const lines = content.replace(REMAINING_TAG, tag => PRE_LINE_TAG.test(tag) ? '\r\n' : '')
+      .replace(/\r\n?/g, '\n');
+    const index = preformatted.push(decode(lines)) - 1;
     return `\n${preMarker}${index}\u0000\n`;
   });
   body = body.replace(/<(?:br|hr)\b[^>]*\/?>/gi, '\n').replace(/<\/?(?:p|div|li|ul|ol|h[1-6]|tr|td|th|table|section|article|header|footer|nav|blockquote|pre|dd|dt|dl|figure|figcaption|main|aside)\b[^>]*>/gi, '\n');
@@ -192,6 +213,38 @@ export function pageText(html: string): { title: string | null; text: string } {
     .replace(preToken, (_match, index: string) => preformatted[Number(index)]);
   return { title: title ? decode(title[1]).replace(/\s+/g, ' ').trim().slice(0, 300) || null : null, text };
 }
+// A body the transport cut off ends with a flush, which gives out what it holds instead of an error.
+const decompressor = (encoding: string | undefined, cut: boolean) => {
+  const zlibEnd = { finishFlush: cut ? constants.Z_SYNC_FLUSH : undefined };
+  const brotliEnd = { finishFlush: cut ? constants.BROTLI_OPERATION_FLUSH : undefined };
+  switch (encoding?.trim().toLowerCase()) {
+    case 'gzip': return createGunzip(zlibEnd);
+    case 'deflate': return createInflate(zlibEnd);
+    case 'br': return createBrotliDecompress(brotliEnd);
+    default: return undefined;
+  }
+};
+/** The body without its Content-Encoding; decompression stops once it passes FETCH_MAX_BYTES. */
+const plainBody = async (response: FetchResponse): Promise<{ body: Buffer; truncated: boolean }> => {
+  const { headers, body, truncated } = response;
+  const stream = body.length ? decompressor(headers['content-encoding'], truncated) : undefined;
+  if (!stream) return { body, truncated };
+  const chunks: Buffer[] = []; let size = 0;
+  try {
+    stream.end(body);
+    for await (const chunk of stream) {
+      chunks.push(chunk); size += chunk.length;
+      if (size > FETCH_MAX_BYTES) break;
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.slice(0, 120) : 'invalid data';
+    throw new Error(`The page could not be decompressed (${reason})`);
+  }
+  return {
+    body: Buffer.concat(chunks).subarray(0, FETCH_MAX_BYTES),
+    truncated: truncated || size > FETCH_MAX_BYTES,
+  };
+};
 export const webFetch: ToolModule = {
   spec: {
     name: 'web_fetch', family: 'web', cacheTtlMs: 60 * 60 * 1000,
@@ -215,20 +268,30 @@ export const webFetch: ToolModule = {
       }
       if (response.status !== 200) throw new Error(`Web page returned HTTP ${response.status}`);
       const contentType = response.headers['content-type'] ?? 'application/octet-stream';
-      if (!TEXT_TYPES.test(contentType)) throw new ToolRefused(`This page is a binary download (${contentType.split(';')[0].slice(0, 80)}); only text, HTML, JSON and XML can be read`);
-      if (response.body.includes(0)) throw new ToolRefused('This page is binary content; only text can be read');
-      const html = /html/i.test(contentType) || /^\s*<(?:!doctype|html)/i.test(response.body.toString('latin1'));
+      const structured = STRUCTURED_TYPE.test(contentType);
+      if (!structured && !TEXT_TYPES.test(contentType)) {
+        const type = contentType.split(';')[0].slice(0, 80);
+        throw new ToolRefused(`This page is a binary download (${type}); `
+          + 'only text, HTML, JSON and XML can be read');
+      }
+      const { body, truncated } = await plainBody(response);
+      if (body.includes(0)) {
+        throw new ToolRefused('This page is binary content; only text can be read');
+      }
+      const html = (!structured && /html/i.test(contentType))
+        || /^\s*<(?:!doctype|html)/i.test(body.toString('latin1'));
       // As in a browser, a UTF-8 byte-order mark wins over the header and every declaration.
-      const marked = response.body.subarray(0, 3).equals(UTF8_MARK) ? 'utf-8' : undefined;
+      const marked = body.subarray(0, 3).equals(UTF8_MARK) ? 'utf-8' : undefined;
       const named = marked ?? charsetFrom(contentType)
-        ?? (html ? declaredCharset(htmlCharset(response.body)) : undefined);
+        ?? (html ? declaredCharset(htmlCharset(body)) : undefined);
       const xml = !html && XML_TYPE.test(contentType);
-      const charset = supportedCharset(named) ?? (xml ? xmlCharset(response.body) : undefined);
-      const raw = new TextDecoder(charset ?? 'utf-8').decode(response.body);
+      const charset = supportedCharset(named) ?? (xml ? xmlCharset(body) : undefined);
+      const raw = new TextDecoder(charset ?? 'utf-8').decode(body);
       const page = html ? pageText(raw) : { title: null, text: raw.replace(/\r\n?/g, '\n') };
       return {
         ok: true, url: url.toString(), requested_url: requested, redirects: hop, http_status: 200, content_type: contentType.split(';')[0].trim().slice(0, 80),
-        title: page.title, text: clip(page.text, TEXT_MAX), fetched_at: stamp(env.now), bytes: response.body.length, truncated: response.truncated || page.text.length > TEXT_MAX,
+        title: page.title, text: clip(page.text, TEXT_MAX), fetched_at: stamp(env.now),
+        bytes: response.body.length, truncated: truncated || page.text.length > TEXT_MAX,
         sha256: createHash('sha256').update(response.body).digest('hex'), javascript_executed: false,
       };
     }

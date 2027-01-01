@@ -44,6 +44,16 @@ const LIBRARY_ID=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const JOB_ID=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const SECRET_KEY=/^(bytes|base64|b64|data|content|token|access_token|api_key|apikey|secret|password|authorization|credential|credentials|lease|cookie)$/i;
 const SECRET_TEXT=/data:[a-z]+\/[a-z0-9.+-]+;base64,|\bsk-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/;
+/** Shapes that `redact` hides too. Stripe and Slack tokens do not start inside a word, as in task_test_, but may directly follow an
+ *  escaped line break or tab. A private key counts only as a whole block, so naming its header is fine. */
+const TOKEN_OR_KEY_TEXT:readonly RegExp[]=[
+ /github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}/,
+ /(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))sk_(?:live|test)_[A-Za-z0-9]{16}/,
+ /(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))xox[abopsr]-[A-Za-z0-9-]{10}/,
+ /-----BEGIN [^-]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [^-]*PRIVATE KEY\1-----/,
+];
+const hasCredential=(value:string)=>
+ SECRET_TEXT.test(value)||TOKEN_OR_KEY_TEXT.some(shape=>shape.test(value));
 /** A run of 400+ base64-alphabet characters is treated as raw bytes when it mixes character classes (real base64 and hex always do);
  *  one repeated character is just an over-long field and gets its own length message. */
 const BYTES_RUN=/[A-Za-z0-9+/]{400,}={0,2}/g;
@@ -100,16 +110,24 @@ export function videoMaxSteps(shots:number):number{return Math.min(VIDEO_MAX_STE
 export function videoFrames(seconds:number):number{return Math.max(1,Math.round(seconds*VIDEO_FPS/4))*4+1;}
 function refuseSecrets(value:unknown,depth=0):void{
  if(depth>8)fail('Video request is nested too deeply');
- if(typeof value==='string'){if(SECRET_TEXT.test(value)||looksLikeBytes(value))fail('Refusing credentials or raw bytes: pass library, upload or artifact ids only');return;}
+ if(typeof value==='string'){
+  if(hasCredential(value)||looksLikeBytes(value))
+   fail('Refusing credentials or raw bytes: pass library, upload or artifact ids only');
+  return;
+ }
  if(Array.isArray(value)){for(const item of value)refuseSecrets(item,depth+1);return;}
  if(isObj(value))for(const [key,item] of Object.entries(value)){
   if(SECRET_KEY.test(key))fail('Refusing credentials or raw bytes: pass library, upload or artifact ids only');
   refuseSecrets(item,depth+1);
  }
 }
+/** Latin letters and digits make the slug. Text in another script leaves nothing to keep, so it gets a
+ *  stable digest of the whole text instead; text without any letter or digit stays `untitled`. */
 export function videoSlug(value:string):string{
  const slug=value.normalize('NFKD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,VIDEO_LIMITS.name).replace(/-+$/g,'');
- return slug||'untitled';
+ if(slug)return slug;
+ if(!/[\p{L}\p{N}]/u.test(value))return 'untitled';
+ return 'title-'+createHash('sha256').update(value.normalize('NFC')).digest('hex').slice(0,16);
 }
 function parseText(value:unknown,what:string,max:number,required:boolean):string{
  if(value===undefined||value===null||value===''){if(required)fail(what+' is required');return '';}
@@ -379,13 +397,16 @@ function paramsFor(shot:VideoShot,plan:VideoPlan):string{
  if(shot.generation.image_job_id)p.push('image_job_id '+shot.generation.image_job_id);
  return p.join(', ');
 }
+function wholeCharacters(value:string,max:number):string{
+ return value.slice(0,max).replace(/[\uD800-\uDBFF]$/,'');
+}
 /** The agent instruction carries the whole storyboard. Prompts and voice-overs are shortened before the brief, and the plan says
  * which shots or, only as a last resort, the brief were shortened; nothing else is cut. */
 export function videoInstruction(plan:VideoPlan):{instruction:string;shortened:string[];briefShortened:boolean}{
  const head=['You are '+plan.name+', an Echo video producer. Produce the storyboard below, shot by shot, in order.',
   'Rules: pass library, upload and artifact ids only. Never request or handle credentials, tokens, leases, raw bytes or base64 (never set return_b64 or force_video). If a capability is unavailable or refuses, stop that step, name the capability and its reason, and continue with the next shot. Never substitute another provider or capability.',
   'Brief: ','Style: '+(plan.style||'(none)')+'. Aspect '+plan.aspect+' at '+plan.resolution.width+'x'+plan.resolution.height+', '+plan.fps+' fps.',
-  'Inputs: '+(plan.inputs.map(i=>i.id+' ('+i.kind+(i.name?', '+i.name.replace(/\s+/g,' ').slice(0,60):'')+')').join('; ')||'(none)')+'.'];
+  'Inputs: '+(plan.inputs.map(i=>i.id+' ('+i.kind+(i.name?', '+wholeCharacters(i.name.replace(/\s+/g,' '),60):'')+')').join('; ')||'(none)')+'.'];
  const tail:string[]=[];
  const poller=plan.steps.find(s=>s.kind==='poll'&&s.capability)?.capability??null;
  if(poller)tail.push('Order of work (at most '+plan.max_steps+' steps in total, one capability call per step; keep the last step for the final answer): 1) submit every generated shot in shot order with wait false and note its job_id; 2) narrate the voice-over lines; 3) check each job once with '+poller+' in shot order, then re-check only the jobs still running while checks remain ('+plan.estimate.status_checks+' checks in total); '+(plan.stitch.capability?'4) stitch once every shot is done (skip the stitch if any shot is still rendering or failed); 5) deliver.':'4) deliver.')+' Never wait in a loop and never resubmit a shot: a shot still rendering when the checks run out is delivered as "still rendering" with its job_id.');
@@ -396,7 +417,7 @@ export function videoInstruction(plan:VideoPlan):{instruction:string;shortened:s
   'Deliver: a final answer listing, in shot order, each shot id with its state (done, still rendering or failed), its job id and output path (or the clip id used as-is), each narration audio reference, and every failed step with its capability and reason.');
  // `budget` is the per-shot character allowance shared by the prompt and the voice-over (null = no shortening).
  // A shot with a voice-over gives it at most 40% of the allowance; each field keeps at least 40 characters.
- const clip=(value:string,max:number)=>value.length>max?value.slice(0,Math.max(40,max))+'…':value;
+ const clip=(value:string,max:number)=>value.length>max?wholeCharacters(value,Math.max(40,max))+'…':value;
  const lines=(budget:number|null)=>plan.shots.map(s=>{
   const prompt=s.prompt.replace(/\s+/g,' '),voice=(s.voiceover??'').replace(/\s+/g,' ');
   const voiceBudget=budget===null||!voice?null:Math.max(40,Math.floor(budget*0.4));
@@ -424,8 +445,8 @@ export function videoInstruction(plan:VideoPlan):{instruction:string;shortened:s
     const middle=Math.ceil((low+high+1)/2);
     if(fits(normalizedBrief.slice(0,middle),minimumBudget))low=middle;else high=middle-1;
    }
-   briefForInstruction=normalizedBrief.slice(0,low);
-   if(briefForInstruction.length<normalizedBrief.length)briefForInstruction=normalizedBrief.slice(0,Math.max(0,low-1))+'…';
+   while(low>0&&!fits(wholeCharacters(normalizedBrief,low)+'…',minimumBudget))low--;
+   briefForInstruction=wholeCharacters(normalizedBrief,low)+'…';
    if(!fits(briefForInstruction,minimumBudget))fail('This storyboard is too long for one agent instruction ('+render(briefForInstruction,minimumBudget).length+' characters, limit '+VIDEO_LIMITS.instruction+') even after shortening the brief, prompts and voice-overs. Nothing was created.');
    shotBudget=minimumBudget;
   }

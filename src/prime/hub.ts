@@ -74,13 +74,40 @@ export interface PrimeOptions {
 export function object(v:unknown):Json{return v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Json:{};}
 class Refused extends Error {}
 function limited(v:unknown,max=131072){const s=JSON.stringify(v);if(!s||Buffer.byteLength(s)>max)throw new Refused('Payload exceeds bounded limit');return s;}
+/** The text `message` of an error object, never its other fields; undefined when it is blank or not text. */
+function messageOf(error:unknown):string|undefined {
+ const {message}=object(error);
+ return typeof message==='string'&&message.trim()!==''?message:undefined;
+}
 function failure(v:Json):never {
- const detail=typeof v.required==='string'?'Scope required: '+v.required:typeof v.error==='string'?v.error:typeof v.reason==='string'?v.reason:'Owner refused the request';
+ const message=messageOf(v.error);
+ let detail='Owner refused the request';
+ if(typeof v.required==='string')detail='Scope required: '+v.required+(message?'; '+message:'');
+ else if(typeof v.error==='string')detail=v.error;
+ else if(message)detail=message;
+ else if(typeof v.reason==='string')detail=v.reason;
  throw new Refused(redact(detail).slice(0,600));
+}
+/** A refused answer says why in its JSON body (top level or `detail`), else in its own fields.
+ * A body that is not a JSON object is never shown. */
+function refuse(v:Json):never {
+ const text=(f:unknown):f is string=>typeof f==='string'&&f.trim()!=='';
+ let parsed:unknown=v.body;
+ if(typeof parsed==='string'){try{parsed=JSON.parse(parsed);}catch{parsed=undefined;}}
+ const body=object(parsed),detail=object(body.detail);
+ const scope=[v.required,body.required,detail.required].find(text);
+ const why=[body.detail,detail.error,messageOf(detail.error),detail.reason,
+  body.error,messageOf(body.error),body.reason].filter(text);
+ const message=messageOf(v.error);
+ if(scope!==undefined)why.unshift('Scope required: '+scope);
+ if(message!==undefined)why.push(message);
+ else if(scope===undefined)why.push(...[text(v.error)?v.error:v.reason].filter(text));
+ failure(why.length?{error:[...new Set(why)].join('; ')}:{});
 }
 /** An MCP tool error says why in its own field, else in its first text block (a JSON refusal or a plain sentence). */
 function toolError(v:Json):never {
- if([v.required,v.error,v.reason].some(f=>typeof f==='string')||!Array.isArray(v.content))failure(v);
+ const own=[v.required,v.error,messageOf(v.error),v.reason];
+ if(own.some(f=>typeof f==='string')||!Array.isArray(v.content))failure(v);
  const text=object(v.content.find(b=>object(b).type==='text')).text;
  if(typeof text!=='string'||!text.trim())failure(v);
  let parsed:unknown;
@@ -105,16 +132,17 @@ export function unwrap(value:unknown):unknown {
    // the message still passes the refusal checks below.
    if(!decoded||object(parsed)===parsed){v=object(parsed);decoded=true;continue;}
   }
+  // Only an object sdk_result is a further envelope; a text or list one stays in the answer that holds it.
+  const sdk=object(v.sdk_result);
   if(v.ok===false||v.success===false||['denied','gated','blocked'].includes(String(v.verdict))){
-   if(v.required)failure(v);
-   if(v.sdk_result!==null&&typeof v.sdk_result==='object'&&!Array.isArray(v.sdk_result)){v=v.sdk_result as Json;continue;}
-   if(typeof v.body==='string'){try{const b=object(JSON.parse(v.body));failure(object(b.detail??b));}catch(e){if(e instanceof Refused)throw e;}}
-   failure(v);
+   if(v.required)refuse(v);
+   if(sdk===v.sdk_result){v=sdk;continue;}
+   refuse(v);
   }
-  if(v.sdk_result!==null&&typeof v.sdk_result==='object'&&!Array.isArray(v.sdk_result)){v=v.sdk_result as Json;continue;}
-  if(v.status==='error'||v.status==='failed')failure(v);
+  if(sdk===v.sdk_result){v=sdk;continue;}
+  if(v.status==='error'||v.status==='failed')refuse(v);
   if(typeof v.status_code==='number'){
-   if(v.status_code<200||v.status_code>=300)failure(v);
+   if(v.status_code<200||v.status_code>=300)refuse(v);
    let body:unknown=v.body;
    if(typeof body==='string'){
     const bytes=Buffer.byteLength(body);
@@ -538,7 +566,10 @@ export class PrimeHub {
    return;
   }
   if(!/music_generation\./.test(name))return;
-  const ms=Number(args.music_length_ms);
+  // Number() turns null and blank text into 0, but there no length was chosen: the model picks it, as with a missing field.
+  const raw=args.music_length_ms;
+  const chosen=typeof raw==='number'||(typeof raw==='string'&&raw.trim()!=='');
+  const ms=chosen?Number(raw):NaN;
   if(!Number.isFinite(ms)||ms>INLINE_MUSIC_MAX_MS)throw new Refused('This Prime has no media.localRoots directory for ElevenLabs to save the track into, so the audio would come back inline, and a track '+(Number.isFinite(ms)?'of '+Math.round(ms/1000)+' s':'whose length the model picks')+' can exceed the 1 MiB SDK bridge bound (only '+INLINE_MUSIC_MAX_MS/1000+' s fit). Set a length of '+INLINE_MUSIC_MAX_MS/1000+' s or less, or add media.localRoots to the Prime config.');
  }
  /** The server-side gate for adult briefs, whichever way the request was made (Auto pick, a manual pick, edited JSON): an adult

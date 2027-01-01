@@ -339,7 +339,9 @@ export class MediaCollector {
   if(config.origins.some(o=>parsedOrigin(o.origin)===url.origin))return url;
   if(mapped&&url.port){
    const home=new URL(mapped.origin);
-   if(url.protocol===home.protocol&&url.port===home.port&&INTERNAL_IP.test(url.hostname))return new URL(url.pathname+url.search,mapped.origin);
+   // Joined as text: resolved as a reference, a path that starts with two slashes would name a host.
+   if(url.protocol===home.protocol&&url.port===home.port&&INTERNAL_IP.test(url.hostname))
+    return new URL(home.origin+url.pathname+url.search);
   }
   if(url.protocol==='http:')throw new MediaCollectError('the result link '+url.origin+' is not an internal origin named in media.origins');
   if(url.protocol!=='https:')throw new MediaCollectError('the result link scheme '+url.protocol+' is refused');

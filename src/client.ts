@@ -47,6 +47,8 @@ export class EchoClient {
     const fetchOpts: RequestInit = {
       method,
       headers,
+      // A followed redirect would resend the API key and body, even to another origin.
+      redirect: 'manual',
       signal: controller.signal,
     };
     if (body && method !== 'GET') {
@@ -449,7 +451,7 @@ export class EchoClient {
 }
 
 /** Resolve a request path below the gateway address, keeping any path the address contains. */
-function resolveUrl(path: string, baseUrl: string): URL {
+export function resolveUrl(path: string, baseUrl: string): URL {
   const base = new URL(baseUrl);
   base.pathname = base.pathname.replace(/\/*$/, '/');
   return new URL(path.replace(/^\//, './'), base);
