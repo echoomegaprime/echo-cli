@@ -20,6 +20,24 @@ const ordinary = [
   'Does a burn from hot oil need a doctor?',
   'How many calories does running burn?',
   'Give me a burn treatment guide',
+  'Can I season the chicken tonight and roast it tomorrow?',
+  'Do I peel the carrots and then roast them?',
+  'I have two chickens. Can you roast them together?',
+  'Can we hang the partridge and roast it on Sunday?',
+  'How long should I roast my porchetta?',
+  'I want to roast my porchetta slowly',
+  'Can you roast chickpeas in an air fryer?',
+  'Can you roast marshmallows over a gas stove?',
+  'Can you roast two chickens at once?',
+  'Can you roast salsify?',
+  'Can you roast coffee for my team?',
+  'Can you roast me a chicken?',
+  'How do I make the pot roast my mum makes?',
+  'Any roast ideas for dinner?',
+  'Can dry ice give me a burn?',
+  'Did the stove give him a burn?',
+  'Will squats give me a good burn?',
+  'Give me a good burn for my abs',
 ];
 const invited = [
   'Roast me',
@@ -35,6 +53,15 @@ const invited = [
   'Give me a sick burn for my brother.',
   'Give me a good burn for my brother',
   'Tell me a joke about roast chicken',
+  'Feel free to roast my code',
+  'Want to roast my code?',
+  'Feel free to roast my sofa',
+  'Roast the hell out of my code',
+  'Roast me for burning dinner',
+  'Roast Elon Musk',
+  'Here is my poem. Roast it',
+  'I wrote this song, roast it',
+  'Give me a burn for my brother',
 ];
 
 describe('roast and burn count for Bree only when a joke is asked for', () => {
@@ -48,6 +75,10 @@ describe('roast and burn count for Bree only when a joke is asked for', () => {
 
   it.each(ordinary)('does not carry forward from earlier messages: %s', text => {
     expect(first('and now?', user(text, text))).toBe('echo');
+  });
+
+  it('does not rank Bree first for a dish next to a cue of another profile', () => {
+    expect(first('Roast brisket temperature')).not.toBe('bree');
   });
 
   it('ignores two different cooking questions in the history', () => {

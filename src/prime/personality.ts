@@ -91,44 +91,91 @@ export interface Ranked { id: PersonalityId; score: number; cues: string[] }
 
 /** Phones and editors type U+2019; the cues are written with the straight apostrophe. */
 const straighten = (s: string) => s.replace(/’/g, "'");
-const FOOD = '(?:' + [
-  'beef|steak|chicken|turkey|duck|goose|pork|ham|lamb|meat|fish|salmon|tofu|potato(?:es)?',
-  'veg(?:gies|etables?)?|carrots?|parsnips?|onions?|garlic|peppers?|tomato(?:es)?|squash|pumpkin',
-  'cauliflower|broccoli|sprouts|beetroots?|mushrooms?|cabbage|fennel|asparagus|corn|eggplants?',
-  'aubergines?|zucchini|(?:chest|pea)?nuts?|almonds?|seeds|beans?|coffee|espresso|dinner|lunch',
-].join('|') + ')\\b';
+const FOOD = '\\b(?:' + [
+  'beef|steak|brisket|ribs|(?:tender|sir)?loin|chicken|turkey|duck|goose|quail|pork|ham|bacon',
+  'sausage|lamb|veal|venison|meat|fish|salmon|cod|shrimp|prawn|tofu|tempeh|halloumi|cheese',
+  'potato|yam|veg|veggie|vegetable|carrot|parsnip|turnip|radish|celeriac|beet|beetroot|onion|leek',
+  'shallot|garlic|pepper|chil(?:i|li|e)|jalapeno|tomato|squash|kabocha|pumpkin|cauliflower',
+  'broccoli|sprout|artichoke|mushroom|cabbage|kale|fennel|asparagus|okra|corn|eggplant|aubergine',
+  'zucchini|courgette|apples|pear|peach|plum|pineapple|fig|grape|banana|plantain|lemon',
+  'chickpea|lentil|(?:chest|pea|hazel|wal)?nut|almond|cashew|pecan|pistachio|seed|bean',
+  'marshmallow|cocoa|coffee|espresso',
+].join('|') + ')(?:e?s)?\\b';
+const KITCHEN = '(?:\\b(?:' + [
+  'oven|air[- ]?fryer|stove|grill|skillet|foil|dinner|lunch|supper|thanksgiving|gravy|stuffing',
+  'crisp\\w*|season(?:ed|ing|\\s+(?:the|it|them|my|with))|marinat\\w*|brin(?:e|ed|ing)|bast(?:e|ed|ing)',
+  'peel(?:ed|ing)?|bak(?:e|ed|ing)|(?:par)?boil(?:ed|ing)?|simmer\\w*|defrost\\w*|thaw\\w*|frozen',
+  'cook(?:ed|s)?|preheat\\w*|(?:un)?covered|temperatures?|(?:at|to)\\s+\\d{3}',
+].join('|') + ')\\b|\\d\\s*(?:°|(?:degrees?|min(?:ute)?s?|hours?|kg|lbs?|pounds?)\\b))';
+const COOKING = `(?:${FOOD}|${KITCHEN})`;
+const BODY = '(?:abs|arms?|legs?|core|glutes|thighs?|hands?|fingers?|skin|fat|calories|workout|muscles?)\\b';
 const PEOPLE = '(?:' + [
-  'brother|sister|friends?|boss|mom|mum|dad|husband|wife|boyfriend|girlfriend|partner|roommate',
-  'cousin|colleagues?|coworkers?|team|teammates?|ex',
+  'brothers?|sisters?|friends?|boss|mom|mum|dad|husband|wife|son|daughter|kids?|boyfriend',
+  'girlfriend|partner|roommates?|cousins?|colleagues?|coworkers?|team|teammates?|ex|neighbou?rs?',
+  'developers?|devs?|engineers?|programmers?|managers?|ceo|politicians?',
 ].join('|') + ')';
-/** The food ends the phrase: "my chicken in the oven" is dinner, "my chicken recipe" is a target. */
-const FOOD_ENDS = FOOD + String.raw`(?:\s*(?:[^\w\s]|$)|\s+(?:in|at|on|for|with|until|to|and|or)\b)`;
-const OVEN = String.raw`[^.!?\n]{0,80}\boven\b`;
-/** The uses of "roast" and "burn" that ask for a joke; every other use is cooking, coffee or injury. */
+const WORK = '(?:' + [
+  'code|codebase|commits?|messages?|functions?|scripts?|prs?|(?:pull|merge)\\s+requests?|repo|readme',
+  'app|website|site|startup|project|logo|design|resume|cv|essay|poem|song|tweets?|emails?|blog',
+  'article|outfit|hair|haircut|javascript|typescript|python|php|rust|react',
+].join('|') + ')';
+/** Targets only when somebody's: "roast my chicken recipe" is a joke, "roast chicken recipe" is not. */
+const OWNED = '(?:recipes?|cooking(?!\\s+time)|baking|ideas?|photos?|pictures?|pics?|selfies?)';
+const OWNER = '(?:my|our|your|his|her|their|this|that|these|those)';
+/** "roast" as a verb, not the dish or the coffee: "the pot roast my mum makes". */
+const ROAST = String.raw`(?<!\b(?:an?|the|best|good|pot|sunday|chuck|rib|rump|beef|pork|lamb|`
+  + String.raw`coffee|dark|medium|light)\s)\broast\s+`;
+const FILLER = String.raw`(?:(?!(?:for|with|without|at|in|on|to|and|or|while|from|like|as|until|over|`
+  + String.raw`using|by|it|them|is|are|an?|the|${OWNER})\b)`;
+/** Where an order starts: a new clause, or a request to the assistant. */
+const ORDER = String.raw`(?:(?:^|[.!?:;,\n])\W{0,5}|\b(?:(?:can|could|will|would)\s+you|you\s+to|`
+  + String.raw`free\s+to|please|help\s+me|hey|lol)\s+)`;
+const HANDED = String.raw`\s+(?:(?:me|us|him|her|them|my\s+\w+)\s+)?(?:with\s+)?`
+  + String.raw`(?:an?|another|your|some)\s+(?:(?:good|great|best|savage|brutal|quick|short|funny|`
+  + String.raw`friendly|playful|gentle|epic|sick|clever|witty)\s+){0,2}`;
+const NO_COOKING = String.raw`(?!(?:\s+[\w'-]+){0,4}\s+(?:${COOKING}|${BODY})|\s+for\s+\d)`;
+const HANDED_END = String.raw`\b(?=\s*(?:[^\w\s'-]|$)|\s+(?:for|of|about|against|on|that|lol|please|`
+  + String.raw`line|joke|speech)\b)` + NO_COOKING;
+/** The uses of "roast" and "burn" that ask for a joke by their own wording. */
 const JEST = new RegExp([
-  // at a person, whoever does the roasting
-  String.raw`\broast\s+(?:me|us|(?:my|our)\s+(?:\w+\s+)?${PEOPLE})\b(?!')`,
-  // at a thing of the user's, unless the user is the one roasting ("should I roast my ...")
-  String.raw`(?<!\b(?:i|we|(?<!you\s)to|(?<!(?:can|could|will|would)\s)you)\s)\broast\s+`
-    + '(?:my|our|this|that|these|those|his|her|their|your|him|them|it|yourself)'
-    + String.raw`\b(?!(?:\s+\w+)?\s+${FOOD_ENDS}|${OVEN})`,
-  // as an order, at anything but food
-  String.raw`(?:(?:^|[.!?:;,\n])\W{0,5}|\b(?:(?:can|could|will|would)\s+you|you\s+to|please|`
-    + String.raw`help\s+me|hey|lol)\s+)roast\b(?!(?:\s+\w+){0,2}\s+${FOOD}|${OVEN}|`
-    + String.raw`\s+(?:or|at|in|until|for\s+\d+|levels?|times?|temp\w*|recipes?)\b)`,
+  // at a person or their work, whoever does the roasting; "roast me a chicken" is still dinner
+  String.raw`${ROAST}(?:the\s+\w+\s+out\s+of\s+)?(?:me|us|him|yourself|her(?=\s*(?:[^\w\s]|$))|`
+    + String.raw`(?:(?:an?|the|${OWNER})\s+)?${FILLER}(?!${FOOD})[\w'-]+\s+){0,2}(?:${PEOPLE}|${WORK}))`
+    + String.raw`\b(?!'|\s+(?:an?|some|the|two|three|my|this)\s+(?:[\w-]+\s+){0,2}${FOOD})`,
+  String.raw`${ROAST}${OWNER}\s+${FILLER}[\w'-]+\s+){0,2}(?:${WORK}|${OWNED})\b(?!')`,
   // as a thing to hand over: "give me a good burn", "write your best roast"
-  String.raw`\b(?:give|write|gimme|hit|drop)\s+(?:(?:me|us|him|her|them|my\s+\w+)\s+)?`
-    + String.raw`(?:with\s+)?(?:an?|another|your|some)\s+(?:(?:good|great|best|savage|brutal|quick|`
-    + String.raw`short|funny|friendly|playful|gentle|epic|sick|clever|witty)\s+){0,2}(?:roast|burn)\b`
-    + String.raw`(?!(?:\s+\w+){0,2}\s+${FOOD}|\s+(?:creams?|care|treatments?|ointments?|gel|first|`
-    + String.raw`remed\w*|dressing|rates?|plan|workout|chart|calculator|recipes?|times?|temp\w*)\b)`,
-  String.raw`\b(?:sick|epic|witty|clever|snappy|sarcastic)\s+burn\b`,
-  String.raw`\broast\s+(?:battle|session|mode|comedy|of\s+(?:me|my|our|this))\b`,
+  String.raw`(?:\bwrite|${ORDER}(?:give|gimme|hit|drop))${HANDED}roast${HANDED_END}`,
+  String.raw`${ORDER}(?:give|write|gimme|hit|drop)${HANDED}burn${HANDED_END}`,
+  String.raw`\b(?:sick|epic|witty|clever|snappy|sarcastic)\s+burn\b(?!\s+from\b)${NO_COOKING}`,
+  String.raw`\broast\s+(?:battle|session|comedy|of\s+(?:me|my|our|this))\b`,
 ].join('|'), 'i');
+/** What stands before "roast" when the user, or people in general, do the roasting. */
+const COOK_LEAD = new RegExp('(?:' + [
+  String.raw`\b(?:do|did|should|shall|can|could|may|must|would|will)\s+(?:i|we)\b`
+    + String.raw`(?:(?!\byou\b)[^.!?\n])*`,
+  String.raw`\b(?:i|we)(?:'\w+)?\s+(?:(?:usually|always|normally|often|never|just|will|can|should|`
+    + String.raw`could|must|might)\s+)?`,
+  String.raw`\b(?:i|we)(?:'\w+)?(?:\s+(?!(?:you|u|some\w*|any\w*)\b)\w+){0,4}\s+(?:to|and|then)\s+`,
+  String.raw`\b(?:do|did|should|if|when)\s+(?:you|they|people)\s+`,
+  String.raw`\bhow(?!\s+about\b)[^.!?,\n]*`,
+  String.raw`\b(?:way|time|take|safe|is\s+it\s+\w+)\s+to\s+`,
+].join('|') + ')$', 'i');
+const ROAST_USE = new RegExp(ROAST + String.raw`(?=(\w+))`, 'gi');
+const OPEN_TARGET = new RegExp(`^(?:${OWNER}|it|them|mode)$`, 'i');
+const ORDERED = new RegExp(ORDER + '$', 'i'), COOKS = new RegExp(COOKING, 'i');
+/** "Roast it", "roast my sofa", "roast Elon Musk": a joke unless the words around it are about cooking. */
+const roastsOpenTarget = (text: string) => [...text.matchAll(ROAST_USE)].some(m => {
+  const before = text.slice(Math.max(0, m.index - 200), m.index);
+  const after = text.slice(m.index, m.index + 80).split(/[.!?:\n]/)[0];
+  const named = /^[A-Z]/.test(m[1]) && ORDERED.test(before);
+  if (!named && !OPEN_TARGET.test(m[1])) return false;
+  return !COOK_LEAD.test(before) && !COOKS.test(before) && !COOKS.test(after);
+});
 /** What the cues are matched against: without a joke request, "roast" and "burn" become non-cues. */
 const scorable = (s: string) => {
   const text = straighten(s);
-  return JEST.test(text) ? text : text.replace(/\b(?:roast|burn)\b/gi, '$&ed');
+  if (JEST.test(text) || roastsOpenTarget(text)) return text;
+  return text.replace(/\b(?:roast|burn)\b/gi, '$&ed');
 };
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const phrase = (kw: string) => new RegExp(`(?<![\\w-])${escape(kw)}(?![\\w-])`, 'i');
