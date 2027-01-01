@@ -79,9 +79,10 @@ function messageOf(error:unknown):string|undefined {
  const {message}=object(error);
  return typeof message==='string'&&message.trim()!==''?message:undefined;
 }
+const UNEXPLAINED='Owner refused the request';
 function failure(v:Json):never {
  const message=messageOf(v.error);
- let detail='Owner refused the request';
+ let detail=UNEXPLAINED;
  if(typeof v.required==='string')detail='Scope required: '+v.required+(message?'; '+message:'');
  else if(typeof v.error==='string')detail=v.error;
  else if(message)detail=message;
@@ -89,8 +90,8 @@ function failure(v:Json):never {
  throw new Refused(redact(detail).slice(0,600));
 }
 /** A refused answer says why in its JSON body (top level or `detail`), else in its own fields.
- * A body that is not a JSON object is never shown. */
-function refuse(v:Json):never {
+ * A body that is not a JSON object is never shown. A required scope replaces its own text unless `all`. */
+function reasons(v:Json,all=false):string[] {
  const text=(f:unknown):f is string=>typeof f==='string'&&f.trim()!=='';
  let parsed:unknown=v.body;
  if(typeof parsed==='string'){try{parsed=JSON.parse(parsed);}catch{parsed=undefined;}}
@@ -101,8 +102,12 @@ function refuse(v:Json):never {
  const message=messageOf(v.error);
  if(scope!==undefined)why.unshift('Scope required: '+scope);
  if(message!==undefined)why.push(message);
- else if(scope===undefined)why.push(...[text(v.error)?v.error:v.reason].filter(text));
- failure(why.length?{error:[...new Set(why)].join('; ')}:{});
+ else if(all||scope===undefined)why.push(...[text(v.error)?v.error:v.reason].filter(text));
+ return [...new Set(why)];
+}
+function refuse(v:Json):never {
+ const why=reasons(v);
+ failure(why.length?{error:why.join('; ')}:{});
 }
 /** An MCP tool error says why in its own field, else in its first text block (a JSON refusal or a plain sentence). */
 function toolError(v:Json):never {
@@ -114,9 +119,32 @@ function toolError(v:Json):never {
  try{parsed=JSON.parse(text);}catch{failure({error:text});}
  failure(object(parsed)===parsed?object(parsed):{error:text});
 }
-function outcomeUnknown(detail:string){return /^(?:Payload exceeds bounded limit|SDK gate response exceeds bounded limit|SDK gate body exceeds bounded limit|SDK result exceeds bounded limit)$/.test(detail);}
-/** Decode known envelopes. Transport success is never proof of owner success. */
+/** An oversized answer, alone or followed by the reason of the refused answer around it. */
+const OVERSIZED=new RegExp('^(?:Payload|SDK gate response|SDK gate body|SDK result)'
+ +' exceeds bounded limit(?:; |$)');
+function outcomeUnknown(detail:string){return OVERSIZED.test(detail);}
+/** Decode known envelopes. Transport success is never proof of owner success.
+ * A refused answer stays refused whatever its object sdk_result says; the inner reason comes first. */
 export function unwrap(value:unknown):unknown {
+ const outer:Json[]=[];
+ let inner='';
+ try{
+  const answer=decode(value,outer);
+  if(!outer.length)return answer;
+ }catch(e){
+  if(!outer.length)throw e;
+  inner=messageOf(e)??'';
+ }
+ if(inner===UNEXPLAINED)inner='';
+ const own=[...new Set(outer.flatMap(v=>reasons(v,true)))]
+  .filter(why=>!inner.includes(why)).join('; ');
+ // Leave room for the outer reason within the bound of failure; a required scope starts the inner one.
+ if(own)inner=inner.slice(0,Math.max(300,598-own.length));
+ const why=[inner,own].filter(Boolean).join('; ');
+ failure(why?{error:why}:{});
+}
+/** The decoded answer. Refused answers around an object sdk_result are added to `outer`, nearest first. */
+function decode(value:unknown,outer:Json[]):unknown {
  let v=object(value),decoded=false;
  for(let i=0;i<8;i++){
   if(v.isError===true)toolError(v);
@@ -134,13 +162,13 @@ export function unwrap(value:unknown):unknown {
   }
   // Only an object sdk_result is a further envelope; a text or list one stays in the answer that holds it.
   const sdk=object(v.sdk_result);
-  if(v.ok===false||v.success===false||['denied','gated','blocked'].includes(String(v.verdict))){
-   if(v.required)refuse(v);
-   if(sdk===v.sdk_result){v=sdk;continue;}
-   refuse(v);
+  const refused=v.ok===false||v.success===false||v.status==='error'||v.status==='failed'
+   ||['denied','gated','blocked'].includes(String(v.verdict));
+  if(sdk===v.sdk_result){
+   if(refused)outer.unshift(v);
+   v=sdk;continue;
   }
-  if(sdk===v.sdk_result){v=sdk;continue;}
-  if(v.status==='error'||v.status==='failed')refuse(v);
+  if(refused)refuse(v);
   if(typeof v.status_code==='number'){
    if(v.status_code<200||v.status_code>=300)refuse(v);
    let body:unknown=v.body;
