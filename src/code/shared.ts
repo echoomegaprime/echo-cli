@@ -85,6 +85,20 @@ function action(value: unknown, mode: TaskMode): Action {
 function contextBytes(messages: Message[]): number {
   return messages.reduce((n,m)=>n+Buffer.byteLength(m.content),0);
 }
+/** The newest saved messages that fit the admitted limits beside the host context, in order.
+ * The current turn is always kept whole; the caller refuses it when it is too large by itself. */
+function newestThatFit(saved: Message[], turnStart: number, context: Message[]): Message[] {
+  let start = turnStart, bytes = contextBytes([...context, ...saved.slice(turnStart)]);
+  while (start > 0 && context.length + saved.length - start < 50) {
+    // A corrupt message without text is kept here, so that the caller refuses it.
+    bytes += Buffer.byteLength(String(saved[start - 1].content));
+    if (bytes > 98304) break;
+    start--;
+  }
+  // A shortened conversation starts at a user message, not at an answer without its question.
+  if (start > 0 && saved[start].role === 'assistant' && saved[start + 1]?.role === 'user') start++;
+  return saved.slice(start);
+}
 /** Puts the persona in the one leading user message, ahead of any host context already there.
  * Returns the history unchanged when the persona would not fit the admitted limits. */
 function withPersona(history: Message[], persona: Persona, hasContext: boolean): Message[] {
@@ -108,13 +122,19 @@ export async function runSharedTurn(options: SharedTurnOptions) {
   const workspaceId = hash(turn.workspace.root), sessionId = turn.sessionId;
   const contract = await call(invoke,'echo.core.coding.contract',{command:'contract'},10000,turn.signal);
   const timeoutMs = validateContract(contract,pinned);
+  let turnStart: number | undefined;
   const model: Model = { async next(messages: Message[], signal?: AbortSignal) {
     // Only runTurn's leading instruction is omitted; later system-role messages
     // indicate corrupt/untrusted history and must not cross the owner boundary.
     if (messages[0]?.role !== 'system') throw new Error('Shared coding needs the trusted turn boundary');
-    const history = messages.slice(1);
+    const saved = messages.slice(1);
+    // At the first step the prompt of this turn is the last saved message.
+    turnStart ??= saved.length - 1;
     // v1 admits user context but owns its system prompt. Keep this contract intact.
-    if(turn.systemContext)history.unshift({role:'user',content:'Host-supplied role method and untrusted continuity records; no new tools or authority:\n'+turn.systemContext.slice(0,28000)});
+    const context: Message[] = turn.systemContext ? [{ role: 'user',
+      content: 'Host-supplied role method and untrusted continuity records; ' +
+        'no new tools or authority:\n' + turn.systemContext.slice(0,28000) }] : [];
+    const history = [...context, ...newestThatFit(saved,turnStart,context)];
     if (!history.length || history.length > 50 || history.some(m => !['user','assistant'].includes(m.role) ||
         typeof m.content !== 'string' || !m.content) ||
         contextBytes(history) > 98304)
