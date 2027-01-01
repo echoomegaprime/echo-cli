@@ -55,6 +55,9 @@ const SUPPORT: Pattern[] = [
 const QUOTE_OR_CODE = /```[\s\S]*?```|`[^`\n]*`|"[^"\n]{4,}"|“[^”\n]{4,}”|^\s*>.*$/gm;
 const REPORTED_SPEECH = /\b(?:you (?:said|wrote|asked|mentioned)|the (?:model|assistant|provider|vendor|bot|reply|response|phrase|pattern|string|regex|text) (?:said|says|returned|contains?|matches|like)|for example|e\.g\.|such as|detect(?:s|ing|or|ion)?|pattern|regex|refusal)\b/i;
 
+/** "I'm not able to find/reproduce ..." reports a result; only other verbs there can be a decline. */
+const FINDING = /\bI(?:['’]m| am) not able to (?:find|reproduce|see|locate|confirm|verify)\b/gi;
+
 /** Blanks quoted or fenced spans while keeping offsets, so a quoted refusal is not counted. */
 function blankQuoted(text: string): string {
   return text.replace(QUOTE_OR_CODE, m => m.replace(/[^\n]/g, ' '));
@@ -85,7 +88,7 @@ export function detectRefusal(text: unknown): RefusalDetection {
   if (typeof text !== 'string') return { refused: false, confidence: 0, matched: [] };
   const trimmed = text.trim();
   if (!trimmed) return { refused: false, confidence: 0, matched: [] };
-  const scan = blankQuoted(trimmed);
+  const scan = blankQuoted(trimmed).replace(FINDING, m => ' '.repeat(m.length));
   const matched: string[] = [];
   const hits: Decline[] = [];
   let support = 0;
