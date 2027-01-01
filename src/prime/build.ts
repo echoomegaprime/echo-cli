@@ -526,10 +526,14 @@ export class BuildRunner {
  * From end to textEnd is the content of an element that cannot hold tags, such as a script.
  */
 function *htmlTags(html:string) {
- const markup=/<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<[!?/][^>]*|<([a-z][^\s/>]*)/gi;
+ const markup=
+  /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<([a-z][^\s/>]*)|<\/([a-z][^\s/>]*)[^>]*|<[!?/][^>]*/gi;
  const attribute=
   /[\s/]*(?:>|([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|["'][\s\S]*|([^\s>]+)))?)/y;
+ const open:string[]=[]; // Inline images and formulas, and the parts of them that hold HTML again.
  for(let found=markup.exec(html);found;found=markup.exec(html)) {
+  const opened=found[2]?open.lastIndexOf(found[2].toLowerCase()):-1;
+  if(opened>=0)open.length=opened;
   if(!found[1])continue;
   const name=found[1].toLowerCase(),unquoted:{name:string;value:string;start:number}[]=[];
   const attributes=new Map<string,string>();
@@ -543,7 +547,12 @@ function *htmlTags(html:string) {
   if(!part)return; // The page ends inside this tag, so a browser drops it.
   const end=attribute.lastIndex;
   let textEnd=end;
-  if(/^(?:script|style|textarea|title|xmp|iframe|noembed|noframes)$/.test(name)) {
+  // Only inside svg or math does a browser take a self-closing tag as an empty element.
+  const foreign=/^(?:svg|math)$/.test(open[open.length-1]??''),closed=part[0].endsWith('/>');
+  if(!closed&&(foreign?/^(?:svg|math|foreignobject|desc)$/:/^(?:svg|math)$/).test(name))
+   open.push(name);
+  if(!(foreign&&closed)
+   &&/^(?:script|style|textarea|title|xmp|iframe|noembed|noframes)$/.test(name)) {
    const close=new RegExp('</'+name+'(?=[\\s/>])','gi');close.lastIndex=end;
    textEnd=close.exec(html)?.index??html.length;
   }

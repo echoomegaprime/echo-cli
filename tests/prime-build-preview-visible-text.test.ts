@@ -25,6 +25,11 @@ describe('preview visible text',()=>{
   '<code>\'/api/items\'</code>',
   '<ul><li>GET `/api/items`</li><li>GET "/api/users"</li></ul>',
   '<p>1 < 2 and "/help"</p>',
+  '<svg><title>About "/help"</title><style/><script/></svg><p>Press "/" to search</p>',
+  '<svg><style/><text>"/help"</text></svg><style>p{}</style><p>After "/style"</p>',
+  '<svg><path/></svg><textarea/><a href="/next">Next</a></textarea>',
+  '<svg/><textarea/><a href="/next">Next</a></textarea>',
+  '<svg><foreignObject><textarea/><a href="/next">Next</a></textarea></foreignObject></svg>',
   '<script>let a=1;</script><p>After "/script"</p><style>p{}</style><p>After "/style"</p>'
  ])('keeps the text of %s',async content=>{
   const html=await preview('<!doctype html><a href="/first">First</a>'+content);
@@ -49,6 +54,27 @@ describe('preview visible text',()=>{
    '<script>if(1<2)fetch("'+base+'api/items");</script>'
   ],
   ['<style>p{background:url(/x.png)}</style>','<style>p{background:url('+base+'x.png)}</style>'],
+  [
+   '<svg><title/><path d="M0 0"/></svg><a href="/next">Next</a><script src="/app.js"></script>',
+   '<svg><title/><path d="M0 0"/></svg><a href="'+base+'next">Next</a>'
+    +'<script src="'+base+'app.js"></script>'
+  ],
+  [
+   '<svg><title/><a href="/next">"/next"</a></svg><svg><title>"/t"</title></svg>',
+   '<svg><title/><a href="'+base+'next">"/next"</a></svg><svg><title>"/t"</title></svg>'
+  ],
+  [
+   '<svg><desc>"/d"</desc><title /><image href="/a.png"/></svg>',
+   '<svg><desc>"/d"</desc><title /><image href="'+base+'a.png"/></svg>'
+  ],
+  [
+   '<math><style/><mi>"/m"</mi></math><a href="/next">Next</a>',
+   '<math><style/><mi>"/m"</mi></math><a href="'+base+'next">Next</a>'
+  ],
+  [
+   '<svg><script href="/a.js"/><style>p{background:url(/x.png)}</style></svg>',
+   '<svg><script href="'+base+'a.js"/><style>p{background:url('+base+'x.png)}</style></svg>'
+  ],
   [
    '<p style="background:url(/x.png)">url(/x.png)</p>',
    '<p style="background:url('+base+'x.png)">url(/x.png)</p>'
