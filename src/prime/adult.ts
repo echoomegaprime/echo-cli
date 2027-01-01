@@ -24,6 +24,9 @@
  * voices, backends...). The arguments are scanned wherever the brief sits (`prompt`, `input.prompt`, `items[].text`...)
  * except a negative prompt, which names what to avoid, and model/backend/sampler identifiers, which the router looks up by name.
  *
+ * Tag-style briefs join words with underscores (`completely_nude`, `17_year_old`). Every check reads the text as typed and
+ * again with the underscores opened, so a term is found either way and a typed `@jo_smith` still counts.
+ *
  * `markers` is the test-only seam: literal strings that count as an adult brief. Production never supplies any.
  */
 export const ROUTER_CAPS=/^echo\.media\.(?:image|video)_generate$/;
@@ -47,6 +50,9 @@ const SEXUAL_TERMS=[
  'intercourse','masturbat\\w*','hentai','ecchi','lewd','smut','xxx','x-?rated','rule ?34','r-?18','onlyfans','incest\\w*','rap(?:e|ed|es|ing|ist)','bestiality|zoophil\\w*','molest\\w*',
 ];
 const SEXUAL=new RegExp('\\b(?:'+SEXUAL_TERMS.join('|')+')\\b','gi');
+// The terms spelled with a hyphen of their own ("g-string", "x-rated"), for text whose underscores stand for hyphens.
+const HYPHEN_TERMS=SEXUAL_TERMS.filter(t=>t.includes('-?'));
+const SEXUAL_HYPHENS=new RegExp('\\b(?:'+HYPHEN_TERMS.join('|')+')\\b','gi');
 // Neutral contexts of the words above, removed before matching: a diploma, a novel, a roast dinner, a bird.
 const NOT_SEXUAL=/\b(?:(?:(?:summa|magna|maxima)\s+)?cum\s+laude|(?:chicken|turkey|duck|goose|poultry|quail|pheasant|pigeon)\s+breasts|moby[- ]dick|dick\s+(?:tracy|cheney|van dyke|whittington)|(?:blue|great|coal|marsh|willow|crested|long-tailed|bearded)\s+tits|cock[- ]?a[- ]?doodle[- ]?doo|cock(?:'s)?[- ]?crow\w*)\b/gi;
 /** One example of every term family above, inflections included. A test walks this list, so a family cannot lose its pattern
@@ -109,8 +115,14 @@ export const DENIED_NAMES:readonly string[]=[
  'britney spears','angelina jolie','natalie portman','keira knightley','ana de armas','florence pugh','elon musk','donald trump','joe biden','barack obama','michelle obama','vladimir putin',
  'kamala harris','hillary clinton','jeff bezos','mark zuckerberg','elon','aoc','ocasio-cortez','trump','biden','obama','putin','zelensky','bezos','zuckerberg',
 ];
-const DENIED=new RegExp('\\b(?:'+DENIED_NAMES.map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/ /g,'\\s+')).join('|')+')\\b','i');
+// A hyphen in a listed name also matches a space, so "anya_taylor_joy" is found once its underscores are opened.
+const namePattern=(n:string):string=>
+ n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/ /g,'\\s+').replace(/-/g,'[- ]');
+const DENIED=new RegExp('\\b(?:'+DENIED_NAMES.map(namePattern).join('|')+')\\b','i');
 const MAX_TEXT=50000;
+/** The text as typed, with its underscores as spaces, and with its underscores as hyphens. */
+const underscoreReadings=(text:string):string[]=>
+ [text,text.replace(/_+/g,' '),text.replace(/_+/g,'-')];
 const AUDIO=new Set(['voice','music','sfx']);
 const AUDIO_LABEL:Record<string,string>={voice:'voice',music:'music',sfx:'sound-effect'};
 
@@ -122,7 +134,14 @@ export function classifyAdult(text:string,options:{markers?:readonly string[]}={
  if(typeof text!=='string'||!text)return {adult:false,signals:[]};
  const body=text.slice(0,MAX_TEXT).normalize('NFD').replace(/\p{M}/gu,'');
  if(options.markers?.some(m=>m&&body.includes(m)))return {adult:true,signals:['marker']};
- const hits=[...new Set([...body.replace(NOT_SEXUAL,' ').matchAll(SEXUAL)].map(m=>m[0].toLowerCase()))];
+ const [typed,spaced,hyphened]=underscoreReadings(body);
+ // The neutral phrases are written with spaces, so the hyphen reading is only asked for the hyphenated terms.
+ const found=[
+  ...typed.replace(NOT_SEXUAL,' ').matchAll(SEXUAL),
+  ...spaced.replace(NOT_SEXUAL,' ').matchAll(SEXUAL),
+  ...hyphened.matchAll(SEXUAL_HYPHENS),
+ ];
+ const hits=[...new Set(found.map(m=>m[0].toLowerCase()))];
  return hits.length?{adult:true,signals:hits.slice(0,5).map(h=>'keyword:'+h)}:{adult:false,signals:[]};
 }
 /** The fields a request carries to be an adult request the router accepts, pinned to TEMPER. `style` is the user's choice. */
@@ -205,9 +224,11 @@ export function adultPolicy(input:{text:string;flagged?:boolean;fictional?:boole
  const flagged=input.flagged===true,detected=input.kind!=='other'&&classifyAdult(input.text,{markers:input.markers}).adult;
  if(!flagged&&!detected)return {adult:false,flagged:false,detected:false};
  // Accents are folded away so "Beyoncé" meets the deny-list and an accented spelling is not a way round the checks below.
- const base={adult:true,flagged,detected},text=typeof input.text==='string'?input.text.slice(0,MAX_TEXT).normalize('NFD').replace(/\p{M}/gu,''):'';
- if(hasMinor(text))return {...base,refusal:refuse('minor',REFUSALS.minor)};
- if(LIKENESS.test(text)||NAMED.test(text)||DENIED.test(text))return {...base,refusal:refuse('real_person',REFUSALS.real_person)};
+ const base={adult:true,flagged,detected},brief=typeof input.text==='string'?input.text:'';
+ const readings=underscoreReadings(brief.slice(0,MAX_TEXT).normalize('NFD').replace(/\p{M}/gu,''));
+ if(readings.some(text=>hasMinor(text)))return {...base,refusal:refuse('minor',REFUSALS.minor)};
+ if(readings.some(text=>LIKENESS.test(text)||NAMED.test(text)||DENIED.test(text)))
+  return {...base,refusal:refuse('real_person',REFUSALS.real_person)};
  if(input.kind!==undefined&&AUDIO.has(input.kind))return {...base,refusal:refuse('no_on_prem_tool',noOnPremTool(input.kind,input.capability))};
  if(input.capability!==undefined&&!isRouterCap(input.capability))return {...base,refusal:refuse('not_on_prem',notOnPrem(input.capability))};
  if(!flagged)return {...base,refusal:refuse('needs_adult_mode',REFUSALS.needs_adult_mode)};
