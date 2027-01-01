@@ -129,6 +129,13 @@ const ATTRIBUTE_VALUE = /=\s*(?:"[^">]*"|'[^'>]*'|[^\s"'<>]+(?=[\s>]))/.source;
 const REMAINING_TAG = new RegExp(
   `</?[a-z][^>]{0,2000}>|<![^>]{0,2000}>|<\\?[^>]{0,2000}>|<[a-z](?:[^<>"'=]|${ATTRIBUTE_VALUE}){0,1000}(?:=\\s*["'][^>]{0,1000})?>`, 'gi',
 );
+// A complete opening tag, read as in a browser: a > inside a quoted value does not end it. Without a
+// closing quote nothing matches, and the patterns above and below end the tag at its first >.
+// As above, a < outside a value stops it, and so do more than 2000 characters outside values.
+const WHOLE_VALUE = /=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>]+(?=[\s>])|(?=>))/.source;
+const OPENING_TAG = new RegExp(
+  `(<[a-z][^\\s/<>"'=]*)(?=[\\s/>])(?:[^<>"'=]|${WHOLE_VALUE}){0,2000}>`, 'gi',
+);
 // Formatting tags that a browser shows without any space of their own; the whole name must match.
 const INLINE_TAG = /^<\/?(?:b|strong|i|em|mark|span|wbr)(?=[\s/>])/i;
 // Tags that pages use to mark the lines of a code block; the whole name must match.
@@ -188,6 +195,9 @@ export function pageText(html: string): { title: string | null; text: string } {
   // Read the title only after comments and scripts are gone, and before <head> is dropped.
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
   body = body.replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, ' ');
+  // A tag with a > inside a quoted value keeps only its name, so every pattern below ends it correctly.
+  body = body.replace(OPENING_TAG, (tag, name: string) =>
+    tag.indexOf('>') < tag.length - 1 ? `${name}>` : tag);
   const preformatted: string[] = [];
   let preMarker = '\u0000ECHO_PRE_';
   while (body.includes(preMarker)) preMarker += '_';
