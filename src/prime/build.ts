@@ -596,7 +596,8 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
   const rewrite=(value:string)=>value.startsWith(base)?value:base+value.replace(/^\//,'');
   const rewriteText=(value:string)=>value.replace(/(["'`])\/(?!\/)([^"'`\s<>]*)\1/g,(_all,q,tail,offset,source)=>{
    const value='/'+tail,prefix=source.slice(0,offset);
-   if(value==='/'&&(/(?:\.split|\.join)\s*\(\s*$/.test(prefix)||/\+\s*$/.test(prefix)))return q+value+q;
+   const textCall=/\.(?:split|join|endsWith|startsWith|lastIndexOf)\s*\(\s*$/;
+   if(value==='/'&&(textCall.test(prefix)||/\+\s*$/.test(prefix)))return q+value+q;
    return q+rewrite(value)+q;
   })
    .replace(/url\(\s*\/(?!\/)([^)\s]*)\s*\)/g,(_all,tail)=>'url('+rewrite('/'+tail)+')')

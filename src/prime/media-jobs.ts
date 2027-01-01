@@ -106,7 +106,7 @@ function compact(value:unknown,depth=0,marks={changed:false}):unknown{
 }
 const NAMED_SECRET_KEY=new RegExp(
  String.raw`(?:password|passphrase|secret|authorization|(?:api|private)[_-]?key`
- +String.raw`|(?:access|refresh)[_-]?token)$`,'i');
+ +String.raw`|secret[_-]?(?:access[_-]?)?key|(?:access|refresh)[_-]?token)$`,'i');
 function redactJson(value:unknown,key?:string):unknown{
  if(typeof value==='string'&&key&&value.length>0&&NAMED_SECRET_KEY.test(key))return '[REDACTED]';
  if(typeof value==='string')return redact(value);
