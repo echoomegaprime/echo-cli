@@ -2,7 +2,9 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseAction, redactFinalContent, type Action, type Model } from './model.js';
+import {
+  escapeRawBreaks, parseAction, redactFinalContent, type Action, type Model,
+} from './model.js';
 import { redact } from './workspace.js';
 import { detectRefusal, type RefusalDetection } from './refusal.js';
 import type { Message } from './sessions.js';
@@ -290,7 +292,14 @@ function redactValue(value: unknown): unknown {
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, redactValue(entry)]));
   return value;
 }
+function isActionJson(json: string): boolean {
+  try {
+    const value: unknown = JSON.parse(json);
+    return !!value && typeof value === 'object' && !Array.isArray(value) && 'action' in value;
+  } catch { return false; }
+}
 function extractJson(text: string): string {
+  let cutOff = false;
   for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
     let depth = 0;
     let quoted = false;
@@ -307,13 +316,14 @@ function extractJson(text: string): string {
       if (character === '{') depth++;
       else if (character === '}' && --depth === 0) {
         const candidate = text.slice(start, index + 1);
-        try {
-          const value: unknown = JSON.parse(candidate);
-          if (value && typeof value === 'object' && !Array.isArray(value) && 'action' in value) return candidate;
-        } catch { /* Keep looking for the next balanced JSON object. */ }
-        break;
+        if (isActionJson(candidate)) return candidate;
+        const repaired = cutOff ? candidate : escapeRawBreaks(candidate);
+        if (isActionJson(repaired)) return repaired;
+        break; // Keep looking for the next balanced JSON object.
       }
     }
+    // The object ends inside a string, so an object nested in it is not the reply: never repair one.
+    if (quoted && /^\{\s*"\w+"\s*:/.test(text.slice(start))) cutOff = true;
   }
   throw new Error('no JSON');
 }
