@@ -89,6 +89,8 @@ export interface PersonalitySettings { enabled: boolean; pinned: PersonalityId |
 export interface Selection { id: PersonalityId; name: string; reason: string; fragment: string; pinned: boolean; intent: Intent | null; tone: Tone | null; scores: Record<PersonalityId, number> }
 export interface Ranked { id: PersonalityId; score: number; cues: string[] }
 
+/** Phones and editors type U+2019; the cues are written with the straight apostrophe. */
+const straighten = (s: string) => s.replace(/’/g, "'");
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const phrase = (kw: string) => new RegExp(`(?<![\\w-])${escape(kw)}(?![\\w-])`, 'i');
 function cues<K extends string>(table: Record<K, string[]>, text: string): Record<K, number> {
@@ -114,9 +116,9 @@ function recentUserTurns(history: readonly Turn[], count = 3): string[] {
  * Prime carries a baseline so it wins when nothing else scores, and unregistered profiles are discounted.
  */
 export function scorePersonalities(prompt: string, history: readonly Turn[] = [], catalog?: readonly CatalogEntry[]): { ranked: Ranked[]; intent: Intent | null; tone: Tone | null } {
-  const text = typeof prompt === 'string' ? prompt.slice(0, 6000) : '';
+  const text = typeof prompt === 'string' ? straighten(prompt.slice(0, 6000)) : '';
   const lower = text.toLowerCase();
-  const earlier = recentUserTurns(history), weights = [1.5, 1, 0.5];
+  const earlier = recentUserTurns(history).map(straighten), weights = [1.5, 1, 0.5];
   const intent = top(cues(INTENT_CUES, lower), INTENT_PREFERENCE), tone = top(cues(TONE_CUES, lower), TONE_PREFERENCE);
   const registered = new Map((catalog ?? []).map(e => [e.id, e.registered]));
   const ranked: Ranked[] = PERSONALITY_IDS.map(id => {

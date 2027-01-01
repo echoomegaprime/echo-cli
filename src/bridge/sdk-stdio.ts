@@ -62,12 +62,17 @@ function isLoopback(raw: string): boolean {
   return host === 'localhost' || host === '::1' || host === '0:0:0:0:0:0:0:1' || /^127(\.\d{1,3}){3}$/.test(host);
 }
 
+/** A quoted credential name, as in JSON or a printed dictionary, with its quoted value (escapes included). */
+const QUOTED_SECRET_RE = /((?:authorization|api[_-]?key)["']\s*:\s*)(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2/gi;
+
 /** Strip the live key and obvious secret shapes from anything we emit. */
 function redact(text: string): string {
   let out = text;
   if (apiKey.length >= 6 && out.includes(apiKey)) out = out.split(apiKey).join('[REDACTED]');
   const signingSecret=(process.env[SDK_HMAC_SECRET_ENV]??'').trim();
   if(signingSecret.length>=6&&out.includes(signingSecret))out=out.split(signingSecret).join('[REDACTED]');
+  // Quoted names go first: a bare name inside such a value would take the closing quote with it.
+  out = out.replace(QUOTED_SECRET_RE, '$1$2[REDACTED]$2');
   out = out.replace(/((?:x-echo-api-key|authorization|api[_-]?key)\s*[:=]\s*)(?:"[^"]*"|(?:bearer|basic)\s+\S+|\S+)/gi, (match, prefix: string) => {
     const value = match.slice(prefix.length);
     return prefix + (value.startsWith('"') ? '"[REDACTED]"' : '[REDACTED]');

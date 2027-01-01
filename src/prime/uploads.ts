@@ -244,6 +244,9 @@ function resolveMime(declared:string|undefined,fileName:string,allowed:readonly 
  let candidate:AllowedUploadMime|undefined;
  if(!raw||raw==='application/octet-stream'){
   candidate=EXT_TO_MIME[ext];
+ }else if(raw==='application/vnd.ms-excel'&&ext==='.csv'){
+  // Browsers on Windows computers with Excel installed label .csv files with the Excel type.
+  candidate='text/csv';
  }else{
   candidate=TYPE_ALIASES[raw]??((ALLOWED_UPLOAD_TYPES as readonly string[]).includes(raw)?(raw as AllowedUploadMime):undefined);
  }
@@ -335,9 +338,12 @@ const TIFF_TYPE_BYTES:Record<number,number>={1:1,2:1,3:2,4:4,5:8,6:1,7:1,8:2,9:4
  * Surgically removes the GPS Info IFD (tag 0x8825) and zeroes all GPS coordinate/value bytes
  * inside an Exif APP1 TIFF payload while preserving non-GPS EXIF fields (such as Orientation)
  * at their original TIFF offsets. Returns `{segment, stripped}` where `segment` is `null` if
- * a malformed Exif block or GPS-bearing XMP packet must be dropped fail-closed.
+ * a malformed Exif block or GPS-bearing XMP packet must be dropped fail-closed. `orientation` is
+ * the Orientation value of the first image directory when a kept Exif block has one.
  */
-export function sanitizeJpegApp1Payload(payload:Buffer):{payload:Buffer|null;stripped:boolean}{
+export function sanitizeJpegApp1Payload(
+ payload:Buffer,
+):{payload:Buffer|null;stripped:boolean;orientation?:number}{
  if(payload.length>=6&&payload.subarray(0,6).equals(Buffer.from('Exif\0\0','ascii'))){
   const out=Buffer.from(payload);
   const tiff=out.subarray(6);
@@ -351,6 +357,7 @@ export function sanitizeJpegApp1Payload(payload:Buffer):{payload:Buffer|null;str
   if(u16(2)!==42)return {payload:null,stripped:true};
   let ifdOffset=u32(4);
   let stripped=false;
+  let orientation:number|undefined;
   const visited=new Set<number>();
   for(let depth=0;depth<4&&ifdOffset>0;depth++){
    if(visited.has(ifdOffset)||ifdOffset+2>tiff.length)return {payload:null,stripped:true};
@@ -362,6 +369,8 @@ export function sanitizeJpegApp1Payload(payload:Buffer):{payload:Buffer|null;str
    for(let i=0;i<count;i++){
     const entryOff=ifdOffset+2+i*12;
     const tag=u16(entryOff);
+    // Later directories describe the embedded thumbnail, not the photo.
+    if(depth===0&&tag===0x0112&&u16(entryOff+2)===3)orientation??=u16(entryOff+8);
     if(tag===0x8825){
      stripped=true;
      const gpsIfdOff=u32(entryOff+8);
@@ -399,7 +408,7 @@ export function sanitizeJpegApp1Payload(payload:Buffer):{payload:Buffer|null;str
    }
    ifdOffset=nextIfd;
   }
-  return {payload:out,stripped};
+  return {payload:out,stripped,orientation};
  }
  // XMP packet inside APP1: strip if it carries exif:GPS tags
  const xmpHeader='http://ns.adobe.com/xap/1.0/\0';
@@ -431,6 +440,7 @@ class JpegHeaderTransformer {
  private passthrough=false;
  private buf:Buffer=Buffer.alloc(0);
  private sawSoi=false;
+ private orientation?:number;
  private headerBytes=0;
  constructor(private readonly emit:(chunk:Buffer)=>void){}
  push(chunk:Buffer):void{
@@ -442,6 +452,11 @@ class JpegHeaderTransformer {
   if(!this.passthrough&&this.buf.length){
    this.emit(this.buf);
    this.buf=Buffer.alloc(0);
+  }
+  // Viewers apply Orientation; 5 to 8 turn the picture by a quarter. The Exif block may also
+  // follow the frame header, so the exchange waits until all header segments were read.
+  if(this.orientation!==undefined&&this.orientation>=5&&this.orientation<=8){
+   [this.width,this.height]=[this.height,this.width];
   }
  }
  private process():void{
@@ -495,10 +510,10 @@ class JpegHeaderTransformer {
    if(marker===0xe1){
     const res=sanitizeJpegApp1Payload(payload);
     if(res.stripped)this.stripped=true;
+    this.orientation??=res.orientation;
     if(res.payload!==null){
-     const newLen=res.payload.length+2;
-     const hdr=Buffer.from([0xff,0xe1,(newLen>>8)&0xff,newLen&0xff]);
-     this.emit(hdr);
+     // The payload keeps its length, so the original marker, fill bytes and length still apply.
+     this.emit(this.buf.subarray(0,i+3));
      this.emit(res.payload);
     }
    }else{
@@ -541,16 +556,24 @@ function parseRasterDimensions(head:Buffer,mime:AllowedUploadMime):{width?:numbe
  return {};
 }
 
-function parseWavDuration(head:Buffer,totalBytes:number):number|undefined{
+async function parseWavDuration(
+ head:Buffer,fh:FileHandle,totalBytes:number,
+):Promise<number|undefined>{
  if(head.length<44||head.subarray(0,4).toString('ascii')!=='RIFF'||head.subarray(8,12).toString('ascii')!=='WAVE')return undefined;
  let offset=12,byteRate=0,dataBytes=0;
- while(offset+8<=head.length){
-  const id=head.subarray(offset,offset+4).toString('ascii');
-  const size=head.readUInt32LE(offset+4);
-  if(id==='fmt '&&offset+20<=head.length){
-   byteRate=head.readUInt32LE(offset+16);
+ const chunk=Buffer.alloc(20);
+ // Chunks before the sound data can be long, so each header is read from the stored file.
+ // The chunk limit keeps a file of empty chunks from causing a read for every 8 bytes.
+ for(let chunks=0;chunks<1024&&offset+8<=totalBytes;chunks++){
+  const {bytesRead}=await fh.read(chunk,0,chunk.length,offset);
+  if(bytesRead<8)break;
+  const id=chunk.subarray(0,4).toString('ascii');
+  const size=chunk.readUInt32LE(4);
+  if(id==='fmt '&&bytesRead===chunk.length){
+   byteRate=chunk.readUInt32LE(16);
   }else if(id==='data'){
-   dataBytes=size>0&&size<=totalBytes?size:Math.max(0,totalBytes-(offset+8));
+   const remaining=totalBytes-(offset+8);
+   dataBytes=size>0&&size<=remaining?size:remaining;
    break;
   }
   offset+=8+size+(size%2);
@@ -611,7 +634,11 @@ async function probeMp4Metadata(fh:FileHandle,totalBytes:number):Promise<{durati
     if(body.length>=dimOff+8){
      const w=Math.round(body.readUInt32BE(dimOff)/65536);
      const h=Math.round(body.readUInt32BE(dimOff+4)/65536);
-     if(w>0&&h>0){width=w;height=h;}
+     // The matrix (a,b,u,c,d,v,x,y,w) stands directly before the size. Players apply it, so a
+     // rotation by 90 or 270 degrees (a and d zero, b and c set) exchanges width and height.
+     const [a,b,c,d]=[0,4,12,16].map(i=>body.readInt32BE(dimOff-36+i));
+     const turned=a===0&&d===0&&b!==0&&c!==0;
+     if(w>0&&h>0){width=turned?h:w;height=turned?w:h;}
     }
    }else if(tp==='trak'||tp==='mdia'){
     walk(body,depth+1);
@@ -963,6 +990,7 @@ function extractTextFromPdfContentStream(
   const pending:string[]=[];
   const pendingNames:string[]=[];
   const numericOperands:number[]=[];
+  let lastTextMatrixX:number|undefined;
   let lastTextMatrixY:number|undefined;
   let gap=false; // a sideways move since the last text on this line
   while(i<block.length){
@@ -1013,10 +1041,15 @@ function extractTextFromPdfContentStream(
      }
      pending.length=0;
     }else if(op==='Tm'){
+     const x=operands.length>=6?operands[operands.length-2]:undefined;
      const y=operands.length>=6?operands[operands.length-1]:undefined;
      if(y!==undefined&&lastTextMatrixY!==undefined&&y!==lastTextMatrixY&&line.trim()){
       lines.push(line.trim());line='';
+      gap=false;
+     }else if(x!==undefined&&y!==undefined&&lastTextMatrixX!==undefined&&lastTextMatrixY===y&&x!==lastTextMatrixX){
+      gap=true;
      }
+     if(x!==undefined)lastTextMatrixX=x;
      if(y!==undefined)lastTextMatrixY=y;
      pending.length=0;
     }else{
@@ -1084,10 +1117,14 @@ function readPdfObjectStream(body:string):Map<string,string>|null{
  return objects;
 }
 
+// Closes a key block of either kind whose own END line lies beyond the text that was read.
+const KEY_BLOCK_ENDS='\n-----END PRIVATE KEY-----\n-----END PRIVATE KEY BLOCK-----';
+
 /**
  * Dependency-free PDF text extractor using Node's built-in `zlib.inflateSync` for `/FlateDecode`
  * content streams and `BT...ET` text operator parsing. Reports honestly when a PDF is encrypted,
  * image-only/scanned, or uses unsupported stream filters/ToUnicode CMap encodings.
+ * The text is neither redacted nor cut at TEXT_EXTRACT_CHAR_CAP: a cut first could split a key block.
  */
 export function extractPdfText(
  pdf:Buffer,
@@ -1187,7 +1224,11 @@ export function extractPdfText(
   let decoded:string|null=null;
   if(/\/FlateDecode\b/.test(dict)){
    if(/\/(?:ASCII85Decode|LZWDecode|DCTDecode|JPXDecode|JBIG2Decode|CCITTFaxDecode)\b/.test(dict))continue;
-   try{decoded=inflateSync(slice,{maxOutputLength:2*1024*1024}).toString('latin1');}catch{decoded=null;}
+   // Inflate ignores a trailing line end, but fails without a checksum byte that looks like one.
+   const bytes=pdf.subarray(dataStart,endIdx);
+   try{
+    decoded=inflateSync(bytes,{maxOutputLength:2*1024*1024}).toString('latin1');
+   }catch{decoded=null;}
   }else if(!/\/Filter\b/.test(dict)){
    decoded=slice.toString('latin1');
   }
@@ -1208,14 +1249,19 @@ export function extractPdfText(
     // Past the cap a blank line changes nothing; only visible text proves something was left out.
     if(text.length>TEXT_EXTRACT_CHAR_CAP&&!clean.trim())continue;
     text=text?`${text}\n${clean}`:clean.trimStart();
-    if(text.length>TEXT_EXTRACT_CHAR_CAP&&text.trimEnd().length>TEXT_EXTRACT_CHAR_CAP){
-     return {extracted:true,text:text.slice(0,TEXT_EXTRACT_CHAR_CAP),truncated:true};
+    // Compressed streams can expand far past the file cap, so reading stops at that many characters.
+    if(text.length>TEXT_EXTRACT_FILE_CAP){
+     return {extracted:true,text:text+KEY_BLOCK_ENDS,truncated:true};
     }
    }
   }
  }
- if(unsupportedFont)return {extracted:false,text:'',reason:'text not extracted: Type0 Identity-H font has no usable ToUnicode map'};
  const joined=text.trimEnd();
+ // Text that already passes the cap is still useful without the part in an unreadable font.
+ if(unsupportedFont&&joined.length>TEXT_EXTRACT_CHAR_CAP){
+  return {extracted:true,text:joined,truncated:true};
+ }
+ if(unsupportedFont)return {extracted:false,text:'',reason:'text not extracted: Type0 Identity-H font has no usable ToUnicode map'};
  if(!joined){
   return {extracted:false,text:'',reason:'text not extracted: PDF contains no extractable text streams (scanned or custom font map)'};
  }
@@ -1344,7 +1390,8 @@ class StreamingFileWriter {
    const need=Math.min(512-this.head.length,chunk.length);
    this.head=Buffer.concat([this.head,chunk.subarray(0,need)]);
   }
-  if(!this.magicChecked&&this.head.length>=16){
+  // The PNG check reads 24 bytes; a shorter opening waits for the next piece or for finish().
+  if(!this.magicChecked&&this.head.length>=(this.mime==='image/png'?24:16)){
    verifyMagicAndHygiene(this.head,this.mime);
    this.magicChecked=true;
   }
@@ -1642,7 +1689,9 @@ export class UploadStore {
    }else if(finalMime===DOCX_MIME||finalMime===XLSX_MIME||finalMime===PPTX_MIME){
     await validateOoxmlFile(blobPath,finished.bytes,finalMime);
    }else if(finalMime==='audio/wav'){
-    duration=parseWavDuration(finished.head,finished.bytes);
+    const wavFh=await open(blobPath,'r');
+    try{duration=await parseWavDuration(finished.head,wavFh,finished.bytes);}
+    finally{await wavFh.close();}
    }else if(finalMime==='video/mp4'||finalMime==='video/quicktime'){
     const probeFh=await open(blobPath,'r');
     try{
@@ -1872,10 +1921,10 @@ export class UploadStore {
     debug('%j',{schemaVersion:1,event:'prime_upload_text_extracted',uploadId:id,extracted:false,reason:'pdf_unextractable'});
     return {meta,extracted:false,text:'',reason:pdfRes.reason??'text not extracted'};
    }
-   const truncated=pdfRes.truncated===true;
+   // Redaction needs both lines of a key block, so it comes before the cut.
    const redacted=redact(pdfRes.text);
-   // Redaction can lengthen the text, so a cut document is bounded again.
-   const text=truncated?redacted.slice(0,TEXT_EXTRACT_CHAR_CAP):redacted;
+   const truncated=pdfRes.truncated===true||redacted.length>TEXT_EXTRACT_CHAR_CAP;
+   const text=redacted.slice(0,TEXT_EXTRACT_CHAR_CAP);
    debug('%j',{
     schemaVersion:1,event:'prime_upload_text_extracted',uploadId:id,
     extracted:true,chars:text.length,truncated,
@@ -1900,6 +1949,12 @@ export class UploadStore {
   const validKinds:ArtifactKind[]=['image','video','music','sound','voice','code','proof','chat','document','other'];
   const kind:ArtifactKind=typeof data.kind==='string'&&(validKinds as string[]).includes(data.kind)?(data.kind as ArtifactKind):'other';
   const tags=sanitizeTags(data.tags);
+  // A cut link is a broken address, so a link that is too long is refused.
+  const link=typeof data.external_url==='string'?data.external_url.trim():'';
+  const externalUrl=/^https?:\/\/|^\//.test(link)?link:undefined;
+  if(externalUrl&&externalUrl.length>600){
+   throw new UploadError(400,'Artifact link must be at most 600 characters');
+  }
 
   if(!data.provenance||typeof data.provenance!=='object'||Array.isArray(data.provenance)){
    throw new UploadError(400,'Artifact provenance object required');
@@ -1915,7 +1970,9 @@ export class UploadStore {
 
   const provenance:ArtifactProvenance={
    source,
-   ...(typeof rawProv.prompt==='string'&&rawProv.prompt.trim()?{prompt:redact(rawProv.prompt.trim().slice(0,4000))}:{}),
+   // Redaction needs the end of a key block or quoted value, so it comes before the cut.
+   ...(typeof rawProv.prompt==='string'&&rawProv.prompt.trim()
+    ?{prompt:redact(rawProv.prompt.trim()).slice(0,4000)}:{}),
    ...(typeof rawProv.model==='string'&&rawProv.model.trim()?{model:redact(rawProv.model.trim().slice(0,160))}:{}),
    ...(typeof rawProv.capability==='string'&&rawProv.capability.trim()?{capability:redact(rawProv.capability.trim().slice(0,180))}:{}),
    ...(typeof rawProv.run_id==='string'&&rawProv.run_id.trim()?{run_id:redact(rawProv.run_id.trim().slice(0,120))}:{}),
@@ -1970,8 +2027,10 @@ export class UploadStore {
     created_at:new Date().toISOString(),
     owner,
     ...(linkedMeta?{upload_id:linkedMeta.id}:{}),
-    ...(typeof data.external_url==='string'&&/^https?:\/\/|^\//.test(data.external_url.trim())?{external_url:redact(data.external_url.trim().slice(0,600))}:{}),
-    ...(typeof data.summary==='string'&&data.summary.trim()?{summary:redact(data.summary.trim().slice(0,1000))}:{}),
+    ...(externalUrl?{external_url:redact(externalUrl)}:{}),
+    // As for the prompt, redaction comes before the cut.
+    ...(typeof data.summary==='string'&&data.summary.trim()
+     ?{summary:redact(data.summary.trim()).slice(0,1000)}:{}),
     tags,
     provenance,
    };

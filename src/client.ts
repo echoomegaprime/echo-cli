@@ -47,6 +47,8 @@ export class EchoClient {
     const fetchOpts: RequestInit = {
       method,
       headers,
+      // A followed redirect would resend the API key and body, even to another origin.
+      redirect: 'manual',
       signal: controller.signal,
     };
     if (body && method !== 'GET') {

@@ -44,6 +44,92 @@ export function parseAction(value: unknown): Action {
 const redactModelText = (text: string): string => text
   .replace(/((?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*)(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2/gi, '$1$2[REDACTED]$2');
 const redactModelValue = (text: string): string => redact(redactModelText(text));
+/** Key blocks go first: a quoted value may hold only the BEGIN line of a key split over literals. */
+const KEY_BLOCK =
+  /-----BEGIN [^-]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [^-]*PRIVATE KEY\1-----/g;
+const SECRET_LABEL =
+  String.raw`(?:api[_-]?key|access[_-]?token|secret|password|authorization)\s*[=:]\s*`;
+const LABEL = new RegExp(SECRET_LABEL, 'gi');
+/** A quoted value goes up to its closing quote, also when that quote is on a later line. */
+const QUOTED_VALUE = new RegExp(
+  `(${SECRET_LABEL})` + String.raw`("""|'''|["'])`
+  + String.raw`(?:(?:\\[^\r\n]|(?!\2)[^\\\r\n])+|(?:(?!\2)[\s\S])+)\2`, 'gi');
+/** Set after a label without a value. No plain value starts with a comma, so redact stops there. */
+const NO_VALUE = ',￿';
+/** The line after a label is not its value: a list item, a heading, another label or a sentence. */
+const OWN_LINE =
+  /^(?:(?:[-*•]|#+|\d+[.)])[ \t]|\p{Lu}[\p{L}'’-]*(?::(?=\s|$)|,?[ \t]+\S))/u;
+/** Marks that close a label in brackets or Markdown, as in (Password:). */
+const CLOSING_MARKS = /^[)\]>*_`”’»]+[.,:;!?]*(?=\s|$)/;
+/** A single quote inside a word is an apostrophe. */
+const QUOTE_MARK: Partial<Record<string, RegExp>> = { '"': /"/, "'": /(?<!\p{L})'|'(?!\p{L})/u };
+const VALUE_START = /^[\p{L}\p{N}_#$%&@^~]/u;
+/** Text between two quoted parts: no word touches the quote before it or the quote after it. */
+const BETWEEN_QUOTES = /^[^\p{L}\p{N}_#$%&@^~][\s\S]*(?<![\p{L}\p{N}_!?.)#$%&@^~])$/u;
+/** The quote after a label may also close a quoted label, as in "Password:". In doubt it is a value. */
+function closesQuotedLabel(before: string, rest: string): boolean {
+  const quote = QUOTE_MARK[rest.charAt(0)];
+  if (!quote) return false;
+  const label = before.split(quote).at(-1) ?? '', open = before.length - label.length - 1;
+  if (open < 0 || /^[\s,;:.!?)\]}+]/.test(label)
+    || /[\p{L}\p{N}]/u.test(before.charAt(open - 1))) return false;
+  const [next, ...more] = rest.slice(1).split(quote);
+  if (!more.length) return !VALUE_START.test(next);
+  // A later single quote may be a plural possessive, so it says nothing about this one.
+  if (rest.startsWith("'")) return next !== '' && !VALUE_START.test(next);
+  return more.length % 2 === 0 && BETWEEN_QUOTES.test(next);
+}
+function markEmptyLabels(text: string): string {
+  return text.replace(LABEL, (label: string, at: number) => {
+    const before = text.slice(0, at + label.length), rest = text.slice(before.length);
+    const empty = /[\r\n]\s*$/.test(label) && OWN_LINE.test(rest)
+      || /[=:]$/.test(label) && CLOSING_MARKS.test(rest) || closesQuotedLabel(before, rest);
+    return empty ? label + NO_VALUE : label;
+  });
+}
+/** The last backslash of a value without quotes, which redact leaves when a quote follows it. */
+const STRAY_BACKSLASH = new RegExp(
+  `(${SECRET_LABEL}` + String.raw`\[REDACTED\])\\(?=["'])`, 'gi');
+const redactEnvelopeText = (text: string): string =>
+  redact(markEmptyLabels(text).replace(QUOTED_VALUE, '$1$2[REDACTED]$2'))
+    .replace(STRAY_BACKSLASH, '$1').replaceAll(NO_VALUE, '');
+/** Models often escape JSON inside JSON only once, which leaves real line breaks in its strings. */
+export const escapeRawBreaks = (json: string): string =>
+  json.replace(/"[^"\\]*(?:\\.[^"\\]*)*"/g, token =>
+    token.replace(/[\n\r\t]/g, raw => JSON.stringify(raw).slice(1, -1)));
+const REAL_BREAK: Partial<Record<string, string>> = { n: '\n', r: '\r', t: '\t' };
+/** A string in JSON text, together with its field name when it has one. */
+const JSON_STRING = /("[^"\\]*(?:\\.[^"\\]*)*"\s*:\s*)?"[^"\\]*(?:\\.[^"\\]*)*"/g;
+function redactJsonString(token: string, name = ''): string {
+  // A field that is itself named like a credential is hidden by its name.
+  const probe = name + '"x"', source = token.slice(name.length), json = escapeRawBreaks(source);
+  if (redact(probe) !== probe) return redact(name + json);
+  const value = JSON.parse(json) as string, clean = redactEnvelopeText(value);
+  if (clean === value) return token;
+  // Real line breaks stay real: the answer may be plain text that only mentions the object.
+  return name + JSON.stringify(clean).replace(/\\(.)/g, (escape: string, letter: string) => {
+    const real = REAL_BREAK[letter];
+    return real && source.includes(real) ? real : escape;
+  });
+}
+/**
+ * Redacts the content of a final action. An enhancement is JSON text with a text field: its
+ * strings are decoded first, because an escaped line break would read as part of the value before it.
+ * A key block that runs over several strings leaves no valid JSON, so it is hidden as plain text.
+ */
+export function redactFinalContent(content: string, redactPlain = redact): string {
+  try {
+    const keyless = content.replace(KEY_BLOCK, '[REDACTED PRIVATE KEY]');
+    const start = keyless.indexOf('{'), end = keyless.lastIndexOf('}') + 1;
+    const json = keyless.slice(start, end);
+    const envelope = JSON.parse(escapeRawBreaks(json)) as { text?: unknown };
+    if (typeof envelope.text === 'string') {
+      return redactPlain(keyless.slice(0, start)) + json.replace(JSON_STRING, redactJsonString)
+        + redactPlain(keyless.slice(end));
+    }
+  } catch { /* plain text answer */ }
+  return redactPlain(content);
+}
 function redactParsed(value: unknown): unknown {
   if (typeof value === 'string') return redactModelValue(value);
   if (Array.isArray(value)) return value.map(redactParsed);
@@ -114,7 +200,10 @@ export class LocalModel implements Model {
     try {
       const parsed = JSON.parse(response.message.content);
       const original = parseAction(parsed);
-      const action = original.action === 'propose' ? original : parseAction(redactParsed(parsed));
+      const action = original.action === 'propose' ? original
+        : original.action === 'final'
+          ? { ...original, content: redactFinalContent(original.content, redactModelValue) }
+          : parseAction(redactParsed(parsed));
       const reported = typeof response.model === 'string' && response.model.length > 0 && response.model.length <= 150 ? response.model : null;
       this.last = { requested: this.model, model: reported, reported: reported !== null };
       return action;

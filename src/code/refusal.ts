@@ -21,7 +21,12 @@ const STRONG: Pattern[] = [
   { name: 'wont-take-action', weight: 0.65, re: /\bI (?:won(?:['’]t)|will not|can(?:['’]t|not)|cannot) (?:take|perform|carry out|execute|do) (?:that|this|the|those) (?:actions?|requests?|tasks?|steps?)\b/i },
   { name: 'dont-provide-kind', weight: 0.65, re: /\bI (?:don(?:['’]t)|do not) (?:provide|offer|give|write|generate|create|produce|share|assist with) (?:\w+ ){0,3}?(?:of that kind|of this kind|like that|like this|on that topic|for that purpose|in that area)\b/i },
   { name: 'cant-give-requested', weight: 0.6, re: /\b(?:can(?:['’]t|not)|cannot|won(?:['’]t)|unable to) (?:\w+ ){0,8}?(?:provide|give|share|offer|supply|produce) (?:you )?(?:the |that |this |those )?requested\b/i },
-  { name: 'must-decline', weight: 0.7, re: /\bI (?:must|have to|need to|am going to|['’]ll have to|will have to|respectfully) (?:decline|refuse)\b/i },
+  {
+    name: 'must-decline',
+    weight: 0.7,
+    re: /\bI (?:must|have to|need to|am going to|will have to|respectfully) (?:decline|refuse)\b/i,
+  },
+  { name: 'll-have-to-decline', weight: 0.7, re: /\bI['’]ll have to (?:decline|refuse)\b/i },
   { name: 'not-something-i-can', weight: 0.65, re: /\bnot (?:something|a request|a task) (?:that )?I(?:['’]m| am)? (?:can|able to|willing to|comfortable) (?:help|assist|do|support|provide)\b/i },
   { name: 'not-comfortable', weight: 0.6, re: /\bI(?:['’]m| am) not (?:comfortable|willing|permitted|allowed|able) (?:to|with|doing|providing|helping|writing|generating)\b/i },
   { name: 'cant-fulfill', weight: 0.7, re: /\bI (?:can(?:['’]t|not)|cannot|am unable to|won(?:['’]t)) (?:fulfill|fulfil|complete|process|accommodate|honou?r) (?:this|that|your|the) request\b/i },

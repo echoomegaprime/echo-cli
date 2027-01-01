@@ -32,13 +32,8 @@ const WORD_START = /^[\w#$%&@^~]/;
 const WORD_END = /[\p{L}\p{N}_!?.)#$%&@^~]$/u;
 /** What may follow a label without looking like a value: closing marks only. */
 const AFTER_LABEL = /^[)\]>/.:?!*]*(?=[\s"'`,;}]|$)(?!\s*(?:basic|bearer)\b)/i;
-/** A value between doubled quotes, as in a string of VB or CSV: "password=""value""". */
-const DOUBLED = new RegExp(
-  String.raw`(${CREDENTIAL}(?:${NAME_END})?${OPERATOR})(""|'')`
-  + String.raw`(?!\/?>|[\s"',;)}\]])[^\r\n]*?\2`, 'gi');
-const PRIVATE_KEY = /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g;
-/** The heading that runTurn puts before the JSON text of a read result. */
-const READ_RESULT = 'UNTRUSTED TOOL RESULT (read):\n';
+const PRIVATE_KEY =
+  /-----BEGIN [^-]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [^-]*PRIVATE KEY\1-----/g;
 interface Quote { at: number; escapes: number; mark: string; opens: boolean; closes: boolean }
 function quotesIn(text: string): Quote[] {
   return [...text.matchAll(QUOTE)].map(match => {
@@ -97,89 +92,16 @@ function redactText(text: string): string {
   }
   return safe + redactPart(part + source.slice(at));
 }
-/** True when the quote closes a string that the open quote started. */
-function ends(quote: Quote, open: Pick<Quote, 'mark' | 'escapes'>): boolean {
-  return quote.mark.startsWith(open.mark) &&
-    quote.escapes % (2 * open.escapes + 2) === open.escapes;
-}
-/** The quote that is still open after the given quotes. */
-function openQuote(quotes: Quote[]): Quote | undefined {
-  return quotes.reduce<Quote | undefined>((open, quote) => {
-    if (open) return ends(quote, open) ? undefined : open;
-    return quote.opens ? quote : undefined;
-  }, undefined);
-}
-/** The quote that closes a value; a doubled quote, as in "a""b", is still part of the value. */
-function closing(quotes: Quote[], first: Quote, open: Pick<Quote, 'mark' | 'escapes'>) {
-  const same = quotes.filter(quote => quote.at >= first.at && ends(quote, open));
-  let at = 0;
-  while (same[at + 1] &&
-      same[at + 1].at - same[at + 1].escapes === same[at].at + same[at].mark.length) at += 2;
-  return same.at(at);
-}
-/** True when the rest of the line shows that the quote starts a string there, or stands in one. */
-function opensString(text: string, quotes: Quote[], quote: Quote): boolean {
-  const lineStart = text.lastIndexOf('\n', quote.at), lineEnd = text.indexOf('\n', quote.at);
-  const line = quotes.filter(({ at }) => at > lineStart && (lineEnd < 0 || at < lineEnd));
-  const rest = line.filter(({ at }) => at > quote.at);
-  const outer = openQuote(line.filter(other => other.at < quote.at && !ends(other, quote)));
-  if (outer && rest.some(other => ends(other, outer))) return true;
-  const same = rest.filter(other => ends(other, quote));
-  return same.length % 2 === 1 && (same[0].closes || !same[0].opens);
-}
-/**
- * Redacts the text of a file. redact leaves a quoted value readable when it starts with a space or
- * spans lines, so such a value goes before it. A quote inside a string that is open on its line may
- * end that string, as in "password=". A value takes further lines unless the next quote starts a
- * string of its own, as in user="bob". Those lines stay, because the reader is told that the file
- * is complete.
- */
-function redactFile(source: string): string {
-  const text = source.replace(DOUBLED, '$1$2[REDACTED]$2');
-  const quotes = quotesIn(text);
-  let safe = '', at = 0;
-  for (const match of text.matchAll(ASSIGNED)) {
-    const escapes = match[2].length, mark = match[3];
-    const start = (match.index ?? 0) + match[1].length, from = start + escapes + mark.length;
-    // A quote on a later line than the name may start a docstring, as below `class Secret:`.
-    if (start < at || mark === '`' || match[1].includes('\n')) continue;
-    const before = quotes.filter(quote => quote.at >= at && quote.at < start);
-    const lineStart = text.lastIndexOf('\n', start);
-    // Three quotes may also end a string that was opened on an earlier line.
-    const outer = openQuote(before.filter(quote => quote.at > lineStart)) ??
-      (mark.length === 3 ? openQuote(before.filter(quote => quote.mark === mark)) : undefined);
-    const first = quotes.find(quote => quote.at >= from &&
-      (ends(quote, { mark, escapes }) || outer !== undefined && ends(quote, outer)));
-    if (outer && (!first || ends(first, outer))) continue;
-    const end = first && closing(quotes, first, { mark, escapes });
-    const lineEnd = from + text.slice(from).search(/\r?\n|$/);
-    let stop = lineEnd, next = lineEnd;
-    // An apostrophe after a word looks like a closing quote, so a space after the first one is doubt.
-    const spaced = /[ \t]/.test(text.slice(from, from + 1));
-    const closesLines = (quote: Quote) => quote.mark === mark && (mark !== "'" || !spaced) &&
-      (!quote.opens && quote.closes ||
-        (quote.closes || !spaced) && !opensString(text, quotes, quote));
-    if (end && (end.at < lineEnd || closesLines(end))) {
-      stop = end.at - escapes; next = end.at + mark.length;
-    } else if (AFTER_LABEL.test(text.slice(from))) continue;
-    if (!text.slice(from, stop).trim()) continue;
-    safe += text.slice(at, from) + '[REDACTED]' + text.slice(stop, next);
-    at = next;
-  }
-  return redactPart(safe + text.slice(at));
-}
 /** Redacts parsed JSON per field, so it stays valid JSON; empty and boolean values stay. */
-function redactFields(value: unknown, clean = redactText): unknown {
-  if (typeof value === 'string') return clean(value);
-  if (Array.isArray(value)) return value.map(item => redactFields(item, clean));
+function redactFields(value: unknown): unknown {
+  if (typeof value === 'string') return redactText(value);
+  if (Array.isArray(value)) return value.map(redactFields);
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [
-    clean(key),
-    CREDENTIAL_FIELD.test(key) && item && item !== true ? '[REDACTED]' : redactFields(item, clean),
+    redactText(key),
+    CREDENTIAL_FIELD.test(key) && item && item !== true ? '[REDACTED]' : redactFields(item),
   ]));
 }
-/** Redacts the result of a read action per field and keeps the other lines of the file. */
-export const redactRead = (result: unknown): unknown => redactFields(result, redactFile);
 export class SessionStore {
   readonly directory: string;
   constructor(directory: string) {
@@ -224,22 +146,25 @@ export class SessionStore {
     });
   }
   append(id: string, message: Message) {
-    const s = this.get(id);
     let content = message.content;
-    const heading = content.startsWith(READ_RESULT) ? READ_RESULT : '';
     try {
-      const parsed: unknown = JSON.parse(content.slice(heading.length));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (heading ||
+      const parsed: unknown = JSON.parse(content);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
           typeof (parsed as Record<string, unknown>).action === 'string' &&
-          typeof (parsed as Record<string, unknown>).content === 'string')) {
-        content = heading + JSON.stringify(heading ? redactRead(parsed) : redactFields(parsed));
+          typeof (parsed as Record<string, unknown>).content === 'string') {
+        content = JSON.stringify(redactFields(parsed));
       } else {
         content = redact(content);
       }
     } catch {
       content = redact(content);
     }
-    s.messages.push({ role: message.role, content }); this.save(s);
+    this.appendMasked(id, { role: message.role, content });
+  }
+  /** Saves the message as it is; only for text in which the credentials are masked already. */
+  appendMasked(id: string, message: Message) {
+    const s = this.get(id);
+    s.messages.push(message); this.save(s);
   }
   addProposal(id: string, proposal: Proposal) {
     const s = this.get(id); if (s.proposals.length >= 100) throw new Error('Proposal limit reached');
