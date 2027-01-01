@@ -113,7 +113,7 @@ const NAMED_SECRET_KEY=new RegExp(
 function redactJson(value:unknown,key?:string):unknown{
  if(typeof value==='string'&&key&&value.length>0&&NAMED_SECRET_KEY.test(key))return '[REDACTED]';
  if(typeof value==='string')return redact(value);
- if(Array.isArray(value))return value.map(item=>redactJson(item));
+ if(Array.isArray(value))return value.map(item=>redactJson(item,key));
  if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([name,item])=>[redact(name),redactJson(item,name)]));
  return value;
 }
