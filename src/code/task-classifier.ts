@@ -115,6 +115,13 @@ const SUBSTANCE = 'alcohol|caffeine|cannabis|cocaine|drug|heroin|medication|nico
 const CODE_DEPENDENCY = String.raw`(?<!\b(?:(?:${SUBSTANCE})s?|chemical|co|crown|emotional`
   + String.raw`|gambling|physical|psychological|substance)[\s-]+)\bdependency\b`
   + String.raw`(?!\s+on\s+(?:(?:my|prescription|sleeping|strong)\s+){0,2}(?:${SUBSTANCE})s?\b)`;
+/** A failed driving, blood or school test is a private matter; "the math test module" is code. */
+const EVERYDAY_TEST = String.raw`\b(?:algebra|biology|blood|chemistry|driver['’]?s|driving|drug`
+  + '|emissions?|english|eye|french|geography|hearing|history|maths?|pregnancy|school|science'
+  + String.raw`|smog|spanish|spelling|urine)[\s-]+(?:(?:glucose|licen[cs]e|permit|placement`
+  + String.raw`|pressure|screening|sugar|theory)\s+)?tests?\b`
+  + String.raw`(?![\s-]+(?:build|cases?|files?|functions?|import|modules?|runner|scripts?`
+  + String.raw`|suites?)\b)`;
 const RULES: Record<TaskClass, Rule[]> = {
   coding: [
     { name: 'code fence', weight: 3, re: /```/ },
@@ -292,7 +299,16 @@ const RULES: Record<TaskClass, Rule[]> = {
       new RegExp(/(?:^|[\s"'(`])(?:\/|(?:~|[A-Za-z]:)[\\/])(?:[\w.-]+[\\/])*/.source
         + CODE_FILE + /(?![\w-]*[\\/.]\w)/.source),
     ] },
-    { name: 'error message', weight: 1.5, re: /\b(?:error|failing|fails|failed|broken|crash(?:es|ed|ing)?)\b.{0,40}\b(?:test|build|compile|import|module|function|script|deploy|ci)\b/i },
+    { name: 'error message', weight: 1.5, re: [
+      // Nothing after an everyday test counts, and a later "the test" is still that test.
+      new RegExp(String.raw`\b(?:error|failing|fails|failed|broken|crash(?:es|ed|ing)?)\b`
+        + String.raw`(?:(?!${EVERYDAY_TEST}).){0,40}`
+        + String.raw`\b(?:build|compile|import|module|function|script|deploy|ci`
+        + String.raw`|(?<!${EVERYDAY_TEST}[^.!?\n]{0,200})test)\b`, 'i'),
+      // "CI failed on the math test" is software, whatever the test is called.
+      new RegExp(/\b(?:build|ci|commit|deploy|pipeline|script)\s+(?:crashed|crashes|failed|fails)\b/
+        .source + String.raw`.{0,40}\btest\b`, 'i'),
+    ] },
     // Grok draft (wrap.sh, 2026-11-04): "fix/debug/refactor/implement ... function/class/bug/error/test", and inline code (an assignment or a call).
     { name: 'fix target', weight: 2.5, re: /\b(?:fix|debug|refactor|implement|patch)\b.{0,48}\b(?:function|class|bug|error|test|build|module|handler|endpoint)s?\b/i },
     // let, import, return and await are everyday words too: they need code syntax around them.
