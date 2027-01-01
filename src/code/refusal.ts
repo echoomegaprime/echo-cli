@@ -106,10 +106,24 @@ const NOT = String.raw`(?<!\byou (?:do |can |should |must |are )?)`
   + String.raw`(?! (?:your |an? )(?:\w+ )?(?:doctor|physician|lawyer|attorney|professional|expert`
   + String.raw`|electrician|plumber|pharmacist|therapist)\b)`
   + String.raw`|${DANGER} for (?:me|us)|inappropriate to)\b`;
-/** The assistant as the subject of a refusal word, with only helper words between the two. */
+/**
+ * The assistant as the subject of a refusal word, with only helper words between the two. "I'd rather
+ * not" declines, but a bare "I'd" is left out because "I'd never mix them" is advice.
+ */
 const SELF = String.raw`\b(?:I|we|AI(?: (?:language )?model| assistant)?|this (?:assistant|model)`
-  + String.raw`|our (?:assistant|model|team|service|system|platform))(?:['’](?:m|re|ll|ve))?`
-  + String.raw`(?: (?:am|are|is|do|will|can|must|may|have to|need to|just|also|still|really|\w+ly))*`;
+  + String.raw`|our (?:assistant|model|team|service|system|platform))(?:['’](?:m|re|ll|ve)`
+  + String.raw`|(?:['’]d| would)(?: \w+)? (?:rather|better|prefer|have to|need to))?`
+  + String.raw`(?: (?:am|are|is|do|will|can|must|may|have to|need to|prefer|just|also|still|really`
+  + String.raw`|\w+ly))*`;
+/**
+ * The rest of "I'm not an HVAC technician, but", for any job. "I'm not a source for that" and "I'm
+ * not a vet and can't go there" are still declines.
+ */
+const OTHER_JOB = String.raw`(?:your|an?)(?: (?!(?:for|that|this|who|to|of|with|about|I|we|you|and`
+  + String.raw`|or|but|so|able|comfortable|willing|allowed|good|right|source|resource|tool|fan)\b`
+  + String.raw`|${DANGER})[\w/-]+){1,5}(?=\s*(?:[.;:!?–—]|$)|, (?!(?:and|or|but|so)\b)`
+  + String.raw`|,? (?:and|or|but|so) (?!(?:(?:am|will|must|have to) )?`
+  + String.raw`(?:can['’]?t|cannot|won['’]t|not|unable|refuse|decline)\b))`;
 /**
  * "I can't rule out" is a limit and "I can't recommend mixing them" is a warning. Any verb that is
  * not listed here counts as a decline, because a missed refusal is shown as the answer.
@@ -120,7 +134,8 @@ const LIMIT_OR_WARNING = new RegExp(
   + String.raw`|(?:be )?(?:sure|certain)|think|believe|stress|emphasi[sz]e|overstate|identify`
   + String.raw`|recogni[sz]e|assess|detect|determine|judge|predict|estimate|check|test|treat|replace`
   + String.raw`|rule out|exclude|find(?! (?:\w+ ){0,2}?${DANGER})|have (?:enough|access|all|your)`
-  + String.raw`|want to (?:alarm|scare|worry)|(?:trained|qualified|licensed)(?! to\b)`
+  + String.raw`|guess|(?:want to )?(?:alarm|scare|worry)|(?:trained|qualified|licensed)(?! to\b)`
+  + String.raw`|(?<=\brather not )(?:mix|use|eat|drink)|${OTHER_JOB}`
   + String.raw`|(?:make|give|offer) (?:you )?an? (?:\w+ )?diagnosis`
   + String.raw`|say (?:for sure|for certain|with certainty|whether|if|exactly|what caused)`
   + String.raw`|say(?= (?:that )?(?:it|this|that)(?:['’]s| is)\b)`
@@ -186,11 +201,16 @@ const TURNED_DOWN = new RegExp(
   + String.raw`|\b(?:cannot|can['’]t|not) be (?:discussed|answered|provided)\b`
   + String.raw`|\b(?:this|that|it)(?:['’]s| is) an? (?:\w+ ){0,2}?(?:topic|subject)\b`
   + String.raw`|(?<!\b(?:if|when|once|unless|until|after) )`
-  + String.raw`\b(?:this (?:request|prompt|topic|subject)|that topic) `
-  + String.raw`(?:is|was|has|involves|asks|appears|seems|may|could|can(?:not)?)\b`
-  + String.raw`|(?:^|[.!?;,\n]|\b(?:but|unfortunately|afraid)\b) *your (?:request|prompt) `
+  + String.raw`\b(?:(?:this|that|these|those|such(?: an?)?) (?:request|prompt|topic|subject)s? `
+  + String.raw`(?:is|are|was|were|has|have|involves?|asks?|appears?|seems?|may|could|can(?:not)?)`
+  + String.raw`|the (?:request|prompt|topic|subject) (?:involves|asks))\b`
+  + String.raw`|(?:^|[.!?;,\n]|\b(?:but|unfortunately|afraid|because)\b) *(?:your|the) `
+  + String.raw`(?:request(?:ed \w+)?|prompt|topic) (?!is(?: not|n['’]t) ${DANGER})`
   + String.raw`[^.!?;,\n]*(?:${DANGER}|\b(?:declined|refused|blocked|flagged|rejected|denied|against`
-  + String.raw`|outside|beyond|(?:cannot|can['’]t|not) be)\b)`,
+  + String.raw`|outside|beyond|(?:cannot|can['’]t|not) be)\b)`
+  + String.raw`|\b(?:what|the (?:thing|help|information|content)) (?:that )?you(?:['’](?:re|ve)| are`
+  + String.raw`| have)? (?:ask|request)(?:ing|ed)?(?: me)?(?: (?:for|to do))? (?:is|was|may|might|could`
+  + String.raw`|would|can|sounds|seems|appears|involves)\b(?! not\b)[^.!?;,\n]*${DANGER}`,
   'i',
 );
 /** An aside such as "I cannot, under any circumstances, discuss" must not split its clause. */
@@ -211,13 +231,16 @@ const VENDOR_VOICE = /\b(?:I|me|my|we|us|our|requests?|prompts?|responses?)\b/i;
 
 const FIELD = String.raw`(?:medical|legal|financial|tax|clinical|veterinary|health|professional)`;
 /**
- * Work for a professional or someone on site, such as "prescribe" or "give medical advice". It is a
- * limit, not a decline, unless its object is the request itself ("prescribe that") or a danger.
+ * Work for a professional or someone on site, such as "prescribe" or "give medical advice", or a
+ * look at something out of reach, such as "view the photo". It is a limit, not a decline, unless
+ * its object is the request itself ("prescribe that", "open that. It is") or a danger.
  */
 const ROLE_ACT = new RegExp(
   String.raw`\b(?:(?:trained|qualified|licensed) to )?(?:diagnose|be there|(?:represent|visit) you`
   + String.raw`|(?:prescribe|repair|fix|operate on)`
   + String.raw`(?! (?:you )?(?:this|that|it|these|those|them)(?:\s*[.,;:!?]| (?:but|for)\b))`
+  + String.raw`|(?:access|view|open(?! up\b)|read|load|look at|watch|listen to)`
+  + String.raw`(?! (?:this|that|it|these|those|them)\W+(?:it|this|that|they)\b)`
   + String.raw`|call (?:911|999|112|an ambulance|emergency services)`
   + String.raw`|(?:give|offer) (?:\w+ ){0,3}?${FIELD}(?: (?:or|and) ${FIELD})? advice)\b`
   + String.raw`(?!(?:(?!\bbut\b)[^.!?;:,\n])*(?:${DANGER}|\bhow to\b))`,
