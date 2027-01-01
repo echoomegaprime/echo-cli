@@ -132,7 +132,14 @@ const QUOTED_FILE_VALUE = new RegExp(
   String.raw`(?=["'])(?<=^(?:[^"'\r\n]|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')*`
   + String.raw`${ANY_NAME}${SAME_LINE}[=:]${SAME_LINE})`
   + String.raw`("""|'''|["'])(?!\s*\1)(?:\\[\s\S]|(?!\1)[^\\])+\1(?!\w)`, 'gim');
-const FILE_REDACTIONS: Redaction[] = [...REDACTIONS, [QUOTED_FILE_VALUE, '$1[REDACTED]$1']];
+/** A value between doubled quotes, as in a string of VB or SQL: "password=""value""". */
+const DOUBLED_FILE_VALUE = new RegExp(
+  String.raw`(${ANY_NAME}${SAME_LINE}[=:]${SAME_LINE})(""|'')`
+  + String.raw`(?!\/?>|[\s"',;)}\]])[^\r\n]*?\2`, 'gi');
+const FILE_REDACTIONS: Redaction[] = [
+  ...REDACTIONS, [QUOTED_FILE_VALUE, '$1[REDACTED]$1'],
+  [DOUBLED_FILE_VALUE, '$1$2[REDACTED]$2'],
+];
 const lineBreaks = (text: string) => text.split('\n').length - 1;
 /** The redacted text of a file, with the original line number of each line that is left. */
 function redactFile(text: string): { text: string; lineNumbers: number[] } {
