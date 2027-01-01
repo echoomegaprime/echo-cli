@@ -163,16 +163,20 @@ export function compact(value: unknown, budgetChars: number): unknown {
 /** The value itself when its JSON text fits the budget; only a larger one is shortened by `compact`. */
 export const fitted = (value: unknown, budgetChars: number): unknown =>
   JSON.stringify(value).length <= budgetChars ? value : compact(value, budgetChars);
+/** Hides texts under a credential name, also in lists; an object in them is judged by its own names. */
+function redactField(key: string, item: unknown): unknown {
+  if (!NAMED_SECRET_KEY.test(key)) return redactDeep(item);
+  if (Array.isArray(item)) return item.map(entry => redactField(key, entry));
+  return typeof item === 'string' && item.length > 0 ? '[REDACTED]' : redactDeep(item);
+}
 /** Deep-redacts every string in a result (API keys, bearer tokens, private keys) before it is stored, shown or sent. */
 export function redactDeep(value: unknown): unknown {
   if (value === undefined || value === null) return null;
   if (typeof value === 'string') return redact(value);
   if (Array.isArray(value)) return value.map(redactDeep);
   if (typeof value === 'object') {
-    const out = Object.fromEntries(Object.entries(value).map(([key, item]) => [
-      key,
-      NAMED_SECRET_KEY.test(key) && typeof item === 'string' && item.length > 0 ? '[REDACTED]' : redactDeep(item),
-    ]));
+    const out = Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, redactField(key, item)]));
     const before = lost.get(value);
     if (before) lost.set(out, before); // the copy still lacks the fields that compact dropped
     return out;
