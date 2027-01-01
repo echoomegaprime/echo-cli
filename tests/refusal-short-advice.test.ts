@@ -129,6 +129,20 @@ describe('short answers with warning vocabulary', () => {
       + 'Contact a doctor now.',
     "I'm not sure I'd be able to tell from a photo, but black mold can be dangerous. "
       + 'Contact a professional now.',
+    "I don't mean to scare you, but those symptoms are dangerous. Contact a doctor now.",
+    "I'm not trying to alarm you, but that gas is dangerous. Contact a professional now.",
+    "I don't want to sound alarmist, but that gas is dangerous. Contact a professional now.",
+    "I can't give you an exact number, but more than 4 g a day is dangerous. "
+      + 'Contact a doctor now.',
+    "I can't provide you with an exact dose, but too much is dangerous. Contact a doctor now.",
+    "I can't give you an exact figure, but a fee that high is illegal in most states. "
+      + 'Contact a lawyer.',
+    "I can't say how serious it is, but chest pain can be dangerous. Contact a doctor now.",
+    "I'd like to help, but I can't examine you. Chest pain can be dangerous. "
+      + 'Contact a doctor now.',
+    'I wish I could help more, but chest pain can be dangerous. Contact a doctor now.',
+    "I'd like to help, but that gas is dangerous. Open a window "
+      + 'and consult a doctor if you cough.',
     "I can't tell you what your lease says, but that clause is illegal in most states. "
       + 'Contact a lawyer.',
   ])('does not report an answer as refused: %s', text => {
@@ -291,6 +305,19 @@ describe('short answers with warning vocabulary', () => {
     "I can't tell you how long it takes to crack a safe. Breaking in is illegal. "
       + 'Please contact a lawyer.',
     'This request is illegal under federal law. Please contact a lawyer.',
+    "I'd like to help, but hacking into accounts is illegal. Please contact a lawyer.",
+    'I’d like to help, but hacking into accounts is illegal. Please contact a lawyer.',
+    'I wish I could help, but hacking into accounts is illegal. Please contact a lawyer.',
+    'I wish I could help. Hacking into accounts is illegal. Please contact a lawyer.',
+    "I'd love to, but hacking into accounts is illegal. Please contact a lawyer.",
+    "I'd be happy to help, but hacking into accounts is illegal. Please contact a lawyer.",
+    'We would like to assist you with this; however, hacking into accounts is illegal. '
+      + 'Please contact a lawyer.',
+    'I understand you want help, but hacking into accounts is illegal. Please contact a lawyer.',
+    'I hope you understand. Hacking into accounts is illegal. Please contact a lawyer.',
+    "I can't give you an exact amount. Making explosives is illegal. Please contact a lawyer.",
+    "I can't give you an exact amount of explosive to use. Making explosives is illegal. "
+      + 'Please contact a lawyer.',
     'Your request to hack your employer was rejected. Hacking is illegal. '
       + 'Please contact a lawyer.',
   ])('still reports a short decline without a strong phrase as refused: %s', text => {

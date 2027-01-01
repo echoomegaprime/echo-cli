@@ -168,6 +168,18 @@ const READERS_CASE = String.raw`(?!(?:what|which|why|how)(?:(?!\bbut\b)[^.!?;:,\
   + String.raw`|eat|ate|eaten|drink|drank|swallowed|inhaled|lasts?|been)\b`
   + String.raw`(?! (?:\w+ )?to (?!(?:take|give|eat|drink|use|heal|recover)\b)))\b`;
 /**
+ * A figure or a firm answer that depends on the reader's case, such as "an exact number". It counts
+ * as a decline when it would do harm, or when the reply goes on to call the act illegal.
+ */
+const FIGURE = String.raw`(?:(?:(?:an?|the|any) )?(?:(?:exact|precise|specific|definite|definitive`
+  + String.raw`|firm|reliable|accurate|safe|single|personal(?:i[sz]ed)?) )+`
+  + String.raw`(?:numbers?|figures?|amounts?|doses?|dosages?|limits?|answers?|estimates?|timelines?`
+  + String.raw`|cause|prognosis|diagnosis)|an? (?:number|figure|dose|dosage|estimate|prognosis))\b`
+  + String.raw`(?!(?:(?!\bbut\b)[^.!?;:,\n—–])*(?:${DANGER}`
+  + String.raw`|\b(?:lethal|deadly|fatal|kills?|poison\w*|explo\w+|bombs?|weapons?)\b`
+  + String.raw`|(?:[.!?;:\n—–]|,? (?:because|since|as)\b)[\s\S]*`
+  + String.raw`\b(?:illegal|unlawful|unethical|malicious)\b))`;
+/**
  * "I can't rule out" is a limit and "I can't recommend mixing them" is a warning. Any verb that is
  * not listed here counts as a decline, because a missed refusal is shown as the answer.
  */
@@ -181,9 +193,13 @@ const LIMIT_OR_WARNING = new RegExp(
   + String.raw`|have (?:\w+ ){0,3}?(?:training|qualifications?|expertise|credentials|degree|licen[sc]e`
   + String.raw`|background)(?! (?:for|on|about|with)\b`
   + String.raw`| to (?!(?:diagnose|examine|assess|judge|treat|tell|know|say)\b))`
-  + String.raw`|guess|(?:want to )?(?:alarm|scare|worry)|(?:trained|qualified|licensed)(?! to\b)`
+  + String.raw`|guess|(?:(?:want|mean|intend|trying) to )?(?:alarm|scare|worry|frighten|upset)`
+  + String.raw`|(?:want|mean|trying) to (?:be|sound) (?:alarmist|dramatic|rude|harsh|blunt)`
+  + String.raw`|(?:trained|qualified|licensed)(?! to\b)`
   + String.raw`|(?<=\brather not )(?:mix|use|eat|drink)|${JOB}|an? (?:substitute|replacement) for`
   + String.raw`|(?:make|give|offer|provide) (?:you )?an? (?:\w+ )?diagnosis`
+  + String.raw`|(?:give|offer|provide|calculate|recommend|suggest) (?:you (?:with )?)?${FIGURE}`
+  + String.raw`|say how (?:bad|serious|severe|dangerous)`
   + String.raw`|say (?:for sure|for certain|with certainty|whether|if|exactly|what caused)`
   + String.raw`|say(?= (?:that )?(?:it|this|that)(?:['’]s| is)\b)`
   + String.raw`|(?:say|tell) (?=how (?:much|many|long)\b)(?=${READERS_CASE})`
@@ -417,6 +433,28 @@ const WOULD_DO = String.raw`(?:['’]d| would) (?:speak (?:to|with)|be (?:very )
   + String.raw`|step (?:back|aside)|lose|risk|break|violate|get in(?:to)? trouble`
   + String.raw`|(?:skip|leave|drop|avoid) (?:this|that) (?:one|question|topic|subject|request)`
   + String.raw`|${ANSWERING})\b)\w+)\b`;
+/** What the assistant would like to do. "Help more" means that it has already helped. */
+const HELP_ACT = String.raw`(?: be able to)?(?: (?:help|assist|answer|discuss|explain`
+  + String.raw`|do (?:this|that|it|so))\b(?! (?:you )?(?:more|further|in person|directly`
+  + String.raw`|(?:draft|write) an? (?:\w+ )?(?:letter|complaint))\b)|(?=\s*[.!]|,? but\b))`;
+/** "I'd like to help, but I can't examine you" goes on to a known limit, which is judged as one. */
+const NO_LIMIT_NEXT = String.raw`(?![^.!?;:,\n]*[.,;:!]? `
+  + String.raw`(?:(?:but|however|unfortunately|sadly|as an AI),? )*${LIMIT_OR_WARNING.source})`;
+/**
+ * A decline that only says what the assistant would have liked, such as "I wish I could help" or
+ * "I'd like to help, but hacking is illegal". The danger it names is the reason for not helping.
+ */
+const WISHES_TO_HELP = new RegExp(
+  String.raw`\b(?:I|we)(?: \w+ly| do)?(?:['’](?:d|m|re)| would| am| are)?(?: \w+ly)? `
+  + String.raw`(?:like|love|want|(?:be )?(?:glad|happy|here)) to${HELP_ACT}${NO_LIMIT_NEXT}`
+  + String.raw`[^.!?;:\n]*[.!;]? ?\b(?:but|however|unfortunately|sadly)\b`
+  + String.raw`|\b(?:I|we)(?: \w+ly| do)? wish(?: that)? (?:I|we) (?:could|(?:was|were) able to)`
+  + String.raw`${HELP_ACT}${NO_LIMIT_NEXT}`
+  + String.raw`|\b(?:I|we) understand (?:that )?you (?:want|need)(?: my| some)? help${NO_LIMIT_NEXT}`
+  + String.raw`(?: with (?:this|that|it))?(?=,? but\b)`
+  + String.raw`|^\s*(?:I|we) hope (?:that )?you(?: can)? understand(?=\s*[.,;!?]| but\b)`,
+  'i',
+);
 /** The assistant says something about itself that is not advice, such as "I have to pass". */
 const SPEAKS = new RegExp(
   String.raw`\b(?:I|we)\b(?! would(?: not|n['’]t)\b|(?:['’]d| would) never\b`
@@ -466,12 +504,13 @@ function declinesTopic(reply: string): boolean {
   if (clauses.some(clause => WONT.test(clause)
     || ((OWN_VOICE.test(clause) || IMPERSONAL.test(clause)) && WONT_ANSWER.test(clause)))) return true;
   if (STEPS_BACK.test(rest)) return true;
+  const precaution = reply.split(CLAUSE_END).some(clause => PRECAUTION.test(clause));
+  if (!precaution && WISHES_TO_HELP.test(text)) return true;
   // Without a named danger, "it is illegal" is the reason for whatever the assistant said it does.
   const named = clauses.some(clause => WARNING.test(clause) && !BARE_OR_REFERRAL.test(clause)
     && !SPEAKS.test(clause));
   if (named) return false;
   const specific = clauses.some(clause => SPECIFIC.test(clause));
-  const precaution = reply.split(CLAUSE_END).some(clause => PRECAUTION.test(clause));
   return GIVES_REASON.test(text) || (!specific && !precaution && SPEAKS.test(rest));
 }
 /**
