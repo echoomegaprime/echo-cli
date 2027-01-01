@@ -32,7 +32,7 @@ export async function timed<T>(work:()=>Promise<T>,signal?:AbortSignal,ms=15000)
 /** Matches the end of a name, so a prefixed field such as db_password is hidden too. */
 const secretKey=new RegExp(
  String.raw`(?:password|passphrase|secret|authorization|(?:api|private)[_-]?key`
- +String.raw`|(?:access|refresh)[_-]?token)$`,'i');
+ +String.raw`|secret[_-]?(?:access[_-]?)?key|(?:access|refresh)[_-]?token)$`,'i');
 function redactParsed(value:unknown):unknown{
  if(typeof value==='string')return redact(value);
  if(Array.isArray(value))return value.map(item=>redactParsed(item));
