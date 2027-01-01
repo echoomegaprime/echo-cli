@@ -1,19 +1,23 @@
 /**
  * Echo CLI service — the read-only actions of `echo` for other programs on this computer.
- * Listens on 127.0.0.1 only and answers nothing without the service token. It logs nothing:
- * addresses, headers and bodies can hold credentials.
+ * Listens on 127.0.0.1 only. Without the service token it answers only GET /v1/health, which
+ * tells the version and the number of actions. It logs nothing: addresses, headers and bodies
+ * can hold credentials.
  */
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { Server as NetServer, type AddressInfo, type Socket } from 'node:net';
 import { EchoApiError, EchoClient } from './client.js';
 import {
   config, configEntryForDisplay, getApiKey, getGatewayUrl, safeConfigStore,
 } from './config.js';
 import { CLI_MANIFEST } from './manifest.js';
+import { PACKAGE_VERSION } from './version.js';
 
 const HOST = '127.0.0.1';
 const MAX_BODY_BYTES = 65536;
+/** Milliseconds a stop leaves for the last bytes of a call that has reached its end. */
+const STOP_MARGIN = 500;
 /** The defaults of `echo serve`; `echo capabilities` describes a service that runs with them. */
 export const DEFAULT_PORT = 47320;
 export const DEFAULT_TIME_LIMIT = 20000;
@@ -355,9 +359,13 @@ function parseInput(fields: readonly Field[], body: Buffer): Input {
 }
 
 async function answer(req: IncomingMessage, options: ServiceOptions): Promise<object> {
+  const path = (req.url ?? '').split('?')[0];
+  if (path === '/v1/health' && req.method === 'GET') {
+    return { ok: true, data: { version: PACKAGE_VERSION, actions: listActions().length } };
+  }
   if (!isAuthorized(req.headers.authorization, options.token)) throw unauthorized();
 
-  const path = (req.url ?? '').split('?')[0];
+  if (path === '/v1/health') throw methodNotAllowed();
   if (path === '/v1/actions') {
     if (req.method !== 'GET') throw methodNotAllowed();
     return { ok: true, data: { actions: listActions() } };
@@ -418,12 +426,73 @@ async function handle(
   res.end(JSON.stringify(body));
 }
 
-/** Start the service; the result is its address. It rejects when the port cannot be used. */
-export function startService(options: ServiceOptions): Promise<string> {
+export interface RunningService {
+  readonly url: string;
+  /**
+   * Refuses new connections and calls, and settles when the running calls are answered, at the
+   * latest just after the time limit. Every further call gives the same promise.
+   */
+  readonly stop: () => Promise<void>;
+}
+
+/** Start the service. It rejects when the port cannot be used. */
+export function startService(options: ServiceOptions): Promise<RunningService> {
+  /** Every open connection with its running calls. */
+  const connections = new Map<Socket, Set<IncomingMessage>>();
+  /** During a stop: connections whose first bytes may have arrived but were not read yet. */
+  const unread = new Set<Socket>();
+  let stopping: Promise<void> | undefined;
+
   const listener = (req: IncomingMessage, res: ServerResponse): void => {
+    const { socket } = req;
+    if (stopping && !unread.has(socket)) {
+      // Too late to run. The connection closes after the calls that still run on it.
+      req.resume();
+      return;
+    }
+    const calls = connections.get(socket);
+    calls?.add(req);
+    res.on('finish', () => {
+      calls?.delete(req);
+      if (!stopping || calls?.size) return;
+      const close = () => socket.destroySoon();
+      if (req.complete) {
+        close();
+      } else {
+        // A caller that is still sending its body would lose the answer if this closed at once.
+        req.once('end', close);
+        setTimeout(close, STOP_MARGIN);
+      }
+    });
     void handle(req, res, options);
   };
   const server = createServer(listener);
+  server.on('connection', (socket: Socket) => {
+    connections.set(socket, new Set());
+    socket.once('close', () => connections.delete(socket));
+  });
+
+  const closeIdle = (): void => {
+    for (const [socket, calls] of connections) {
+      if (calls.size === 0 && !unread.has(socket)) socket.destroySoon();
+    }
+  };
+  const stop = (): Promise<void> => stopping ??= new Promise(resolve => {
+    // The close() of an HTTP server would also cut off an answer that is still being written.
+    NetServer.prototype.close.call(server, () => resolve());
+    for (const socket of connections.keys()) {
+      if (socket.bytesRead === 0) unread.add(socket);
+    }
+    closeIdle();
+    // One more turn of the event loop reads what arrived on them before the signal.
+    setImmediate(() => setImmediate(() => {
+      unread.clear();
+      closeIdle();
+    }));
+    // A caller that does not read its answer must not hold the process.
+    setTimeout(resolve, options.timeLimit + STOP_MARGIN);
+  });
+
   // Without this Node answers an unknown Expect header itself, with no token check and no JSON.
   server.on('checkExpectation', listener);
   // A request Node cannot read, such as one with too long an address, showed no valid token.
@@ -445,7 +514,7 @@ export function startService(options: ServiceOptions): Promise<string> {
   return new Promise((resolve, reject) => {
     server.on('error', reject);
     server.listen(options.port, HOST, () => {
-      resolve(`http://${HOST}:${(server.address() as AddressInfo).port}`);
+      resolve({ url: `http://${HOST}:${(server.address() as AddressInfo).port}`, stop });
     });
   });
 }

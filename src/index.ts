@@ -4,6 +4,7 @@
  * Echo Prime Technologies CLI — Query engines, search knowledge, manage doctrines, deploy workers.
  * Commander: Bobby Don McWilliams II | Authority 11.0 SUPREME SOVEREIGN
  */
+import { readFileSync } from 'node:fs';
 import { Command, Option } from 'commander';
 import chalk from 'chalk';
 import ora from 'ora';
@@ -1188,6 +1189,15 @@ program
   });
 
 // ─── SERVE — Read-only actions for other local programs ────────────────
+/** The token in a file, or an empty one when the file cannot be read. */
+function readTokenFile(path: string): string {
+  try {
+    return readFileSync(path, 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
 program
   .command('serve')
   .description('Serve the read-only CLI actions to local programs on 127.0.0.1')
@@ -1195,10 +1205,16 @@ program
   .option(
     '--time-limit <ms>', 'Time limit for one request in milliseconds', String(DEFAULT_TIME_LIMIT),
   )
-  .action(async (cmdOpts: { port: string; timeLimit: string }) => {
-    const token = process.env.ECHO_SERVICE_TOKEN ?? '';
+  .option('--token-file <path>', 'File with the service token, used instead of ECHO_SERVICE_TOKEN')
+  .action(async (cmdOpts: { port: string; timeLimit: string; tokenFile?: string }) => {
+    const { tokenFile } = cmdOpts;
+    const token = tokenFile === undefined
+      ? process.env.ECHO_SERVICE_TOKEN ?? ''
+      : readTokenFile(tokenFile);
     if (token.length < 16) {
-      printError('Set ECHO_SERVICE_TOKEN to a token of at least 16 characters');
+      printError(tokenFile === undefined
+        ? 'Set ECHO_SERVICE_TOKEN to a token of at least 16 characters'
+        : 'Set --token-file to a readable file with a token of at least 16 characters');
       process.exitCode = 1;
       return;
     }
@@ -1210,7 +1226,12 @@ program
     if (timeLimit === undefined) return;
     const { apiKey, gateway } = program.opts();
     try {
-      const url = await startService({ port, timeLimit, token, apiKey, gateway });
+      const { url, stop } = await startService({ port, timeLimit, token, apiKey, gateway });
+      // Before the line below, because its reader may send a signal at once. A gateway request
+      // can still be pending after the stop, so the process has to be ended here.
+      for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+        process.on(signal, () => void stop().then(() => process.exit(0)));
+      }
       // The only line on stdout: the program that started the service reads the address from it.
       console.log(JSON.stringify({ event: 'listening', url }));
     } catch (err) {
