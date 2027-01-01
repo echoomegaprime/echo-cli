@@ -132,12 +132,14 @@ export function unwrap(value:unknown):unknown {
    // the message still passes the refusal checks below.
    if(!decoded||object(parsed)===parsed){v=object(parsed);decoded=true;continue;}
   }
+  // Only an object sdk_result is a further envelope; a text or list one stays in the answer that holds it.
+  const sdk=object(v.sdk_result);
   if(v.ok===false||v.success===false||['denied','gated','blocked'].includes(String(v.verdict))){
    if(v.required)refuse(v);
-   if(v.sdk_result){v=object(v.sdk_result);continue;}
+   if(sdk===v.sdk_result){v=sdk;continue;}
    refuse(v);
   }
-  if(v.sdk_result){v=object(v.sdk_result);continue;}
+  if(sdk===v.sdk_result){v=sdk;continue;}
   if(v.status==='error'||v.status==='failed')refuse(v);
   if(typeof v.status_code==='number'){
    if(v.status_code<200||v.status_code>=300)refuse(v);

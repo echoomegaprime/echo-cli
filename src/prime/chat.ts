@@ -172,7 +172,11 @@ export class SharedChat {
     const before=hooks?await abortable(()=>hooks.before(ctx,hooks.roles?router.turn('qwen',undefined).model:undefined,data.rolePin as PrimeRole|null|undefined),controller.signal):undefined;
     let id:ModelId,routed:RouteInfo|undefined;
     if(provider===AUTO_ID){
-     const route=await abortable(()=>router.route(prompt,{signal:controller.signal,historyChars:session.messages.reduce((n,m)=>n+m.content.length,0)}),controller.signal);
+     const route=await abortable(()=>router.route(prompt,{
+      signal:controller.signal,
+      historyChars:session.messages.reduce((n,m)=>n+m.content.length,0),
+      contextChars:before?.context.length??0,
+     }),controller.signal);
      id=route.id;routed=route.info;
     }else id=provider;
     const historyLength=session.messages.length;

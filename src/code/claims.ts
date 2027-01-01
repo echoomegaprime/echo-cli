@@ -32,20 +32,31 @@ const ORDINARY_SLASH_EXPRESSIONS = new Set([
 const PRODUCT_NAMES = new Set([
   'Node.js', 'Next.js', 'Vue.js', 'React.js', 'Express.js', 'Nuxt.js', 'Three.js', 'D3.js',
 ]);
+const ID_PREFIX = 'esh|run|job|req|request|incident|ticket|build|evt|op|task';
 /** What shows that a product name is part of a path or of a longer name such as Node.js.map. */
 const NAME_TAIL = /^(?:[\\/]|[.-]\w)/;
 
 const PATTERNS: { kind: ClaimKind; re: RegExp }[] = [
   { kind: 'url', re: /\bhttps?:\/\/[^\s<>()"'`\]]+/g },
   { kind: 'uuid', re: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi },
-  { kind: 'id', re: /\b(?:esh|run|job|req|request|incident|ticket|build|evt|op|task)[_-](?:\d{8,14}[_-])?[0-9a-z]{6,32}\b|(?<![\w/])#\d{3,7}\b/gi },
+  {
+    kind: 'id',
+    // An id has a digit after its prefix: `task-oriented` is an ordinary word.
+    re: new RegExp(
+      String.raw`\b(?:${ID_PREFIX})[_-](?=[a-z]*\d)(?:\d{8,14}[_-])?[0-9a-z]{6,32}\b`
+        + String.raw`|(?<![\w/])#\d{3,7}\b`, 'gi',
+    ),
+  },
   { kind: 'hex', re: /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{10,64}\b/gi },
   // Rates go before paths, which would otherwise take the `tokens/s` of `99 tokens/s`.
   { kind: 'quantity', re: new RegExp(`(?:${RATE_AMOUNT})/(?:${PER})(?!${RATE_TAIL})`, 'g') },
   { kind: 'path', re: /(?:[A-Za-z]:[\\/]|~[\\/]|\.{1,2}[\\/]|\/)?(?:[\w.-]+[\\/])+[\w.-]+(?:\.\w{1,8})?\b|(?<![\w/.-])[\w-]+\.(?:ts|tsx|js|mjs|cjs|py|rs|go|java|kt|cs|cpp|c|h|rb|php|sh|ps1|sql|css|html|json|yaml|yml|toml|md|txt|log|service|conf|ini|env|lock|csv|xml)\b/g },
   {
     kind: 'quantity',
-    re: new RegExp(String.raw`${MONEY}(?:\.\d+[A-Za-z]*|\b)|${COUNT}(?![\w-])`, 'g'),
+    // The suffix of a whole amount follows a digit: `$5,and` is $5.
+    re: new RegExp(
+      String.raw`${MONEY}(?:\.\d+[A-Za-z]*|(?<!,)[A-Za-z]*\b)|${COUNT}(?![\w-])`, 'g',
+    ),
   },
 ];
 const CONTROL = /[\u0000-\u001f\u007f]/g; // eslint-disable-line no-control-regex

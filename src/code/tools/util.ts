@@ -78,7 +78,7 @@ export const argsKey = (tool: string, args: ToolArgs): string => {
 const VERBATIM = /^(?:url|source|link|href|doc_id|id|path|request_id|sha256|fetched_at|retrieved_at|provider|date)$/i;
 const NAMED_SECRET_KEY = new RegExp(
   String.raw`(?:password|passphrase|secret|authorization|(?:api|private)[_-]?key`
-  + String.raw`|(?:access|refresh)[_-]?token)$`, 'i');
+  + String.raw`|secret[_-]?(?:access[_-]?)?key|(?:access|refresh)[_-]?token)$`, 'i');
 /** Objects with more fields than this may lose fields when the result is over budget. */
 const WIDE = 60;
 /** Field limits tried for wide objects, once shorter strings and lists are not enough. */

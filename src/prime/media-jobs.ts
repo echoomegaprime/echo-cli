@@ -48,6 +48,9 @@ const STATUS_READERS:{match:RegExp;capability:string;params:(jobId:string)=>Json
  // which Prime's review would refuse, so the poll goes to the gate directly; the gate does not refuse on registry health.
  {match:/^echo\.media\.(?:image|video)_generate$/,capability:'echo.media.job_status',params:jobId=>({job_id:jobId})},
 ];
+/** A capability that only reads a job's status: the job its answer names was started by an earlier call, so the answer is
+ * the result. Transcription ids are not listed, because they can start paid work. */
+const STATUS_LOOKUP=/(?:^|[._-])status(?=$|[._-])/i;
 const PENDING=new Set(['queued','pending','running','in_progress','processing','submitted','starting','started']);
 const DONE=new Set(['done','completed','succeeded','success','finished','ok']);
 const FAILED=new Set(['failed','error','cancelled','canceled','expired','rejected']);
@@ -106,7 +109,7 @@ function compact(value:unknown,depth=0,marks={changed:false}):unknown{
 }
 const NAMED_SECRET_KEY=new RegExp(
  String.raw`(?:password|passphrase|secret|authorization|(?:api|private)[_-]?key`
- +String.raw`|(?:access|refresh)[_-]?token)$`,'i');
+ +String.raw`|secret[_-]?(?:access[_-]?)?key|(?:access|refresh)[_-]?token)$`,'i');
 function redactJson(value:unknown,key?:string):unknown{
  if(typeof value==='string'&&key&&value.length>0&&NAMED_SECRET_KEY.test(key))return '[REDACTED]';
  if(typeof value==='string')return redact(value);
@@ -180,7 +183,8 @@ export class MediaJobs {
    return;
   }
   job.result=out.body;job.updatedAt=this.now();this.noteUsed(job,out.body);
-  const providerJob=providerJobOf(out.body,job.describe.kind);
+  const lookup=STATUS_LOOKUP.test(job.capability);
+  const providerJob=lookup?undefined:providerJobOf(out.body,job.describe.kind);
   if(providerJob){
    job.providerJobId=providerJob;job.providerStatus=String(out.body.status??'submitted').toLowerCase();
    const reader=STATUS_READERS.find(r=>r.match.test(job.capability));

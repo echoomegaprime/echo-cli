@@ -271,6 +271,10 @@ export function verifyMagicAndHygiene(head:Buffer,mime:AllowedUploadMime):void{
     (head.length>=4&&head.readUInt32BE(0)===0xcafebabe)){
   throw new UploadError(415,'Executable binary signature refused');
  }
+ // A shebang makes any text file an executable script, whatever its name is.
+ if(head.length>=2&&head[0]===0x23&&head[1]===0x21){
+  throw new UploadError(415,'Executable script signature refused');
+ }
  // Archive magic signatures: GZIP, BZIP2, 7z, RAR, XZ, ZSTD, CAB, TAR
  if((head.length>=2&&head[0]===0x1f&&head[1]===0x8b)||
     (head.length>=3&&head[0]===0x42&&head[1]===0x5a&&head[2]===0x68)||
@@ -338,9 +342,12 @@ const TIFF_TYPE_BYTES:Record<number,number>={1:1,2:1,3:2,4:4,5:8,6:1,7:1,8:2,9:4
  * Surgically removes the GPS Info IFD (tag 0x8825) and zeroes all GPS coordinate/value bytes
  * inside an Exif APP1 TIFF payload while preserving non-GPS EXIF fields (such as Orientation)
  * at their original TIFF offsets. Returns `{segment, stripped}` where `segment` is `null` if
- * a malformed Exif block or GPS-bearing XMP packet must be dropped fail-closed.
+ * a malformed Exif block or GPS-bearing XMP packet must be dropped fail-closed. `orientation` is
+ * the Orientation value of the first image directory when a kept Exif block has one.
  */
-export function sanitizeJpegApp1Payload(payload:Buffer):{payload:Buffer|null;stripped:boolean}{
+export function sanitizeJpegApp1Payload(
+ payload:Buffer,
+):{payload:Buffer|null;stripped:boolean;orientation?:number}{
  if(payload.length>=6&&payload.subarray(0,6).equals(Buffer.from('Exif\0\0','ascii'))){
   const out=Buffer.from(payload);
   const tiff=out.subarray(6);
@@ -354,6 +361,7 @@ export function sanitizeJpegApp1Payload(payload:Buffer):{payload:Buffer|null;str
   if(u16(2)!==42)return {payload:null,stripped:true};
   let ifdOffset=u32(4);
   let stripped=false;
+  let orientation:number|undefined;
   const visited=new Set<number>();
   for(let depth=0;depth<4&&ifdOffset>0;depth++){
    if(visited.has(ifdOffset)||ifdOffset+2>tiff.length)return {payload:null,stripped:true};
@@ -365,6 +373,8 @@ export function sanitizeJpegApp1Payload(payload:Buffer):{payload:Buffer|null;str
    for(let i=0;i<count;i++){
     const entryOff=ifdOffset+2+i*12;
     const tag=u16(entryOff);
+    // Later directories describe the embedded thumbnail, not the photo.
+    if(depth===0&&tag===0x0112&&u16(entryOff+2)===3)orientation??=u16(entryOff+8);
     if(tag===0x8825){
      stripped=true;
      const gpsIfdOff=u32(entryOff+8);
@@ -402,11 +412,13 @@ export function sanitizeJpegApp1Payload(payload:Buffer):{payload:Buffer|null;str
    }
    ifdOffset=nextIfd;
   }
-  return {payload:out,stripped};
+  return {payload:out,stripped,orientation};
  }
- // XMP packet inside APP1: strip if it carries exif:GPS tags
- const xmpHeader='http://ns.adobe.com/xap/1.0/\0';
- if(payload.length>xmpHeader.length&&payload.subarray(0,xmpHeader.length).toString('ascii')===xmpHeader){
+ // Standard or extended XMP packet inside APP1: strip if it carries exif:GPS tags. The GUID, length
+ // and offset before the extended XML are searched too; they cannot hold a property name.
+ const xmpHeader=['http://ns.adobe.com/xap/1.0/\0','http://ns.adobe.com/xmp/extension/\0']
+  .find(header=>payload.subarray(0,header.length).toString('ascii')===header);
+ if(xmpHeader){
   const xml=payload.subarray(xmpHeader.length).toString('utf8');
   if(/exif:GPS|GPSLatitude|GPSLongitude|GPSAltitude|GPSPosition/i.test(xml)){
    return {payload:null,stripped:true};
@@ -434,6 +446,7 @@ class JpegHeaderTransformer {
  private passthrough=false;
  private buf:Buffer=Buffer.alloc(0);
  private sawSoi=false;
+ private orientation?:number;
  private headerBytes=0;
  constructor(private readonly emit:(chunk:Buffer)=>void){}
  push(chunk:Buffer):void{
@@ -445,6 +458,11 @@ class JpegHeaderTransformer {
   if(!this.passthrough&&this.buf.length){
    this.emit(this.buf);
    this.buf=Buffer.alloc(0);
+  }
+  // Viewers apply Orientation; 5 to 8 turn the picture by a quarter. The Exif block may also
+  // follow the frame header, so the exchange waits until all header segments were read.
+  if(this.orientation!==undefined&&this.orientation>=5&&this.orientation<=8){
+   [this.width,this.height]=[this.height,this.width];
   }
  }
  private process():void{
@@ -498,10 +516,10 @@ class JpegHeaderTransformer {
    if(marker===0xe1){
     const res=sanitizeJpegApp1Payload(payload);
     if(res.stripped)this.stripped=true;
+    this.orientation??=res.orientation;
     if(res.payload!==null){
-     const newLen=res.payload.length+2;
-     const hdr=Buffer.from([0xff,0xe1,(newLen>>8)&0xff,newLen&0xff]);
-     this.emit(hdr);
+     // The payload keeps its length, so the original marker, fill bytes and length still apply.
+     this.emit(this.buf.subarray(0,i+3));
      this.emit(res.payload);
     }
    }else{
@@ -622,7 +640,11 @@ async function probeMp4Metadata(fh:FileHandle,totalBytes:number):Promise<{durati
     if(body.length>=dimOff+8){
      const w=Math.round(body.readUInt32BE(dimOff)/65536);
      const h=Math.round(body.readUInt32BE(dimOff+4)/65536);
-     if(w>0&&h>0){width=w;height=h;}
+     // The matrix (a,b,u,c,d,v,x,y,w) stands directly before the size. Players apply it, so a
+     // rotation by 90 or 270 degrees (a and d zero, b and c set) exchanges width and height.
+     const [a,b,c,d]=[0,4,12,16].map(i=>body.readInt32BE(dimOff-36+i));
+     const turned=a===0&&d===0&&b!==0&&c!==0;
+     if(w>0&&h>0){width=turned?h:w;height=turned?w:h;}
     }
    }else if(tp==='trak'||tp==='mdia'){
     walk(body,depth+1);
@@ -906,7 +928,15 @@ function extractTextFromPdfContentStream(
  findDecoder:(name:string)=>PdfFontDecoder|null|undefined,
 ):{lines:string[];unsupported:boolean}{
  const lines:string[]=[];
- const btBlocks:string[]=[];
+ const names:string[]=[];
+ // The selected font belongs to the graphics state: it outlives ET, and q/Q save and restore it.
+ const savedFonts:(PdfFontDecoder|null)[]=[];
+ let currentFont:PdfFontDecoder|null=null;
+ const trackFont=(op:string,operands:string[]):void=>{
+  if(op==='Tf')currentFont=findDecoder(operands.pop()??'')??null;
+  else if(op==='q')savedFonts.push(currentFont);
+  else if(op==='Q'&&savedFonts.length)currentFont=savedFonts.pop()??null;
+ };
  let unsupported=false;
  let blockStart=-1;
  let i=0;
@@ -935,22 +965,28 @@ function extractTextFromPdfContentStream(
    }
    continue;
   }
+  if(c==='/'){
+   i++;
+   const start=i;
+   while(i<content.length&&/[A-Za-z0-9_.-]/.test(content[i]))i++;
+   if(blockStart<0)names.push(content.slice(start,i));
+   continue;
+  }
   if(/[A-Za-z*'"]/.test(c)){
    const start=i;
    while(i<content.length&&/[A-Za-z0-9*'"]/.test(content[i]))i++;
    const op=content.slice(start,i);
    if(op==='BT'&&blockStart<0)blockStart=start;
    else if(op==='ET'&&blockStart>=0){
-    btBlocks.push(content.slice(blockStart,i));
+    readBlock(content.slice(blockStart,i));
     blockStart=-1;
-   }
+   }else if(blockStart<0)trackFont(op,names);
    continue;
   }
   i++;
  }
- for(const block of btBlocks){
+ function readBlock(block:string):void{
   let line='';
-  let currentFont:PdfFontDecoder|null=null;
   const decodeBytes=(bytes:Buffer):string=>{
    if(!currentFont)return decodePdfBytesDefault(bytes);
    const decoded=currentFont(bytes);
@@ -971,6 +1007,9 @@ function extractTextFromPdfContentStream(
    }
    return decodeBytes(decodePdfLiteralBytes(s));
   };
+  const skipComment=():void=>{
+   while(i<block.length&&!/[\r\n]/.test(block[i]))i++;
+  };
   const pending:string[]=[];
   const pendingNames:string[]=[];
   const numericOperands:number[]=[];
@@ -979,7 +1018,9 @@ function extractTextFromPdfContentStream(
   let gap=false; // a sideways move since the last text on this line
   while(i<block.length){
    const c=block[i];
-   if(c==='('){
+   if(c==='%'){
+    skipComment();
+   }else if(c==='('){
     pending.push(readLiteral());
    }else if(c==='<'&&block[i+1]!=='<'){
     const end=block.indexOf('>',i+1);
@@ -990,7 +1031,8 @@ function extractTextFromPdfContentStream(
     i++;
     const arrParts:string[]=[];
     while(i<block.length&&block[i]!==']'){
-     if(block[i]==='(')arrParts.push(readLiteral());
+     if(block[i]==='%')skipComment();
+     else if(block[i]==='(')arrParts.push(readLiteral());
      else if(block[i]==='<'&&block[i+1]!=='<'){
       const end=block.indexOf('>',i+1);if(end<0)break;
       arrParts.push(decodeBytes(decodePdfHexBytes(block.slice(i+1,end))));i=end+1;
@@ -1005,7 +1047,7 @@ function extractTextFromPdfContentStream(
     let op='';
     while(i<block.length&&/[A-Za-z0-9*'"']/.test(block[i]))op+=block[i++];
     const operands=numericOperands.splice(0);
-    if(op==='Tf')currentFont=findDecoder(pendingNames.pop()??'')??null;
+    trackFont(op,pendingNames);
     if(op==='Tj'||op==='TJ'){
      const text=pending.join('');pending.length=0;
      if(gap&&line&&text&&!/\s$/.test(line)&&!/^\s/.test(text))line+=' ';
@@ -1208,7 +1250,11 @@ export function extractPdfText(
   let decoded:string|null=null;
   if(/\/FlateDecode\b/.test(dict)){
    if(/\/(?:ASCII85Decode|LZWDecode|DCTDecode|JPXDecode|JBIG2Decode|CCITTFaxDecode)\b/.test(dict))continue;
-   try{decoded=inflateSync(slice,{maxOutputLength:2*1024*1024}).toString('latin1');}catch{decoded=null;}
+   // Inflate ignores a trailing line end, but fails without a checksum byte that looks like one.
+   const bytes=pdf.subarray(dataStart,endIdx);
+   try{
+    decoded=inflateSync(bytes,{maxOutputLength:2*1024*1024}).toString('latin1');
+   }catch{decoded=null;}
   }else if(!/\/Filter\b/.test(dict)){
    decoded=slice.toString('latin1');
   }
@@ -1370,7 +1416,8 @@ class StreamingFileWriter {
    const need=Math.min(512-this.head.length,chunk.length);
    this.head=Buffer.concat([this.head,chunk.subarray(0,need)]);
   }
-  if(!this.magicChecked&&this.head.length>=16){
+  // The PNG check reads 24 bytes; a shorter opening waits for the next piece or for finish().
+  if(!this.magicChecked&&this.head.length>=(this.mime==='image/png'?24:16)){
    verifyMagicAndHygiene(this.head,this.mime);
    this.magicChecked=true;
   }
