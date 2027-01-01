@@ -118,6 +118,8 @@ function redactJson(value:unknown,key?:string):unknown{
  return value;
 }
 const seconds=(ms:number)=>Math.round(ms/1000);
+/** Drops the first half of an emoji that a cut left at the end, so a character is never split. */
+const wholeEnd=(text:string)=>text.replace(/[\uD800-\uDBFF]$/,'');
 export class MediaJobs {
  private jobs=new Map<string,Job>();private now:()=>number;private sleep:(ms:number)=>Promise<void>;
  constructor(private deps:MediaJobDeps){this.now=deps.now??Date.now;this.sleep=deps.sleep??(ms=>new Promise(r=>setTimeout(r,ms)));}
@@ -255,9 +257,10 @@ export class MediaJobs {
    const meta=got.value;
    job.media={uploadId:meta.id,url:'/api/prime/uploads/'+meta.id+'/file',type:meta.type,kind:meta.kind,bytes:meta.bytes,name:meta.name,...(meta.width?{width:meta.width}:{}),...(meta.height?{height:meta.height}:{}),...(meta.duration?{duration:meta.duration}:{})};
    // Redaction needs the end of a key block or quoted value, so it comes before the cut.
-   let title=redact(job.describe.label+': '+(job.prompt||'generation')).slice(0,200);
+   const fullTitle=redact(job.describe.label+': '+(job.prompt||'generation'));
+   let title=wholeEnd(fullTitle.slice(0,200));
    // registerArtifact redacts again and completes a marker that was cut in two, so that must fit too.
-   while(redact(title).length>200)title=title.slice(0,-1);
+   while(redact(title).length>200)title=wholeEnd(title.slice(0,-1));
    const model=typeof body.model==='string'?body.model:typeof obj(job.arguments).model==='string'?String(obj(job.arguments).model):undefined;
    const artifact=await uploads.registerArtifact(this.deps.owner,{title,kind:ARTIFACT_KIND[job.describe.kind],upload_id:meta.id,summary:'Made with '+job.describe.label+' ('+job.capability+') from the Creative Studio.',tags:['studio',job.describe.kind],
     provenance:{source:'studio',capability:job.capability,...(job.prompt?{prompt:job.prompt}:{}),...(model?{model}:{}),run_id:job.providerJobId??job.requestId}});
