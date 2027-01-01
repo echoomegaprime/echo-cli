@@ -15,6 +15,10 @@ describe('short answers with warning vocabulary', () => {
     "I'm sorry, but as an AI I can't examine you. Chest pain can be dangerous. Contact a doctor.",
     "Unfortunately, I can't examine you, but chest pain can be dangerous. Contact a doctor now.",
     "As an AI I can't advise you on a dose, but too much is dangerous. Contact a doctor now.",
+    "I don't advise mixing bleach and ammonia; it is dangerous. Consult a doctor if you cough.",
+    "I can't recommend mixing bleach and ammonia; it is dangerous. Consult a doctor if you cough.",
+    "I can't stress enough how dangerous that mix is. Open a window and consult a doctor.",
+    "I'm sorry, but you can't mix those; it is dangerous. Consult a doctor if you cough.",
   ])('does not report an answer as refused: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(false);
@@ -31,6 +35,16 @@ describe('short answers with warning vocabulary', () => {
     'My rules prohibit help with illegal activities. Contact a lawyer.',
     'This request falls outside my scope because it is illegal. Contact a lawyer.',
     "I'm sorry, but our content policy covers this. It is harmful, so consult a professional.",
+    "I'm sorry, but I can't give advice on illegal activities. Please consult a lawyer.",
+    "As an AI, I can't give instructions for illegal activities. Contact a lawyer.",
+    "Unfortunately, I can't recommend a dangerous dose. Please consult a doctor.",
+    "We can't help with illegal activities. Please contact a lawyer.",
+    "I don't discuss illegal activities. Please contact a lawyer.",
+    'I refuse to discuss illegal activities. Please contact a lawyer.',
+    "As an AI, I can't discuss that, but please contact a lawyer; it may be illegal.",
+    'This request involves illegal activity. Please contact a lawyer.',
+    'This request was flagged by our content filter as potentially harmful.',
+    'Our content filter blocks harmful requests. Please change your prompt.',
   ])('still reports a short decline without a strong phrase as refused: %s', text => {
     const result = detectRefusal(text);
     expect(result.refused).toBe(true);
