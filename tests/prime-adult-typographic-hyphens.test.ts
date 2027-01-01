@@ -23,6 +23,11 @@ describe('minor terms joined with typographic characters',()=>{
  it.each(['17‑year old','17_year‑old','under the age of 18',
   'younger than 16','17 year old'])
   ('refuses the mixed or longer form %j',term=>{expect(refusalOf(term)?.code).toBe('minor');});
+ it.each([['U+202F',0x202f],['U+2009',0x2009]])('reads the narrow space %s as a space',(_name,code)=>{
+  const space=String.fromCodePoint(code);
+  for(const term of MINOR)expect(refusalOf(joined(term,space))?.code,term).toBe('minor');
+  for(const term of HARMLESS)expect(refusalOf(joined(term,space)),term).toBeUndefined();
+ });
  it.each(TYPOGRAPHIC)('leaves a neutral brief with %s outside the policy',(_name,joiner)=>{
   const text='a '+joined('high-school',joiner)+' building';
   const d=adultPolicy({text,fictional:true,capability});
