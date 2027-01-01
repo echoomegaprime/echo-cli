@@ -34,6 +34,16 @@ describe('shorts as clothing',()=>{
   'a picture of shorts for an article about summer fashion',
   'a model holding shorts for an article about summer fashion',
   'a picture of shorts in red and gold',
+  'a girl in a tank top and shorts for a blog post about summer',
+  'a man holding shorts for a blog post about summer fashion',
+  'a man holding shorts for a story about summer',
+  'a man holding shorts for a poster about summer',
+  'a runner in the shorts from the movie Forrest Gump',
+  'a man with shorts from an 80s film',
+  'a man in a straw hat and shorts about fifty years old',
+  'a man with a straw hat and shorts for YouTube',
+  'make comfortable shorts for my business',
+  'a man in "shorts" on a beach',
  ])('names no shape and sends no size for %s',brief=>{
   const result=request(brief);
   expect(result.classification).not.toHaveProperty('aspect');
@@ -52,6 +62,9 @@ describe('shorts as clothing',()=>{
   'a video of a man shopping for Shorts in red',
   'a video for Shorts made of linen',
   'a video of a towel worn as Shorts',
+  'a video of a woman sewing a pocket for shorts',
+  'a video of a woman sewing a patch for shorts',
+  'a video of a shop display for shorts',
  ])('names no shape for %s',brief=>{
   const classification=classifyPrompt(brief);
   expect(classification.kind).toBe('video');
@@ -111,6 +124,22 @@ describe('shorts as the video format',()=>{
   'make shorts for our product launch',
   'film shorts for summer',
   'three shorts for kids about dinosaurs',
+  'a series of shorts for kids about dinosaurs',
+  'a clip for YouTube/Shorts',
+  'a clip for YouTube (Shorts)',
+  'a clip for YouTube "Shorts"',
+  'a clip for "Shorts"',
+  "a clip for YouTube's Shorts",
+  'a clip for YouTube, Shorts',
+  'a clip for Instagram/Shorts',
+  'create viral shorts for my bakery',
+  'create engaging shorts for my bakery',
+  'create cooking shorts for my bakery',
+  'three funny shorts for my bakery',
+  'Shorts: how to bake bread',
+  'Shorts on how to bake bread',
+  'cut three shorts from this video',
+  'a video of a fireworks display for shorts',
  ])('asks for a tall picture for %s',brief=>{
   const result=request(brief);
   expect(result.classification.aspect).toBe('9:16');
