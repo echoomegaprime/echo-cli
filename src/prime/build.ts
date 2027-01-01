@@ -713,7 +713,9 @@ export async function proxyPreview(port:number,path:string,base:string,signal?:A
   };
   text=type==='text/html'?rewritePage(text):rewriteText(text);
   if(type==='text/html') {
-   text=text.replace(/<base\b[^>]*>/gi,'').replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh\b[^>]*>/gi,'');
+   // The name must end after base; base-card and the like are the app's own elements.
+   text=text.replace(/<base(?=[\s/>])[^>]*>/gi,'')
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh\b[^>]*>/gi,'');
    // A base fixes relative document links; absolute app paths in scripts/styles are rebased above.
    const doctype=text.match(/<!doctype\b[^>]*>/i);
    const floor=doctype ? doctype.index!+doctype[0].length : 0;
