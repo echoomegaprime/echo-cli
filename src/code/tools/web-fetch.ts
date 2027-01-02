@@ -3,7 +3,9 @@ import { promises as dns } from 'node:dns';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { TextDecoder } from 'node:util';
-import { constants, createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
+import {
+  constants, createBrotliDecompress, createGunzip, createInflate, createInflateRaw,
+} from 'node:zlib';
 import type { FetchResponse, FetchTransport, Lookup, ToolModule } from './types.js';
 import { ToolRefused } from './types.js';
 import { clip, isGlobalIp, stamp } from './util.js';
@@ -225,14 +227,19 @@ export function pageText(html: string): { title: string | null; text: string } {
     .replace(preToken, (_match, index: string) => preformatted[Number(index)]);
   return { title: title ? decode(title[1]).replace(/\s+/g, ' ').trim().slice(0, 300) || null : null, text };
 }
+// The two bytes that open the zlib wrapper (RFC 1950): method 8, a window of at most 32 KB, and a
+// check that makes both bytes together a multiple of 31.
+const zlibWrapped = (body: Buffer): boolean =>
+  (body[0] & 0x0f) === 8 && body[0] >> 4 <= 7 && (body[0] * 256 + body[1]) % 31 === 0;
 // A body the transport cut off ends with a flush, which gives out what it holds instead of an error.
-const decompressor = (encoding: string | undefined, cut: boolean) => {
+const decompressor = (encoding: string | undefined, raw: boolean, cut: boolean) => {
   const zlibEnd = { finishFlush: cut ? constants.Z_SYNC_FLUSH : undefined };
   const brotliEnd = { finishFlush: cut ? constants.BROTLI_OPERATION_FLUSH : undefined };
-  switch (encoding?.trim().toLowerCase()) {
+  switch (encoding) {
     // RFC 9110 asks recipients to treat the older name x-gzip as gzip.
     case 'gzip': case 'x-gzip': return createGunzip(zlibEnd);
-    case 'deflate': return createInflate(zlibEnd);
+    // RFC 9110 notes that some servers send deflate data without the zlib wrapper.
+    case 'deflate': return raw ? createInflateRaw(zlibEnd) : createInflate(zlibEnd);
     case 'br': return createBrotliDecompress(brotliEnd);
     default: return undefined;
   }
@@ -240,7 +247,9 @@ const decompressor = (encoding: string | undefined, cut: boolean) => {
 /** The body without its Content-Encoding; decompression stops once it passes FETCH_MAX_BYTES. */
 const plainBody = async (response: FetchResponse): Promise<{ body: Buffer; truncated: boolean }> => {
   const { headers, body, truncated } = response;
-  const stream = body.length ? decompressor(headers['content-encoding'], truncated) : undefined;
+  const encoding = headers['content-encoding']?.trim().toLowerCase();
+  const raw = encoding === 'deflate' && !zlibWrapped(body);
+  const stream = body.length ? decompressor(encoding, raw, truncated) : undefined;
   if (!stream) return { body, truncated };
   const chunks: Buffer[] = []; let size = 0;
   try {
@@ -248,6 +257,11 @@ const plainBody = async (response: FetchResponse): Promise<{ body: Buffer; trunc
     for await (const chunk of stream) {
       chunks.push(chunk); size += chunk.length;
       if (size > FETCH_MAX_BYTES) break;
+    }
+    // Plain deflate data has no header or checksum, so other text can pass for a short block of it;
+    // the bytes left over after that block show that the body was something else.
+    if (raw && size <= FETCH_MAX_BYTES && stream.bytesWritten < body.length) {
+      throw new Error('unexpected data after the end');
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message.slice(0, 120) : 'invalid data';
