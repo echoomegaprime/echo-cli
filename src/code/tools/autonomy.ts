@@ -33,11 +33,12 @@ export async function timed<T>(work:()=>Promise<T>,signal?:AbortSignal,ms=15000)
 const secretKey=new RegExp(
  String.raw`(?:password|passphrase|secret|authorization|(?:api|private)[_-]?key`
  +String.raw`|secret[_-]?(?:access[_-]?)?key|(?:access|refresh)[_-]?token)$`,'i');
-function redactParsed(value:unknown):unknown{
- if(typeof value==='string')return redact(value);
- if(Array.isArray(value))return value.map(item=>redactParsed(item));
+/** A list keeps the verdict of its field name; an object is judged by its own field names. */
+function redactParsed(value:unknown,secret=false):unknown{
+ if(typeof value==='string')return secret&&value?'[REDACTED]':redact(value);
+ if(Array.isArray(value))return value.map(item=>redactParsed(item,secret));
  if(value!==null&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([name,item])=>[
-  name,secretKey.test(name)&&typeof item==='string'&&item?'[REDACTED]':redactParsed(item)
+  name,redactParsed(item,secretKey.test(name))
  ]));
  return value;
 }
