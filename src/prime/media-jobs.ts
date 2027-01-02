@@ -52,7 +52,7 @@ const STATUS_READERS:{match:RegExp;capability:string;params:(jobId:string)=>Json
  * the result. Transcription ids are not listed, because they can start paid work. */
 const STATUS_LOOKUP=/(?:^|[._-])status(?=$|[._-])/i;
 const PENDING=new Set(['queued','pending','running','in_progress','processing','submitted','starting','started']);
-const DONE=new Set(['done','completed','succeeded','success','finished','ok']);
+const DONE=new Set(['done','completed','complete','succeeded','success','finished','ok']);
 const FAILED=new Set(['failed','error','cancelled','canceled','expired','rejected']);
 const MEDIA_KINDS=new Set<InvokeKind>(['image','image-edit','video','music','sfx','voice']);
 const ARTIFACT_KIND:Record<InvokeKind,ArtifactKind>={image:'image','image-edit':'image',video:'video',music:'music',sfx:'sound',voice:'voice',other:'other'};
