@@ -89,18 +89,19 @@ const PREFIXED_SECRET_FIELD_RE = /(?:authorization|api[_-]?key|password|passphra
 const SECRET_KEY_OR_TOKEN_FIELD_RE =
   /(?:(?:private|secret(?:[_-]?access)?)[_-]?key|(?:access|refresh)[_-]?token)$/i;
 
-function redactResult(value: unknown): unknown {
-  if (typeof value === 'string') return redact(value);
-  if (Array.isArray(value)) return value.map(redactResult);
+/** `secret`: the value stands under a credential name, which also covers the texts of its lists. */
+function redactResult(value: unknown, secret = false): unknown {
+  if (typeof value === 'string') return secret && value !== '' ? '[REDACTED]' : redact(value);
+  if (Array.isArray(value)) return value.map((item) => redactResult(item, secret));
   if (value !== null && typeof value === 'object') {
     const result: Json = {};
     for (const [key, entry] of Object.entries(value)) {
       const redactedKey = redact(key);
-      const secretField = SECRET_FIELD_RE.test(key)
-        || (typeof entry === 'string' && entry !== ''
-          && (PREFIXED_SECRET_FIELD_RE.test(key) || SECRET_KEY_OR_TOKEN_FIELD_RE.test(key)));
+      const secretText = PREFIXED_SECRET_FIELD_RE.test(key)
+        || SECRET_KEY_OR_TOKEN_FIELD_RE.test(key);
       const liveKeyField = apiKey.length >= 6 && key === apiKey;
-      result[redactedKey] = secretField || liveKeyField ? '[REDACTED]' : redactResult(entry);
+      result[redactedKey] = SECRET_FIELD_RE.test(key) || liveKeyField
+        ? '[REDACTED]' : redactResult(entry, secretText);
     }
     return result;
   }
