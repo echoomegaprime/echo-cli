@@ -1187,7 +1187,12 @@ export function extractPdfText(
   return {extracted:false,text:'',reason:'text not extracted: encrypted PDF'};
  }
  const objects=new Map<string,string>();
- for(const match of raw.matchAll(/(\d+)\s+(\d+)\s+obj\s*([\s\S]*?)endobj/g))objects.set(`${match[1]} ${match[2]}`,match[3]);
+ const lastVersions=new Map<string,number>();
+ for(const match of raw.matchAll(/(\d+)\s+(\d+)\s+obj\s*([\s\S]*?)endobj/g)){
+  const key=`${match[1]} ${match[2]}`;
+  objects.set(key,match[3]);
+  lastVersions.set(key,match.index??0);
+ }
  for(const body of [...objects.values()]){
   const embedded=readPdfObjectStream(body);
   if(embedded)for(const [key,value] of embedded)objects.set(key,value);
@@ -1270,6 +1275,11 @@ export function extractPdfText(
   const endIdx=raw.indexOf('endstream',dataStart);
   if(endIdx<0)break;
   pos=endIdx+9;
+  const headerStart=Math.max(0,dictStart-40);
+  const owner=/(\d+)\s+(\d+)\s+obj\s*$/.exec(raw.slice(headerStart,dictStart));
+  const ownerKey=owner?`${owner[1]} ${owner[2]}`:'';
+  // A later save appends the changed object again; the earlier version is no longer shown.
+  if((lastVersions.get(ownerKey)??0)>headerStart+(owner?.index??0))continue;
   if(/\/Subtype\s*\/Image\b/.test(dict)||/\/Type\s*\/(?:XRef|ObjStm|Metadata)\b/.test(dict))continue;
   let endData=endIdx;
   if(raw[endData-2]==='\r'&&raw[endData-1]==='\n')endData-=2;
@@ -1287,9 +1297,7 @@ export function extractPdfText(
    decoded=slice.toString('latin1');
   }
   if(decoded&&/\bBT\b/.test(decoded)){
-   const header=raw.slice(Math.max(0,dictStart-40),dictStart);
-   const owner=/(\d+)\s+(\d+)\s+obj\s*$/.exec(header);
-   const pageFonts=owner?pageFontsOf(`${owner[1]} ${owner[2]}`):undefined;
+   const pageFonts=owner?pageFontsOf(ownerKey):undefined;
    const extracted=extractTextFromPdfContentStream(decoded,name=>{
     const font=pageFonts?.get(name);
     return font===undefined?fontDecoders.get(name):decoderFor(font);
