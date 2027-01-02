@@ -21,6 +21,20 @@ export const PERSONALITY_IDS: readonly PersonalityId[] = ['echo', 'gs343', 'prom
 export type Intent = 'technical' | 'creative' | 'operational' | 'personal' | 'crisis';
 export type Tone = 'urgent' | 'playful' | 'formal' | 'casual';
 interface Profile { id: PersonalityId; name: string; fragment: string; keywords: string[]; regexes: RegExp[]; intents: Record<Intent, number>; tone: Record<Tone, number> }
+/** In "is X up" X may be a host, but not a person ("is anyone up") or a verb ("what is coming up"). */
+const PERSON = '(?:any|every|some|no)(?:one|body)|he|she';
+const VERB = '(?<=\\w is )(?<!\\b(?:hey|so|why) is )[a-z]+ing';
+const HOST_STATE = 'up(?! for\\b| to\\b(?! date))|down|online|alive|reachable';
+const HOST_UP = new RegExp(
+  `\\bis (?!(?:${PERSON}|${VERB}) )[a-z0-9_.-]+ (?:${HOST_STATE})\\b`, 'i');
+/** Keywords that are also everyday words: each counts only in a text that also matches its context. */
+const KEYWORD_CONTEXT: Partial<Record<string, RegExp>> = {
+  temperature: new RegExp('\\b(?:cpu|gpu|server|node|cluster|rig|forge|disk|hard drive|ssd|nvme|nas'
+    + '|motherboard|(?<!food )processor|laptop|computer|pc|router)s?\\b', 'i'),
+  compromise: new RegExp('\\b(?:server|node|cluster|forge|network|database|gateway|container'
+    + '|attacker|hacker|malware|credential|security|data breach|(?:sign|indicator)s? of compromise'
+    + '|compromise (?:my|our|the|this) (?:account|password|system|laptop))s?\\b', 'i'),
+};
 const PROFILES: Record<PersonalityId, Profile> = {
   echo: {
     id: 'echo', name: 'Echo Prime',
@@ -61,7 +75,12 @@ const PROFILES: Record<PersonalityId, Profile> = {
     id: 'r2d2', name: 'R2-D2',
     fragment: 'Be resourceful and concise. Find concrete diagnostic evidence, isolate the failure, repair within the task, and verify. Keep technical findings readable rather than answering only with beeps.',
     keywords: ['systemd', 'journalctl', 'systemctl', 'gpu', 'vram', 'nvidia-smi', 'disk full', 'iops', 'latency', 'packet loss', 'node health', 'heartbeat', 'oom', 'out of memory', 'cpu spike', 'load average', 'restart service', 'daemon', 'port listening', 'netstat', 'ss -tulpn', 'dmesg', 'thermal throttling', 'temperature', 'uptime', 'unreachable', '502 bad gateway', 'connection refused', 'raid', 'filesystem'],
-    regexes: [/\bis [a-z0-9_.-]+ (up|down|online|alive|reachable)\b/i, /\b(gate|node|service|daemon|cluster|rig|box) is (down|dead|flapping|unreachable)\b/i, /\b(systemctl|journalctl|nvidia-smi|dmesg|oom killer|exit code 137)\b/i, /\b(502 bad gateway|connection refused|thermal throttling|disk (full|space))\b/i],
+    regexes: [
+      HOST_UP,
+      /\b(gate|node|service|daemon|cluster|rig|box) is (down|dead|flapping|unreachable)\b/i,
+      /\b(systemctl|journalctl|nvidia-smi|dmesg|oom killer|exit code 137)\b/i,
+      /\b(502 bad gateway|connection refused|thermal throttling|disk (full|space))\b/i,
+    ],
     intents: { technical: 2, creative: 0, operational: 2, personal: 0, crisis: 2 }, tone: { urgent: 2, playful: 0, formal: 1, casual: 1 },
   },
 };
@@ -93,6 +112,8 @@ export interface Ranked { id: PersonalityId; score: number; cues: string[] }
 const straighten = (s: string) => s.replace(/’/g, "'");
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const phrase = (kw: string) => new RegExp(`(?<![\\w-])${escape(kw)}(?![\\w-])`, 'i');
+const mentions = (kw: string, text: string) =>
+  phrase(kw).test(text) && (KEYWORD_CONTEXT[kw]?.test(text) ?? true);
 function cues<K extends string>(table: Record<K, string[]>, text: string): Record<K, number> {
   const out = {} as Record<K, number>;
   for (const key of Object.keys(table) as K[]) out[key] = table[key].filter(kw => phrase(kw).test(text)).length;
@@ -126,9 +147,12 @@ export function scorePersonalities(prompt: string, history: readonly Turn[] = []
   const ranked: Ranked[] = PERSONALITY_IDS.map(id => {
     const p = PROFILES[id], hit: string[] = [];
     let score = id === 'echo' ? 1.5 : 0;
-    for (const kw of p.keywords) if (phrase(kw).test(lower)) { score += 3; hit.push(kw); }
+    for (const kw of p.keywords) if (mentions(kw, lower)) { score += 3; hit.push(kw); }
     for (const re of p.regexes) { const m = re.exec(text); if (m) { score += 4; hit.push(m[0].toLowerCase().slice(0, 30)); } }
-    earlier.forEach((turn, i) => { const l = turn.toLowerCase(); for (const kw of p.keywords) if (phrase(kw).test(l)) { score += weights[i]; } });
+    earlier.forEach((turn, i) => {
+      const l = turn.toLowerCase();
+      for (const kw of p.keywords) if (mentions(kw, l)) score += weights[i];
+    });
     if (score > 0) {
       if (intent) score += p.intents[intent] * 1.5;
       if (tone) score += p.tone[tone];
