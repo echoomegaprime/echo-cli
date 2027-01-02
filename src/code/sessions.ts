@@ -104,6 +104,37 @@ function redactFields(value: unknown): unknown {
     CREDENTIAL_FIELD.test(key) && item && item !== true ? '[REDACTED]' : redactFields(item),
   ]));
 }
+/** A string of JSON text with the colon that makes it a name, a bracket, or another value. */
+const JSON_PART = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[[\]{}]|[^\s"[\]{},:]+/g;
+/**
+ * Redacts valid JSON text by the rules of redactFields, but in place: its layout and the digits of
+ * its numbers stay. A key block may run over several strings, so it is looked for in the whole text.
+ */
+function redactJson(text: string): string {
+  let safe = '', at = 0, depth = 0, secret = false;
+  for (const match of text.matchAll(JSON_PART)) {
+    const [part, quoted, colon] = match, start = match.index ?? 0;
+    const step = '[{'.includes(part) ? 1 : ']}'.includes(part) ? -1 : 0;
+    // Inside a list or an object under a credential name everything goes, up to its last bracket.
+    if (depth > 0) {
+      depth += step; at = start + part.length;
+      continue;
+    }
+    const value: unknown = step || JSON.parse(quoted ?? part);
+    const hide = secret && value && value !== true;
+    secret = Boolean(colon) && CREDENTIAL_FIELD.test(String(value));
+    if (hide) {
+      safe += text.slice(at, start) + '"[REDACTED]"';
+      depth = step; at = start + part.length;
+    } else if (typeof value === 'string') {
+      const shown = redactText(value);
+      if (shown === value) continue;
+      safe += text.slice(at, start) + JSON.stringify(shown);
+      at = start + quoted.length;
+    }
+  }
+  return (safe + text.slice(at)).replace(PRIVATE_KEY, '[REDACTED PRIVATE KEY]');
+}
 export class SessionStore {
   readonly directory: string;
   constructor(directory: string) {
@@ -156,7 +187,7 @@ export class SessionStore {
           typeof (parsed as Record<string, unknown>).content === 'string') {
         content = JSON.stringify(redactFields(parsed));
       } else {
-        content = redact(content);
+        content = parsed && typeof parsed === 'object' ? redactJson(content) : redact(content);
       }
     } catch {
       content = redact(content);
