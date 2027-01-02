@@ -230,7 +230,8 @@ const decompressor = (encoding: string | undefined, cut: boolean) => {
   const zlibEnd = { finishFlush: cut ? constants.Z_SYNC_FLUSH : undefined };
   const brotliEnd = { finishFlush: cut ? constants.BROTLI_OPERATION_FLUSH : undefined };
   switch (encoding?.trim().toLowerCase()) {
-    case 'gzip': return createGunzip(zlibEnd);
+    // RFC 9110 asks recipients to treat the older name x-gzip as gzip.
+    case 'gzip': case 'x-gzip': return createGunzip(zlibEnd);
     case 'deflate': return createInflate(zlibEnd);
     case 'br': return createBrotliDecompress(brotliEnd);
     default: return undefined;
