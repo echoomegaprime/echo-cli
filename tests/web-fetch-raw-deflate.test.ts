@@ -82,6 +82,20 @@ describe('web_fetch with Content-Encoding deflate in other forms', () => {
     }
   });
 
+  it('rejects text whose first bytes pass for a complete deflate block', async () => {
+    // Read as deflate data, the block ends inside the space after the second comma.
+    const body = Buffer.from('Sorry, this site, is closed today.');
+    for (const cut of [false, true]) {
+      const pending = run(body, 'deflate', cut, 'text/plain');
+      await expect(pending).rejects.toThrow('could not be decompressed');
+    }
+  });
+
+  it('rejects plain deflate data that other data follows', async () => {
+    const body = Buffer.concat([deflateRawSync(PAGE), Buffer.from('more text')]);
+    await expect(run(body, 'deflate')).rejects.toThrow('could not be decompressed');
+  });
+
   it('still reads a body with the zlib wrapper', async () => {
     const plain = await run(PAGE);
     for (const options of [{ level: 1 }, { level: 5 }, { level: 6 }, { level: 9 }, { windowBits: 9 }]) {
